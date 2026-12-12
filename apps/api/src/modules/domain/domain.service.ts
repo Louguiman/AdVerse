@@ -9,7 +9,7 @@ export class DomainService {
 
   async list(workspaceId: string, assetId: string) {
     return withWorkspaceContext(this.dataSource, { workspaceId }, async (manager) => {
-      return manager.getRepository(Domain).find({ where: { assetId }, order: { createdAt: 'DESC' } });
+      return manager.getRepository(Domain).find({ where: { assetId, workspaceId } as any, order: { createdAt: 'DESC' } });
     });
   }
 
@@ -42,7 +42,7 @@ export class DomainService {
   async verify(workspaceId: string, domainId: string, actorId?: string) {
     return withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (manager) => {
       const repo = manager.getRepository(Domain);
-      const domain = await repo.findOne({ where: { id: domainId } as any });
+      const domain = await repo.findOne({ where: { id: domainId, workspaceId } as any });
       if (!domain) throw new NotFoundException('Domain not found');
       domain.verificationStatus = 'verified' as any;
       domain.verifiedAt = new Date();

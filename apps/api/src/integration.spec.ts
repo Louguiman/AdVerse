@@ -7,6 +7,7 @@ import { NestFactory } from '@nestjs/core';
 import { DataSource } from 'typeorm';
 import { seedWorkspaceRoles } from '@adverse/database';
 import { AppModule } from './app.module';
+import { hashPassword } from './common/auth/password';
 
 async function req(base: string, path: string, init?: RequestInit) {
   const res = await fetch(`${base}${path}`, {
@@ -253,13 +254,22 @@ async function main() {
     const ws2Id = randomUUID();
     const user2Id = randomUUID();
     await appDs.query(`INSERT INTO workspaces (id,name,slug,type) VALUES ($1,$2,$3,'internal')`, [ws2Id, 'WS2', `ws2-${Date.now()}`]);
-    await appDs.query(`SELECT set_config('app.workspace_id',$1,true)`, [ws2Id]);
-    await seedWorkspaceRoles(appDs.manager, ws2Id);
+    await appDs.transaction(async (m) => {
+      await m.query(`SELECT set_config('app.workspace_id',$1,true)`, [ws2Id]);
+      await seedWorkspaceRoles(m, ws2Id);
+    });
     await appDs.query(`INSERT INTO users (id,email,full_name,status,email_verified_at) VALUES ($1,$2,$3,'active',now())`, [user2Id, email2, 'IT2']);
-    await appDs.query(`INSERT INTO auth_identities (user_id,provider,provider_subject,password_hash) VALUES ($1,'password',$2,$3)`, [user2Id, email2, 'x']);
+    await appDs.query(`INSERT INTO auth_identities (user_id,provider,provider_subject,password_hash) VALUES ($1,'password',$2,$3)`, [user2Id, email2, hashPassword(password2)]);
     const role2 = await appDs.query(`SELECT id FROM workspace_roles WHERE workspace_id=$1 AND key='owner' LIMIT 1`, [ws2Id]);
     await appDs.query(`INSERT INTO workspace_members (workspace_id,user_id,role_id,status) VALUES ($1,$2,$3,'active')`, [ws2Id, user2Id, role2[0].id]);
-    // login as user2 not possible due to unknown hash; assert existing user cannot access ws2
+    const login2 = await req(base, '/api/v1/auth/login', { method:'POST', body: JSON.stringify({ email: email2, password: password2 }) });
+    assert.equal(login2.status, 201);
+    const login2Body = login2.body as { accessToken: string };
+    const switched2 = await req(base, '/api/v1/auth/switch-workspace', { method:'POST', headers: { authorization: `Bearer ${login2Body.accessToken}` }, body: JSON.stringify({ workspaceId: ws2Id }) });
+    assert.equal(switched2.status, 201);
+    const switched2Body = switched2.body as { accessToken: string };
+    const cross = await req(base, `/api/v1/assets/${launchedBody.asset.id}/factory`, { headers: { authorization: `Bearer ${switched2Body.accessToken}` } });
+    assert.equal(cross.status, 404);
     const mismatch = await req(base, `/api/v1/assets/${launchedBody.asset.id}/factory`, { headers: { authorization: `Bearer ${switchedBody.accessToken}`, 'x-workspace-id': ws2Id } });
     assert.equal(mismatch.status, 403);
 

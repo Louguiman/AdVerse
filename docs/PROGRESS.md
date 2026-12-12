@@ -14,18 +14,19 @@
 - **Overall completion (rough):** 16% (foundation + OI MVP scaffold complete; P0 hardening started)
 
 ## Latest Update (2026-12-12)
-- [~] P0.1 partial: added API env validation (`apps/api/src/config/env.ts`), request-id middleware (`x-request-id`), and health endpoints (`/health`, `/health/live`, `/health/ready` with DB check). Added CI workflow draft (`.github/workflows/ci.yml`) with Postgres/Redis services, migration smoke, integration test, audit, basic secret scan.
-- [~] P1 Asset Factory scaffold: migration `1730000007000-CreateAssetFactory.ts` applied locally; entities wired; `asset-factory` + `public-site` API modules added (themes/config versions/pages/publish/public resolve). Integration test extended for factory publish+resolve.
-- Verified: `pnpm --filter @adverse/database build` PASS; `pnpm --filter @adverse/api typecheck` PASS; `pnpm --filter @adverse/worker typecheck` PASS; `DATABASE_URL='postgresql://adverse:change-me@127.0.0.1:5432/adverse' pnpm --filter @adverse/database migration:run/show` PASS; `DATABASE_URL='postgresql://adverse:change-me@127.0.0.1:5432/adverse' JWT_ACCESS_SECRET='dev-secret' pnpm --filter @adverse/api test:integration` PASS.
-- Remaining: commit/validate CI on runner, finish P0 hardening items (structured errors/logging, workspace-guard coverage tests), then complete Asset Factory API semantics/tests + publisher app.
+- [~] P0.1/P0.2: env validation, request-id + request logging, structured HTTP error filter, health/readiness. CI workflow includes Postgres/Redis, migration smoke, typecheck, integration, publisher build, audit+secret scan.
+- [~] P1 Asset Factory: migration `1730000007000-CreateAssetFactory.ts` applied locally; `asset-factory` module (themes/config versions/pages/publish/rollback) + domain verify endpoint + public resolve endpoint (`/api/v1/public/site/resolve?host=`) with cache headers.
+- [~] P2 Publisher: `apps/publisher` Next.js app resolves host via public API and renders published snapshot (home + slug pages, 404 for unknown/unpublished). No control-center imports/DB writes.
+- [x] Verification: `pnpm --filter @adverse/database build` PASS; `pnpm --filter @adverse/api typecheck` PASS; `pnpm --filter @adverse/worker typecheck` PASS; `pnpm --filter @adverse/publisher typecheck/build` PASS; migration run/show PASS; API integration PASS (includes publish/rollback/verify/public resolve + cross-workspace isolation).
+- Remaining: validate CI on runner, add workspace-guard/permission negative tests, publisher smoke/e2e, domain verification workflow (real DNS/SSL), rollback/version diff UI/API polish.
 
 ## Phase Summary
 
 | Phase | Name | Priority | Status | Progress |
 |---|---|---:|---|---:|
-| P0 | Foundation Hardening | P0 | [~] | 25% (env/health/request-id + CI draft) |
-| P1 | Asset Factory | P0 | [~] | 35% (schema+API scaffold+smoke path) |
-| P2 | Publisher Runtime | P0 | [ ] | 0% |
+| P0 | Foundation Hardening | P0 | [~] | 40% (env/health/logging/errors + CI draft) |
+| P1 | Asset Factory | P0 | [~] | 60% (schema+API+verify+rollback+isolation test) |
+| P2 | Publisher Runtime | P0 | [~] | 35% (resolve endpoint + Next publisher scaffold) |
 | P3 | OI Hardening | P1 | [~] | 55% (MVP implemented, prod hardening pending) |
 | P4 | Agent Runtime & Orchestration | P1 | [ ] | 0% |
 | P5 | Monetization & Revenue Engine | P1 | [ ] | 0% |
@@ -50,17 +51,17 @@
 ## In Progress / Draft (reconcile first)
 
 - [~] Asset Factory migration applied locally (`1730000007000-CreateAssetFactory.ts`); needs clean-DB CI validation and review.
-- [~] Asset Factory/Public Site API modules implemented (minimal publish/resolve path); needs negative/cross-workspace tests and rollback endpoint.
-- [ ] Publisher runtime app not implemented.
+- [~] Asset Factory/Public Site API modules implemented (publish/rollback/verify/resolve); cross-workspace isolation test added; needs more negative/permission coverage.
+- [~] Publisher runtime app scaffolded (`apps/publisher`) and builds; needs smoke/e2e against running API and deployment config.
 
 ## Next Actions (ordered)
 
 1. [ ] P0.1 Validate CI workflow on GitHub runner; fix any CI-only issues.
-2. [ ] P0.2/P0.5 Add structured error/logging baseline and workspace-guard coverage tests.
-3. [ ] P1.3 Finish Asset Factory semantics (rollback, domain verify gate endpoint, config validation).
-4. [ ] P1.7 Add Asset Factory negative/cross-workspace/resolve-isolation tests.
-5. [ ] P2.2 Scaffold `apps/publisher` (Next.js) consuming public resolve endpoint.
-6. [ ] P2.6 Add publisher smoke tests (resolved render + unpublished/unknown 404).
+2. [ ] P0.5 Add workspace-guard/permission negative tests across modules.
+3. [ ] P1.7 Expand Asset Factory tests (config validation, publish without verified domain gate decision, rollback audit assertions).
+4. [ ] P2.6 Add publisher smoke/e2e (resolved render + unknown host 404) and deployment env docs.
+5. [ ] P3.1 Add OI provider-adapter interface boundary + DLQ/replay hardening.
+6. [ ] P4.1 Start Agent Registry contracts/migration (feature-flagged).
 7. [ ] P3.1/P3.4 Harden OI provider-adapter interface + DLQ/idempotency/cross-workspace tests.
 8. [ ] P4.1 Create `agent-contracts`/`agent-domain` + Agent Registry migration/API (feature-flagged).
 9. [ ] P4.2 Implement AI Gateway package (mock + one real adapter) with budget/routing guards.

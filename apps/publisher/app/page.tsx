@@ -1,0 +1,46 @@
+import { headers } from 'next/headers';
+import { notFound } from 'next/navigation';
+import Link from 'next/link';
+import { getPages, resolveSite } from '@/lib/site';
+
+export const revalidate = 60;
+
+export default async function HomePage() {
+  const host = headers().get('x-forwarded-host') ?? headers().get('host') ?? '';
+  const site = await resolveSite(host);
+  if (!site) notFound();
+  const pages = getPages(site);
+  const home = pages.find((p) => p.slug === 'home' || p.pageType === 'home') ?? pages[0];
+  const blocks = (home?.content?.blocks as Array<Record<string, unknown>> | undefined) ?? [];
+  const hero = blocks.find((b) => b.type === 'hero');
+  const heroTitle = String(hero?.title ?? home?.title ?? site.name);
+  const heroBody = String(hero?.body ?? site.seoConfig?.description ?? `Independent publication for ${site.primaryLocale ?? 'global'} audiences.`);
+
+  return (
+    <main className="wrap">
+      <header className="site-header">
+        <Link className="brand" href="/">{site.name}</Link>
+        <nav className="nav">
+          {pages.filter((p) => p.slug !== 'home').map((p) => <Link key={p.slug} href={`/${p.slug}`}>{p.title}</Link>)}
+        </nav>
+      </header>
+      <section className="hero">
+        <div className="badge">{site.type}</div>
+        <h1>{heroTitle}</h1>
+        <p className="lead">{heroBody}</p>
+      </section>
+      {pages.length > 0 ? (
+        <section className="grid">
+          {pages.filter((p) => p.slug !== 'home').map((p) => (
+            <article key={p.slug} className="card">
+              <div className="meta">{p.pageType}</div>
+              <h3><Link href={`/${p.slug}`}>{p.title}</Link></h3>
+              <p>{String((p.seo as any)?.description ?? (p.content as any)?.excerpt ?? 'Published page.')}</p>
+            </article>
+          ))}
+        </section>
+      ) : <p className="empty">No published pages yet.</p>}
+      <footer className="footer">Powered by ADVERSE · v{site.publication?.configVersion ?? 1}</footer>
+    </main>
+  );
+}
