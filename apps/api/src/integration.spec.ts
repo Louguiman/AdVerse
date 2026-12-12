@@ -207,6 +207,7 @@ async function main() {
     // domain attach (required before publish)
     const domain = await req(base, `/api/v1/assets/${launchedBody.asset.id}/domains`, { method:'POST', headers: authz, body: JSON.stringify({ hostname:`test-${Date.now()}.example.com`, domainType:'primary', isPrimary:true }) });
     assert.equal(domain.status, 201);
+    const domainBody = domain.body as { id: string; hostname: string };
 
     // asset factory: theme/config/page/publish + public resolve
     const theme = await req(base, '/api/v1/asset-themes', { method:'POST', headers: authz, body: JSON.stringify({ key:`editorial-${Date.now()}`, name:'Editorial', assetType:'blog', isDefault:true, tokens:{ brand:'#111' } }) });
@@ -230,14 +231,9 @@ async function main() {
     const factory = await req(base, `/api/v1/assets/${launchedBody.asset.id}/factory`, { headers: authz });
     assert.equal(factory.status, 200);
     // public resolve by verified domain (use actual domain created earlier)
-    const domainHost = (domain.body as { hostname: string }).hostname;
-    // mark domain verified for runtime resolver (simulates verification job)
-    // @ts-ignore - pg types not declared in api devDeps
-    const pgMod = await import('pg');
-    const pg = new (pgMod as any).Client({ connectionString: process.env.DATABASE_URL });
-    await pg.connect();
-    await pg.query(`UPDATE domains SET verification_status='verified', verified_at=now() WHERE hostname=$1`, [domainHost]);
-    await pg.end();
+    const domainHost = domainBody.hostname;
+    const verify = await req(base, `/api/v1/domains/${domainBody.id}/verify`, { method:'POST', headers: authz });
+    assert.equal(verify.status, 201);
     const resolved = await req(base, `/api/v1/public/site/resolve?host=${encodeURIComponent(domainHost)}`);
     assert.equal(resolved.status, 200);
     const resolvedBody = resolved.body as { hostname: string; assetId: string; publication: { isActive?: boolean; configVersion: number } };

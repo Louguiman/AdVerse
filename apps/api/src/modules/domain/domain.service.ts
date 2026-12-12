@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { Domain, OutboxEvent, withWorkspaceContext } from '@adverse/database';
 import { CreateDomainDto } from './dto/create-domain.dto';
@@ -34,6 +34,26 @@ export class DomainService {
         aggregateType: 'domain',
         aggregateId: domain.id,
         payload: { domainId: domain.id, assetId, hostname },
+      });
+      return domain;
+    });
+  }
+
+  async verify(workspaceId: string, domainId: string, actorId?: string) {
+    return withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (manager) => {
+      const repo = manager.getRepository(Domain);
+      const domain = await repo.findOne({ where: { id: domainId } as any });
+      if (!domain) throw new NotFoundException('Domain not found');
+      domain.verificationStatus = 'verified' as any;
+      domain.verifiedAt = new Date();
+      domain.sslStatus = 'active' as any;
+      await repo.save(domain);
+      await manager.getRepository(OutboxEvent).insert({
+        workspaceId,
+        eventType: 'domain.verified',
+        aggregateType: 'domain',
+        aggregateId: domain.id,
+        payload: { domainId: domain.id, assetId: domain.assetId, hostname: domain.hostname },
       });
       return domain;
     });
