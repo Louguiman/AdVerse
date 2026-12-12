@@ -1,20 +1,40 @@
 import { headers } from 'next/headers';
 import { notFound } from 'next/navigation';
 import Link from 'next/link';
-import { getPages, resolveSite } from '@/lib/site';
+import type { Metadata } from 'next';
+import { getPages, normalizeHost, resolveSite } from '@/lib/site';
 
 export const revalidate = 60;
 
-export default async function HomePage() {
-  const host = headers().get('x-forwarded-host') ?? headers().get('host') ?? '';
+async function load() {
+  const host = normalizeHost(headers().get('x-forwarded-host') ?? headers().get('host'));
   const site = await resolveSite(host);
+  return { host, site };
+}
+
+export async function generateMetadata(): Promise<Metadata> {
+  const { host, site } = await load();
+  if (!site) return { title: 'Not found' };
+  const seo = (site.seoConfig ?? {}) as Record<string, unknown>;
+  const title = String(seo.title ?? site.name);
+  const description = String(seo.description ?? `Published by ADVERSE`);
+  return {
+    title,
+    description,
+    alternates: host ? { canonical: `https://${host}/` } : undefined,
+    openGraph: { title, description, type: 'website', url: host ? `https://${host}/` : undefined, siteName: site.name },
+  };
+}
+
+export default async function HomePage() {
+  const { host, site } = await load();
   if (!site) notFound();
   const pages = getPages(site);
   const home = pages.find((p) => p.slug === 'home' || p.pageType === 'home') ?? pages[0];
   const blocks = (home?.content?.blocks as Array<Record<string, unknown>> | undefined) ?? [];
   const hero = blocks.find((b) => b.type === 'hero');
   const heroTitle = String(hero?.title ?? home?.title ?? site.name);
-  const heroBody = String(hero?.body ?? site.seoConfig?.description ?? `Independent publication for ${site.primaryLocale ?? 'global'} audiences.`);
+  const heroBody = String(hero?.body ?? (site.seoConfig as any)?.description ?? `Independent publication for ${site.primaryLocale ?? 'global'} audiences.`);
 
   return (
     <main className="wrap">
@@ -40,7 +60,7 @@ export default async function HomePage() {
           ))}
         </section>
       ) : <p className="empty">No published pages yet.</p>}
-      <footer className="footer">Powered by ADVERSE · v{site.publication?.configVersion ?? 1}</footer>
+      <footer className="footer">Powered by ADVERSE · v{site.publication?.configVersion ?? 1} · {host}</footer>
     </main>
   );
 }

@@ -4,6 +4,7 @@ import './globals.css';
 export const metadata: Metadata = {
   title: 'ADVERSE Publisher',
   description: 'Published by ADVERSE',
+  robots: { index: true, follow: true },
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

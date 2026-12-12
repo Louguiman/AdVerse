@@ -1,4 +1,12 @@
-export type PublishedPage = { slug: string; title: string; pageType: string; seo?: Record<string, unknown>; content?: Record<string, unknown>; sortOrder?: number };
+export type PublishedPage = {
+  slug: string;
+  title: string;
+  pageType: string;
+  seo?: Record<string, unknown>;
+  content?: Record<string, unknown>;
+  sortOrder?: number;
+};
+
 export type PublishedSite = {
   hostname: string;
   assetId: string;
@@ -15,8 +23,17 @@ export type PublishedSite = {
 
 const API_BASE = process.env.ADVERSE_API_BASE_URL ?? 'http://127.0.0.1:3000/api/v1';
 
+export function normalizeHost(raw: string | null | undefined): string {
+  const host = (raw ?? '').trim().toLowerCase();
+  if (!host) return '';
+  // strip port
+  return host.split(':')[0].replace(/\.$/, '');
+}
+
 export async function resolveSite(host: string): Promise<PublishedSite | null> {
-  const res = await fetch(`${API_BASE}/public/site/resolve?host=${encodeURIComponent(host)}`, {
+  const normalized = normalizeHost(host);
+  if (!normalized) return null;
+  const res = await fetch(`${API_BASE}/public/site/resolve?host=${encodeURIComponent(normalized)}`, {
     next: { revalidate: 60 },
     headers: { accept: 'application/json' },
   });
@@ -28,4 +45,9 @@ export async function resolveSite(host: string): Promise<PublishedSite | null> {
 export function getPages(site: PublishedSite): PublishedPage[] {
   const pages = site.pages ?? site.publication?.snapshot?.pages ?? [];
   return [...pages].sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
+}
+
+export function getSiteHost(): string {
+  // next/headers imported by callers; keep this pure helper for tests
+  return '';
 }

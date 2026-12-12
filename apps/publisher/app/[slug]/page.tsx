@@ -1,17 +1,32 @@
 import { headers } from 'next/headers';
 import { notFound } from 'next/navigation';
 import Link from 'next/link';
-import { getPages, resolveSite } from '@/lib/site';
+import type { Metadata } from 'next';
+import { getPages, normalizeHost, resolveSite } from '@/lib/site';
 
 export const revalidate = 60;
 
-export default async function SitePage({ params }: { params: { slug: string } }) {
-  const host = headers().get('x-forwarded-host') ?? headers().get('host') ?? '';
+async function load(slug: string) {
+  const host = normalizeHost(headers().get('x-forwarded-host') ?? headers().get('host'));
   const site = await resolveSite(host);
-  if (!site) notFound();
+  const page = site ? getPages(site).find((p) => p.slug === slug) : null;
+  return { host, site, page };
+}
+
+export async function generateMetadata({ params }: { params: { slug: string } }): Promise<Metadata> {
+  const { host, site, page } = await load(params.slug);
+  if (!site || !page) return { title: 'Not found' };
+  const seo = (page.seo ?? {}) as Record<string, unknown>;
+  const title = String(seo.title ?? `${page.title} | ${site.name}`);
+  const description = String(seo.description ?? (site.seoConfig as any)?.description ?? page.title);
+  const url = host ? `https://${host}/${page.slug}` : undefined;
+  return { title, description, alternates: url ? { canonical: url } : undefined, openGraph: { title, description, type: 'article', url, siteName: site.name } };
+}
+
+export default async function SitePage({ params }: { params: { slug: string } }) {
+  const { host, site, page } = await load(params.slug);
+  if (!site || !page) notFound();
   const pages = getPages(site);
-  const page = pages.find((p) => p.slug === params.slug);
-  if (!page) notFound();
   const blocks = (page.content?.blocks as Array<Record<string, unknown>> | undefined) ?? [];
 
   return (
@@ -31,7 +46,7 @@ export default async function SitePage({ params }: { params: { slug: string } })
           </section>
         )) : <p>{String((page.content as any)?.body ?? (page.seo as any)?.description ?? 'No content yet.')}</p>}
       </article>
-      <footer className="footer">Powered by ADVERSE · v{site.publication?.configVersion ?? 1}</footer>
+      <footer className="footer">Powered by ADVERSE · v{site.publication?.configVersion ?? 1} · {host}</footer>
     </main>
   );
 }
