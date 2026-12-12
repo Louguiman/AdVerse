@@ -95,8 +95,8 @@ export class AssetFactoryService {
       const asset = await this.requireAsset(m, workspaceId, assetId);
       const latestConfig = await m.getRepository(AssetConfig).findOne({ where: { assetId, workspaceId } as any, order: { version: 'DESC' } });
       if (!latestConfig) throw new BadRequestException('Asset must have a config version before publish');
-      const domainCount = await m.getRepository(Domain).count({ where: { assetId, workspaceId } as any });
-      if (domainCount === 0) throw new BadRequestException('Asset must have at least one domain before publish');
+      const verifiedDomainCount = await m.getRepository(Domain).count({ where: { assetId, workspaceId, verificationStatus: 'verified' } as any });
+      if (verifiedDomainCount === 0) throw new BadRequestException('Asset must have at least one verified domain before publish');
       const pages = await m.getRepository(AssetPage).find({ where: { assetId, workspaceId } as any, order: { sortOrder: 'ASC', createdAt: 'ASC' } });
       const theme = asset.themeId ? await m.getRepository(AssetTheme).findOne({ where: { id: asset.themeId, workspaceId } as any }) : null;
 

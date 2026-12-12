@@ -222,6 +222,10 @@ async function main() {
     assert.equal(cfg.status, 201);
     const page = await req(base, `/api/v1/assets/${launchedBody.asset.id}/pages`, { method:'POST', headers: authz, body: JSON.stringify({ slug:'home', title:'Home', pageType:'home', status:'published', content:{ blocks:[{ type:'hero', title:'AI Tools' }] }, sortOrder:0 }) });
     assert.equal(page.status, 201);
+    const publishBeforeVerify = await req(base, `/api/v1/assets/${launchedBody.asset.id}/publish`, { method:'POST', headers: authz, body: JSON.stringify({ label:'v1' }) });
+    assert.equal(publishBeforeVerify.status, 400);
+    const verify = await req(base, `/api/v1/domains/${domainBody.id}/verify`, { method:'POST', headers: authz });
+    assert.equal(verify.status, 201);
     const published = await req(base, `/api/v1/assets/${launchedBody.asset.id}/publish`, { method:'POST', headers: authz, body: JSON.stringify({ label:'v1' }) });
     assert.equal(published.status, 201);
     const publishedBody = published.body as { id: string; configVersion: number; isActive: boolean };
@@ -236,8 +240,6 @@ async function main() {
     assert.equal(factory.status, 200);
     // public resolve by verified domain (use actual domain created earlier)
     const domainHost = domainBody.hostname;
-    const verify = await req(base, `/api/v1/domains/${domainBody.id}/verify`, { method:'POST', headers: authz });
-    assert.equal(verify.status, 201);
     const resolved = await req(base, `/api/v1/public/site/resolve?host=${encodeURIComponent(domainHost)}`);
     assert.equal(resolved.status, 200);
     const resolvedBody = resolved.body as { hostname: string; assetId: string; publication: { isActive?: boolean; configVersion: number } };
