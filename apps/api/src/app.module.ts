@@ -1,0 +1,47 @@
+import { Module } from '@nestjs/common';
+import { TypeOrmModule } from '@nestjs/typeorm';
+import { AppDataSource } from '@adverse/database';
+import { HealthModule } from './modules/health/health.module';
+import { PortfolioModule } from './modules/portfolio/portfolio.module';
+import { AssetModule } from './modules/asset/asset.module';
+import { OpportunityModule } from './modules/opportunity/opportunity.module';
+import { SignalModule } from './modules/signal/signal.module';
+import { TopicModule } from './modules/topic/topic.module';
+import { KeywordModule } from './modules/keyword/keyword.module';
+import { KeywordClusterModule } from './modules/keyword-cluster/keyword-cluster.module';
+import { IntelligenceModule } from './modules/intelligence/intelligence.module';
+import { DomainModule } from './modules/domain/domain.module';
+import { AuthModule } from './modules/auth/auth.module';
+import { WorkspaceModule } from './modules/workspace/workspace.module';
+import { AssetFactoryModule } from './modules/asset-factory/asset-factory.module';
+import { PublicSiteModule } from './modules/public-site/public-site.module';
+import { getApiEnv } from './config/env';
+
+@Module({
+  imports: [
+    TypeOrmModule.forRootAsync({
+      useFactory: async () => {
+        getApiEnv();
+        return {
+          ...(AppDataSource.options as object),
+          autoLoadEntities: false,
+        };
+      },
+    }),
+    HealthModule,
+    AuthModule,
+    WorkspaceModule,
+    PortfolioModule,
+    AssetModule,
+    OpportunityModule,
+    SignalModule,
+    TopicModule,
+    KeywordModule,
+    KeywordClusterModule,
+    IntelligenceModule,
+    DomainModule,
+    AssetFactoryModule,
+    PublicSiteModule,
+  ],
+})
+export class AppModule {}

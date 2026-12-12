@@ -1,0 +1,20 @@
+export const PERMISSIONS = {
+  WORKSPACE_READ: 'workspace.read',
+  WORKSPACE_UPDATE: 'workspace.update',
+  MEMBERS_MANAGE: 'members.manage',
+  ROLES_MANAGE: 'roles.manage',
+  PORTFOLIOS_MANAGE: 'portfolios.manage',
+  ASSETS_MANAGE: 'assets.manage',
+  OPPORTUNITIES_MANAGE: 'opportunities.manage',
+  ANALYTICS_READ: 'analytics.read',
+} as const;
+
+export type Permission = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
+
+export function hasPermission(granted: string[] | undefined, required: string): boolean {
+  if (!granted || granted.length === 0) return false;
+  if (granted.includes('*')) return true;
+  if (granted.includes(required)) return true;
+  const [resource] = required.split('.');
+  return granted.includes(`${resource}.*`);
+}

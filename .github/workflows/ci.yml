@@ -1,0 +1,66 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  build-test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_DB: adverse
+          POSTGRES_USER: adverse
+          POSTGRES_PASSWORD: change-me
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U adverse -d adverse"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+    env:
+      DATABASE_URL: postgresql://adverse:change-me@127.0.0.1:5432/adverse
+      JWT_ACCESS_SECRET: ci-secret
+      REDIS_URL: redis://127.0.0.1:6379
+      NODE_ENV: test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.0.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Build database package
+        run: pnpm --filter @adverse/database build
+      - name: Typecheck
+        run: |
+          pnpm --filter @adverse/database typecheck
+          pnpm --filter @adverse/api typecheck
+          pnpm --filter @adverse/worker typecheck
+      - name: Migration smoke (clean DB)
+        run: |
+          pnpm --filter @adverse/database migration:run
+          pnpm --filter @adverse/database migration:show
+      - name: Integration tests
+        run: pnpm --filter @adverse/api test:integration
+      - name: Dependency audit (high+)
+        run: pnpm audit --audit-level=high
+        continue-on-error: true
+      - name: Secret scan (basic)
+        run: |
+          ! grep -RInE "(AKIA[0-9A-Z]{16}|-----BEGIN (RSA|EC|OPENSSH) PRIVATE KEY-----|xox[baprs]-)" apps packages infrastructure docs .github || (echo "Potential secret detected" && exit 1)

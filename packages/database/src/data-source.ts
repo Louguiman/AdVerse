@@ -1,0 +1,93 @@
+import 'reflect-metadata';
+import 'dotenv/config';
+import { DataSource } from 'typeorm';
+import { SnakeCaseNamingStrategy } from './naming/snake-case.strategy';
+import { User } from './entities/user.entity';
+import { AuthIdentity } from './entities/auth-identity.entity';
+import { AuthSession } from './entities/auth-session.entity';
+import { Workspace } from './entities/workspace.entity';
+import { WorkspaceRole } from './entities/workspace-role.entity';
+import { WorkspaceMember } from './entities/workspace-member.entity';
+import { Portfolio } from './entities/portfolio.entity';
+import { Asset } from './entities/asset.entity';
+import { Domain } from './entities/domain.entity';
+import { AssetConfig } from './entities/asset-config.entity';
+import { Deployment } from './entities/deployment.entity';
+import { AssetTheme } from './entities/asset-theme.entity';
+import { AssetPage } from './entities/asset-page.entity';
+import { AssetPublication } from './entities/asset-publication.entity';
+import { Integration } from './entities/integration.entity';
+import { AuditLog } from './entities/audit-log.entity';
+import { OutboxEvent } from './entities/outbox-event.entity';
+import { SignalSource } from './entities/opportunity/signal-source.entity';
+import { Signal } from './entities/opportunity/signal.entity';
+import { Topic } from './entities/opportunity/topic.entity';
+import { Keyword } from './entities/opportunity/keyword.entity';
+import { KeywordMetric } from './entities/opportunity/keyword-metric.entity';
+import { KeywordCluster } from './entities/opportunity/keyword-cluster.entity';
+import { KeywordClusterItem } from './entities/opportunity/keyword-cluster-item.entity';
+import { Opportunity } from './entities/opportunity/opportunity.entity';
+import { OpportunityScore } from './entities/opportunity/opportunity-score.entity';
+import { OpportunityEvidence } from './entities/opportunity/opportunity-evidence.entity';
+import { CompetitorObservation } from './entities/opportunity/competitor-observation.entity';
+import { OpportunityReview } from './entities/opportunity/opportunity-review.entity';
+import { OpportunitySignal } from './entities/opportunity/opportunity-signal.entity';
+import { MarketEstimate } from './entities/opportunity/market-estimate.entity';
+import { LaunchProposal } from './entities/opportunity/launch-proposal.entity';
+import { IntelligenceJob } from './entities/opportunity/intelligence-job.entity';
+
+const databaseUrl = process.env.DATABASE_URL;
+if (!databaseUrl) {
+  throw new Error('DATABASE_URL is required');
+}
+
+export const AppDataSource = new DataSource({
+  type: 'postgres',
+  url: databaseUrl,
+  entities: [
+    User,
+    AuthIdentity,
+    AuthSession,
+    Workspace,
+    WorkspaceRole,
+    WorkspaceMember,
+    Portfolio,
+    Asset,
+    Domain,
+    AssetConfig,
+    Deployment,
+    AssetTheme,
+    AssetPage,
+    AssetPublication,
+    Integration,
+    AuditLog,
+    OutboxEvent,
+    SignalSource,
+    Signal,
+    Topic,
+    Keyword,
+    KeywordMetric,
+    KeywordCluster,
+    KeywordClusterItem,
+    Opportunity,
+    OpportunityScore,
+    OpportunityEvidence,
+    CompetitorObservation,
+    OpportunityReview,
+    OpportunitySignal,
+    MarketEstimate,
+    LaunchProposal,
+    IntelligenceJob,
+  ],
+  migrations: ['src/migrations/*.ts'],
+  migrationsTableName: 'typeorm_migrations',
+  namingStrategy: new SnakeCaseNamingStrategy(),
+  synchronize: false,
+  migrationsRun: false,
+  logging: process.env.NODE_ENV === 'development' ? ['error', 'warn'] : ['error'],
+  extra: {
+    max: Number(process.env.DB_POOL_MAX ?? 20),
+    idleTimeoutMillis: 30_000,
+    connectionTimeoutMillis: 5_000,
+  },
+});

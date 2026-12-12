@@ -1,0 +1,276 @@
+import 'reflect-metadata';
+import 'dotenv/config';
+import assert from 'node:assert/strict';
+import { ValidationPipe } from '@nestjs/common';
+import { NestFactory } from '@nestjs/core';
+import { AppModule } from './app.module';
+
+async function req(base: string, path: string, init?: RequestInit) {
+  const res = await fetch(`${base}${path}`, {
+    ...init,
+    headers: { 'content-type': 'application/json', ...(init?.headers ?? {}) },
+  });
+  const text = await res.text();
+  let body: unknown = null;
+  try { body = text ? JSON.parse(text) : null; } catch { body = text; }
+  return { status: res.status, body };
+}
+
+async function main() {
+  const app = await NestFactory.create(AppModule, { logger: false });
+  app.setGlobalPrefix('api/v1');
+  app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true, forbidUnknownValues: true }));
+  await app.listen(0);
+  const base = await app.getUrl();
+
+  try {
+    const health = await req(base, '/api/v1/health');
+    assert.equal(health.status, 200);
+
+    // bootstrap may already be done; both are acceptable
+    const boot = await req(base, '/api/v1/auth/bootstrap', {
+      method: 'POST',
+      body: JSON.stringify({
+        email: 'admin@adverse.local',
+        password: 'ChangeMe123!',
+        fullName: 'ADVERSE Admin',
+        workspaceName: 'ADVERSE Internal',
+        workspaceSlug: 'adverse-internal',
+      }),
+    });
+    assert.ok(boot.status === 201 || boot.status === 409);
+
+    const login = await req(base, '/api/v1/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email: 'admin@adverse.local', password: 'ChangeMe123!' }),
+    });
+    assert.equal(login.status, 201);
+    const loginBody = login.body as { accessToken: string; refreshToken: string; user: { email: string } };
+    assert.equal(loginBody.user.email, 'admin@adverse.local');
+    assert.ok(loginBody.accessToken.length > 20);
+    assert.ok(loginBody.refreshToken.includes('.'));
+
+    const me = await req(base, '/api/v1/auth/me', {
+      headers: { authorization: `Bearer ${loginBody.accessToken}` },
+    });
+    assert.equal(me.status, 200);
+    const meBody = me.body as { memberships: Array<{ workspaceId: string; role: string }> };
+    assert.ok(meBody.memberships.length >= 1);
+    const workspaceId = meBody.memberships[0].workspaceId;
+    assert.equal(meBody.memberships[0].role, 'owner');
+
+    const refresh = await req(base, '/api/v1/auth/refresh', {
+      method: 'POST',
+      body: JSON.stringify({ refreshToken: loginBody.refreshToken }),
+    });
+    assert.equal(refresh.status, 201);
+    const refreshBody = refresh.body as { accessToken: string; refreshToken: string };
+    assert.ok(refreshBody.refreshToken !== loginBody.refreshToken);
+
+    // old refresh token should be rejected (rotation)
+    const refreshOld = await req(base, '/api/v1/auth/refresh', {
+      method: 'POST',
+      body: JSON.stringify({ refreshToken: loginBody.refreshToken }),
+    });
+    assert.equal(refreshOld.status, 401);
+
+    const switched = await req(base, '/api/v1/auth/switch-workspace', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${refreshBody.accessToken}` },
+      body: JSON.stringify({ workspaceId }),
+    });
+    assert.equal(switched.status, 201);
+    const switchedBody = switched.body as { accessToken: string; workspace: { id: string; role: string } };
+    assert.ok(switchedBody.accessToken.length > 20);
+    assert.equal(switchedBody.workspace.id, workspaceId);
+
+    const workspaces = await req(base, '/api/v1/workspaces', {
+      headers: { authorization: `Bearer ${switchedBody.accessToken}` },
+    });
+    assert.equal(workspaces.status, 200);
+
+    const authz = { authorization: `Bearer ${switchedBody.accessToken}` }; // workspace context from token
+    const slug = `it-portfolio-${Date.now()}`;
+    const portfolio = await req(base, '/api/v1/portfolios', {
+      method: 'POST',
+      headers: authz,
+      body: JSON.stringify({ name: 'IT Portfolio', slug, description: 'integration test' }),
+    });
+    assert.equal(portfolio.status, 201);
+    const portfolioBody = portfolio.body as { id: string };
+
+    const portfolios = await req(base, '/api/v1/portfolios', { headers: authz });
+    assert.equal(portfolios.status, 200);
+    assert.ok(Array.isArray(portfolios.body));
+
+    const asset = await req(base, '/api/v1/assets', {
+      method: 'POST',
+      headers: authz,
+      body: JSON.stringify({ portfolioId: portfolioBody.id, name: 'IT Asset', slug: `it-asset-${Date.now()}`, type: 'blog' }),
+    });
+    assert.equal(asset.status, 201);
+
+    const opp = await req(base, '/api/v1/opportunities', {
+      method: 'POST',
+      headers: authz,
+      body: JSON.stringify({ title: 'AI tools', slug: `ai-tools-${Date.now()}`, market: 'US', language: 'en' }),
+    });
+    assert.equal(opp.status, 201);
+    const oppBody = opp.body as { id: string };
+
+    const scored = await req(base, `/api/v1/opportunities/${oppBody.id}/score`, {
+      method: 'POST',
+      headers: authz,
+      body: JSON.stringify({ demandScore: 80, monetizationScore: 70, competitionScore: 60, intentScore: 75, executionScore: 85, fitScore: 90, confidenceScore: 80 }),
+    });
+    assert.equal(scored.status, 201);
+
+    // signal -> convert
+    const src = await req(base, '/api/v1/signal-sources', { method:'POST', headers: authz, body: JSON.stringify({ key:`manual-${Date.now()}`, name:'Manual', type:'manual' }) });
+    assert.equal(src.status, 201);
+    const srcBody = src.body as { id: string };
+    const signal = await req(base, '/api/v1/signals', { method:'POST', headers: authz, body: JSON.stringify({ sourceId: srcBody.id, signalType:'search_trend', title:'AI website builders', observedAt:new Date().toISOString() }) });
+    assert.equal(signal.status, 201);
+    const signalBody = signal.body as { id: string };
+    const converted = await req(base, `/api/v1/signals/${signalBody.id}/convert`, { method:'POST', headers: authz, body: JSON.stringify({ title:'AI Website Builders', slug:`ai-builders-${Date.now()}`, market:'US' }) });
+    assert.equal(converted.status, 201);
+
+    // topic/keyword/cluster
+    const topic = await req(base, '/api/v1/topics', { method:'POST', headers: authz, body: JSON.stringify({ name:'AI Tools', slug:`ai-tools-topic-${Date.now()}` }) });
+    assert.equal(topic.status, 201);
+    const kwTerm = `best ai website builder ${Date.now()}`;
+    const kw = await req(base, '/api/v1/keywords', { method:'POST', headers: authz, body: JSON.stringify({ term: kwTerm, language:'en', country:'US', intent:'commercial' }) });
+    assert.equal(kw.status, 201);
+    const kwBody = kw.body as { id: string };
+    const metric = await req(base, `/api/v1/keywords/${kwBody.id}/metrics`, { method:'POST', headers: authz, body: JSON.stringify({ source:'test', observedOn:'2026-12-01', searchVolume:1200, difficulty:42.5, cpc:3.2, currency:'USD' }) });
+    assert.equal(metric.status, 201);
+    const cluster = await req(base, '/api/v1/keyword-clusters', { method:'POST', headers: authz, body: JSON.stringify({ name:'AI Builder', slug:`ai-builder-${Date.now()}`, intent:'commercial', language:'en' }) });
+    assert.equal(cluster.status, 201);
+    const clusterBody = cluster.body as { id: string };
+    const item = await req(base, `/api/v1/keyword-clusters/${clusterBody.id}/items`, { method:'POST', headers: authz, body: JSON.stringify({ keywordId: kwBody.id }) });
+    assert.equal(item.status, 201);
+
+    // evidence + review
+    const evidence = await req(base, `/api/v1/opportunities/${oppBody.id}/evidence`, { method:'POST', headers: authz, body: JSON.stringify({ evidenceType:'search_demand', claim:'Growing demand', sourceName:'test', verificationStatus:'estimated', observedAt:new Date().toISOString() }) });
+    assert.equal(evidence.status, 201);
+    const review = await req(base, `/api/v1/opportunities/${oppBody.id}/reviews`, { method:'POST', headers: authz, body: JSON.stringify({ decision:'approved', rationale:'Strong signal' }) });
+    assert.equal(review.status, 201);
+    const estimate = await req(base, `/api/v1/opportunities/${oppBody.id}/estimates`, { method:'POST', headers: authz, body: JSON.stringify({ metricKey:'monthly_revenue', value:'1200.0000', unit:'USD', currencyCode:'USD', scenario:'base', assumptions:{ source:'test' } }) });
+    assert.equal(estimate.status, 201);
+    const competitor = await req(base, `/api/v1/opportunities/${oppBody.id}/competitors`, { method:'POST', headers: authz, body: JSON.stringify({ competitor:'example.com', competitorType:'direct', observedAt:new Date().toISOString(), metrics:{ traffic: 1000 } }) });
+    assert.equal(competitor.status, 201);
+    const proposal = await req(base, `/api/v1/opportunities/${oppBody.id}/launch-proposal`, { method:'POST', headers: authz, body: JSON.stringify({ portfolioId: portfolioBody.id, name:'AI Tools Site', slug:`ai-tools-site-prop-${Date.now()}`, plan:{ channel:'seo' } }) });
+    if (proposal.status !== 201) console.error('PROPOSAL_FAIL', proposal);
+    assert.equal(proposal.status, 201);
+
+    const launched = await req(base, `/api/v1/opportunities/${oppBody.id}/launch`, {
+      method: 'POST',
+      headers: authz,
+      body: JSON.stringify({ portfolioId: portfolioBody.id, name: 'AI Tools Site', slug: `ai-tools-site-${Date.now()}` }),
+    });
+    assert.equal(launched.status, 201);
+    const launchedBody = launched.body as { asset: { id: string; portfolioId: string } };
+    assert.equal(launchedBody.asset.portfolioId, portfolioBody.id);
+    const collectReq = await req(base, '/api/v1/signals/collect', { method:'POST', headers: authz, body: JSON.stringify({ provider:'mock-search', query:'ai website builder', marketCode:'US', locale:'en', limit:2, idempotencyKey:`it-${Date.now()}` }) });
+    assert.equal(collectReq.status, 201);
+    const evalReq = await req(base, `/api/v1/opportunities/${oppBody.id}/evaluate`, { method:'POST', headers: authz, body: JSON.stringify({ modelVersion:'worker-v1' }) });
+    assert.equal(evalReq.status, 201);
+    const jobs = await req(base, '/api/v1/intelligence/jobs', { headers: authz });
+    assert.equal(jobs.status, 200);
+    assert.ok(Array.isArray(jobs.body));
+    const enrich = await req(base, `/api/v1/keywords/${kwBody.id}/enrich`, { method:'POST', headers: authz, body: JSON.stringify({}) });
+    assert.equal(enrich.status, 201);
+    const analyze = await req(base, `/api/v1/opportunities/${oppBody.id}/analyze-competitors`, { method:'POST', headers: authz, body: JSON.stringify({}) });
+    assert.equal(analyze.status, 201);
+    const estimateMarket = await req(base, `/api/v1/opportunities/${oppBody.id}/estimate-market`, { method:'POST', headers: authz, body: JSON.stringify({}) });
+    assert.equal(estimateMarket.status, 201);
+    const oppDetail = await req(base, `/api/v1/opportunities/${oppBody.id}`, { headers: authz });
+    assert.equal(oppDetail.status, 200);
+
+    // new OI endpoints
+    const imported = await req(base, '/api/v1/keywords/import', { method:'POST', headers: authz, body: JSON.stringify({ items:[{ term: kwTerm, language:'en', country:'US' }, { term:`imported kw ${Date.now()}`, language:'en', country:'US', intent:'informational' }] }) });
+    assert.equal(imported.status, 201);
+    const importedBody = imported.body as { created: number; deduped: number };
+    assert.equal(importedBody.deduped >= 1, true);
+    const recalc = await req(base, `/api/v1/keyword-clusters/${clusterBody.id}/recalculate`, { method:'POST', headers: authz, body: JSON.stringify({}) });
+    assert.equal(recalc.status, 201);
+    const enrichOpp = await req(base, `/api/v1/opportunities/${oppBody.id}/enrich`, { method:'POST', headers: authz, body: JSON.stringify({}) });
+    assert.equal(enrichOpp.status, 201);
+    const signal2 = await req(base, '/api/v1/signals', { method:'POST', headers: authz, body: JSON.stringify({ sourceId: srcBody.id, signalType:'search_trend', title:'Archive me', observedAt:new Date().toISOString() }) });
+    assert.equal(signal2.status, 201);
+    const signal2Body = signal2.body as { id: string };
+    const archived = await req(base, `/api/v1/signals/${signal2Body.id}/archive`, { method:'POST', headers: authz, body: JSON.stringify({ reason:'test' }) });
+    assert.equal(archived.status, 201);
+    const convertArchived = await req(base, `/api/v1/signals/${signal2Body.id}/convert`, { method:'POST', headers: authz, body: JSON.stringify({ title:'Nope', slug:`nope-${Date.now()}` }) });
+    assert.equal(convertArchived.status, 400);
+
+    // domain attach (required before publish)
+    const domain = await req(base, `/api/v1/assets/${launchedBody.asset.id}/domains`, { method:'POST', headers: authz, body: JSON.stringify({ hostname:`test-${Date.now()}.example.com`, domainType:'primary', isPrimary:true }) });
+    assert.equal(domain.status, 201);
+
+    // asset factory: theme/config/page/publish + public resolve
+    const theme = await req(base, '/api/v1/asset-themes', { method:'POST', headers: authz, body: JSON.stringify({ key:`editorial-${Date.now()}`, name:'Editorial', assetType:'blog', isDefault:true, tokens:{ brand:'#111' } }) });
+    if (theme.status !== 201) console.error('THEME_FAIL', theme.body);
+    assert.equal(theme.status, 201);
+    const themeBody = theme.body as { id: string };
+    const cfg = await req(base, `/api/v1/assets/${launchedBody.asset.id}/config-versions`, { method:'POST', headers: authz, body: JSON.stringify({ themeId: themeBody.id, siteConfig:{ locale:'en' }, seoConfig:{ title:'AI Tools' }, contentPlan:{ sections:['home'] }, config:{ hero:'AI Tools' } }) });
+    assert.equal(cfg.status, 201);
+    const page = await req(base, `/api/v1/assets/${launchedBody.asset.id}/pages`, { method:'POST', headers: authz, body: JSON.stringify({ slug:'home', title:'Home', pageType:'home', status:'published', content:{ blocks:[{ type:'hero', title:'AI Tools' }] }, sortOrder:0 }) });
+    assert.equal(page.status, 201);
+    const published = await req(base, `/api/v1/assets/${launchedBody.asset.id}/publish`, { method:'POST', headers: authz, body: JSON.stringify({ label:'v1' }) });
+    assert.equal(published.status, 201);
+    const publishedBody = published.body as { id: string; configVersion: number; isActive: boolean };
+    assert.equal(publishedBody.isActive, true);
+    const cfg2 = await req(base, `/api/v1/assets/${launchedBody.asset.id}/config-versions`, { method:'POST', headers: authz, body: JSON.stringify({ config:{ hero:'AI Tools v2' } }) });
+    assert.equal(cfg2.status, 201);
+    const published2 = await req(base, `/api/v1/assets/${launchedBody.asset.id}/publish`, { method:'POST', headers: authz, body: JSON.stringify({ label:'v2' }) });
+    assert.equal(published2.status, 201);
+    const rollback = await req(base, `/api/v1/assets/${launchedBody.asset.id}/rollback`, { method:'POST', headers: authz, body: JSON.stringify({ publicationId: publishedBody.id }) });
+    assert.equal(rollback.status, 201);
+    const factory = await req(base, `/api/v1/assets/${launchedBody.asset.id}/factory`, { headers: authz });
+    assert.equal(factory.status, 200);
+    // public resolve by verified domain (use actual domain created earlier)
+    const domainHost = (domain.body as { hostname: string }).hostname;
+    // mark domain verified for runtime resolver (simulates verification job)
+    // @ts-ignore - pg types not declared in api devDeps
+    const pgMod = await import('pg');
+    const pg = new (pgMod as any).Client({ connectionString: process.env.DATABASE_URL });
+    await pg.connect();
+    await pg.query(`UPDATE domains SET verification_status='verified', verified_at=now() WHERE hostname=$1`, [domainHost]);
+    await pg.end();
+    const resolved = await req(base, `/api/v1/public/site/resolve?host=${encodeURIComponent(domainHost)}`);
+    assert.equal(resolved.status, 200);
+    const resolvedBody = resolved.body as { hostname: string; assetId: string; publication: { isActive?: boolean; configVersion: number } };
+    assert.equal(resolvedBody.hostname, domainHost);
+    assert.equal(resolvedBody.assetId, launchedBody.asset.id);
+    assert.equal(resolvedBody.publication.configVersion, 1);
+    const unknown = await req(base, `/api/v1/public/site/resolve?host=unknown.example.com`);
+    assert.equal(unknown.status, 404);
+
+    // guard: missing workspace context
+    const noWs = await req(base, '/api/v1/portfolios', { headers: { authorization: `Bearer ${refreshBody.accessToken}` } });
+    assert.equal(noWs.status, 403);
+
+    // logout
+    const logout = await req(base, '/api/v1/auth/logout', {
+      method: 'POST',
+      body: JSON.stringify({ refreshToken: refreshBody.refreshToken }),
+    });
+    assert.equal(logout.status, 201);
+
+    const refreshAfterLogout = await req(base, '/api/v1/auth/refresh', {
+      method: 'POST',
+      body: JSON.stringify({ refreshToken: refreshBody.refreshToken }),
+    });
+    assert.equal(refreshAfterLogout.status, 401);
+
+    console.log('integration spec: OK');
+  } finally {
+    await app.close();
+  }
+}
+
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

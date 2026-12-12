@@ -1,0 +1,56 @@
+import { DataSource, EntityManager } from 'typeorm';
+import { WorkspaceRole } from '../entities/workspace-role.entity';
+
+const roles = [
+  { key: 'owner', name: 'Owner', permissions: ['*'] },
+  {
+    key: 'admin',
+    name: 'Administrator',
+    permissions: [
+      'workspace.read',
+      'workspace.update',
+      'members.manage',
+      'roles.manage',
+      'portfolios.manage',
+      'assets.manage',
+      'domains.manage',
+      'deployments.manage',
+      'integrations.manage',
+      'analytics.read',
+      'finance.read',
+      'opportunities.manage',
+    ],
+  },
+  {
+    key: 'editor',
+    name: 'Editor',
+    permissions: ['portfolios.read', 'assets.read', 'content.manage', 'content.publish'],
+  },
+  { key: 'analyst', name: 'Analyst', permissions: ['portfolios.read', 'assets.read', 'analytics.read', 'finance.read', 'opportunities.read'] },
+  {
+    key: 'operator',
+    name: 'Operator',
+    permissions: ['portfolios.read', 'assets.manage', 'domains.manage', 'deployments.manage', 'integrations.manage'],
+  },
+];
+
+export async function seedWorkspaceRoles(
+  db: DataSource | EntityManager,
+  workspaceId: string,
+): Promise<void> {
+  const run = async (manager: EntityManager) => {
+    await manager.query(`SELECT set_config('app.workspace_id', $1, true)`, [workspaceId]);
+    const repository = manager.getRepository(WorkspaceRole);
+    for (const role of roles) {
+      const existing = await repository.findOne({ where: { workspaceId, key: role.key } });
+      if (existing) continue;
+      await repository.insert({ workspaceId, ...role, isSystem: true });
+    }
+  };
+
+  if (db instanceof DataSource) {
+    await db.transaction(run);
+  } else {
+    await run(db);
+  }
+}

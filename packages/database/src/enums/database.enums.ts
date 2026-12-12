@@ -1,0 +1,122 @@
+export enum UserStatus {
+  ACTIVE = 'active',
+  INVITED = 'invited',
+  SUSPENDED = 'suspended',
+  DELETED = 'deleted',
+}
+
+export enum WorkspaceStatus {
+  ACTIVE = 'active',
+  SUSPENDED = 'suspended',
+  ARCHIVED = 'archived',
+}
+
+export enum WorkspaceType {
+  INTERNAL = 'internal',
+  CLIENT = 'client',
+}
+
+export enum MemberStatus {
+  ACTIVE = 'active',
+  INVITED = 'invited',
+  SUSPENDED = 'suspended',
+}
+
+export enum PortfolioStatus {
+  ACTIVE = 'active',
+  ARCHIVED = 'archived',
+}
+
+export enum AssetType {
+  BLOG = 'blog',
+  MAGAZINE = 'magazine',
+  DIRECTORY = 'directory',
+  TOOL = 'tool',
+  PORTAL = 'portal',
+  MARKETPLACE = 'marketplace',
+  KNOWLEDGE_BASE = 'knowledge_base',
+}
+
+export enum AssetStatus {
+  DRAFT = 'draft',
+  CONFIGURING = 'configuring',
+  ACTIVE = 'active',
+  PAUSED = 'paused',
+  ARCHIVED = 'archived',
+}
+
+export enum DomainType {
+  PRIMARY = 'primary',
+  REDIRECT = 'redirect',
+  ALIAS = 'alias',
+}
+
+export enum VerificationStatus {
+  PENDING = 'pending',
+  VERIFIED = 'verified',
+  FAILED = 'failed',
+}
+
+export enum SslStatus {
+  PENDING = 'pending',
+  ACTIVE = 'active',
+  FAILED = 'failed',
+  EXPIRED = 'expired',
+}
+
+export enum DeploymentEnvironment {
+  PREVIEW = 'preview',
+  STAGING = 'staging',
+  PRODUCTION = 'production',
+}
+
+export enum DeploymentStatus {
+  QUEUED = 'queued',
+  BUILDING = 'building',
+  DEPLOYING = 'deploying',
+  SUCCEEDED = 'succeeded',
+  FAILED = 'failed',
+  CANCELLED = 'cancelled',
+}
+
+export enum IntegrationStatus {
+  PENDING = 'pending',
+  CONNECTED = 'connected',
+  ERROR = 'error',
+  DISCONNECTED = 'disconnected',
+}
+
+export enum OpportunityStatus {
+  DISCOVERED = 'discovered',
+  ENRICHING = 'enriching',
+  ENRICHED = 'enriched',
+  EVALUATED = 'evaluated',
+  UNDER_REVIEW = 'under_review',
+  APPROVED = 'approved',
+  REJECTED = 'rejected',
+  LAUNCH_PROPOSED = 'launch_proposed',
+  PLANNED = 'planned',
+  LAUNCHED = 'launched',
+  DEPLOYED = 'deployed',
+  MONITORING = 'monitoring',
+  MONITORED = 'monitored',
+  ARCHIVED = 'archived',
+}
+
+export enum SignalType {
+  SEARCH_TREND = 'search_trend',
+  KEYWORD = 'keyword',
+  SOCIAL = 'social',
+  FORUM = 'forum',
+  NEWS = 'news',
+  PRODUCT_LAUNCH = 'product_launch',
+  DATASET = 'dataset',
+  COMPETITOR = 'competitor',
+}
+
+export enum SearchIntent {
+  INFORMATIONAL = 'informational',
+  COMMERCIAL = 'commercial',
+  TRANSACTIONAL = 'transactional',
+  NAVIGATIONAL = 'navigational',
+}
