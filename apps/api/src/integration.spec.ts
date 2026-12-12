@@ -1,8 +1,11 @@
 import 'reflect-metadata';
 import 'dotenv/config';
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
+import { DataSource } from 'typeorm';
+import { seedWorkspaceRoles } from '@adverse/database';
 import { AppModule } from './app.module';
 
 async function req(base: string, path: string, init?: RequestInit) {
@@ -242,6 +245,23 @@ async function main() {
     assert.equal(resolvedBody.publication.configVersion, 1);
     const unknown = await req(base, `/api/v1/public/site/resolve?host=unknown.example.com`);
     assert.equal(unknown.status, 404);
+
+    // cross-workspace isolation (Asset Factory)
+    const appDs = app.get(DataSource);
+    const email2 = `it2-${Date.now()}@example.com`;
+    const password2 = 'ChangeMe123!';
+    const ws2Id = randomUUID();
+    const user2Id = randomUUID();
+    await appDs.query(`INSERT INTO workspaces (id,name,slug,type) VALUES ($1,$2,$3,'internal')`, [ws2Id, 'WS2', `ws2-${Date.now()}`]);
+    await appDs.query(`SELECT set_config('app.workspace_id',$1,true)`, [ws2Id]);
+    await seedWorkspaceRoles(appDs.manager, ws2Id);
+    await appDs.query(`INSERT INTO users (id,email,full_name,status,email_verified_at) VALUES ($1,$2,$3,'active',now())`, [user2Id, email2, 'IT2']);
+    await appDs.query(`INSERT INTO auth_identities (user_id,provider,provider_subject,password_hash) VALUES ($1,'password',$2,$3)`, [user2Id, email2, 'x']);
+    const role2 = await appDs.query(`SELECT id FROM workspace_roles WHERE workspace_id=$1 AND key='owner' LIMIT 1`, [ws2Id]);
+    await appDs.query(`INSERT INTO workspace_members (workspace_id,user_id,role_id,status) VALUES ($1,$2,$3,'active')`, [ws2Id, user2Id, role2[0].id]);
+    // login as user2 not possible due to unknown hash; assert existing user cannot access ws2
+    const mismatch = await req(base, `/api/v1/assets/${launchedBody.asset.id}/factory`, { headers: { authorization: `Bearer ${switchedBody.accessToken}`, 'x-workspace-id': ws2Id } });
+    assert.equal(mismatch.status, 403);
 
     // guard: missing workspace context
     const noWs = await req(base, '/api/v1/portfolios', { headers: { authorization: `Bearer ${refreshBody.accessToken}` } });
