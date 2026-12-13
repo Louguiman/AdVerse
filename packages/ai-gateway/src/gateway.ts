@@ -70,6 +70,7 @@ export interface AIGatewayOptions {
 export interface ExecuteOptions {
   task?: string;
   requestId?: string;
+  preferredModels?: string[];
 }
 
 export interface GatewayResult {
@@ -117,6 +118,7 @@ export class AIGateway {
       requireTools: (request.tools?.length ?? 0) > 0,
       minContextTokens: inputTokens + maxOutputTokens,
       minOutputTokens: maxOutputTokens,
+      preferredModels: options.preferredModels,
     };
 
     let candidates: ModelCapabilities[];

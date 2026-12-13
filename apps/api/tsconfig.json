@@ -18,6 +18,7 @@
       "@adverse/agent-domain": ["../../packages/agent-domain/src/index.ts"],
       "@adverse/agent-domain/*": ["../../packages/agent-domain/src/*"],
       "@adverse/agent-policy": ["../../packages/agent-policy/src/index.ts"],
+      "@adverse/ai-gateway": ["../../packages/ai-gateway/src/index.ts"],
       "@adverse/agent-policy/*": ["../../packages/agent-policy/src/*"]
     },
     "types": ["node"]

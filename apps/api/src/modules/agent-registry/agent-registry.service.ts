@@ -21,7 +21,6 @@ import {
 import { validateAgentVersion } from './validation';
 import { CreateAgentDefinitionDto } from './dto/create-agent-definition.dto';
 import { CreateAgentVersionDto } from './dto/create-agent-version.dto';
-import { ActivateAgentVersionDto } from './dto/activate-agent-version.dto';
 import { CreateAgentEvaluationDto } from './dto/create-agent-evaluation.dto';
 import { UpdateAgentEvaluationResultDto } from './dto/update-agent-evaluation-result.dto';
 import { CreateAgentToolDto } from './dto/create-agent-tool.dto';
@@ -306,6 +305,83 @@ export class AgentRegistryService {
         resourceType: 'agent_evaluation',
         resourceId: row.id,
         metadata: { agentVersionId: versionId, datasetKey: dto.datasetKey, status } as any,
+      });
+      return row;
+    });
+  }
+
+  async runEvaluation(workspaceId: string, agentId: string, versionId: string, dto: { model?: string; task?: string; input?: string; variables?: Record<string, string | number | boolean>; jsonSchema?: Record<string, unknown> }, actorId?: string) {
+    return withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (m) => {
+      const version = await m.getRepository(AgentVersion).findOne({ where: { id: versionId, agentDefinitionId: agentId, workspaceId } as any });
+      if (!version) throw new NotFoundException('Agent version not found');
+      const prompt = await m.getRepository(AgentPrompt).findOne({ where: { workspaceId, agentVersionId: version.id } as any, order: { createdAt: 'DESC' } });
+      const policy = version.modelPolicyId ? await m.getRepository(AgentModelPolicy).findOne({ where: { id: version.modelPolicyId, workspaceId } as any }) : null;
+
+      const { AIGateway, createAdaptersFromEnv, DEFAULT_REGISTRY, InMemoryBudgetGuard } = await import('@adverse/ai-gateway');
+      const registry = DEFAULT_REGISTRY;
+      const maxCost = policy?.maxCostPerRun ? Math.round(Number(policy.maxCostPerRun) * 1_000_000) : 50_000;
+      const gateway = new AIGateway({
+        registry,
+        adapters: createAdaptersFromEnv(process.env),
+        budget: new InMemoryBudgetGuard(BigInt(Math.max(0, maxCost))),
+        timeoutMs: 15000,
+      });
+
+      const content = (dto.input ?? prompt?.content ?? 'Evaluate agent version.').trim();
+      const selected = dto.model ?? policy?.model ?? 'mock-v1';
+      const preferred = selected.includes(':') ? selected : `mock:${selected}`;
+      const req = {
+        model: selected.includes(':') ? selected.split(':').slice(1).join(':') : selected,
+        messages: [
+          { role: 'system' as const, content: prompt?.content ?? 'You are an evaluation harness. Reply with JSON {"ok":true}.' },
+          { role: 'user' as const, content },
+        ],
+        jsonSchema: dto.jsonSchema,
+        metadata: { workspaceId, agentId, versionId, task: dto.task ?? 'agent-evaluation' },
+      };
+
+      const row = await m.getRepository(AgentEvaluation).save({
+        workspaceId,
+        agentDefinitionId: version.agentDefinitionId,
+        agentVersionId: versionId,
+        datasetKey: dto.task ?? 'manual-run',
+        status: AgentEvaluationStatus.RUNNING,
+        score: null,
+        metrics: {},
+        results: { input: content },
+        evaluatedBy: actorId ?? null,
+        evaluatedAt: new Date(),
+      } as any);
+
+      try {
+        const result = await gateway.execute(req, { task: dto.task ?? 'agent-evaluation', preferredModels: [preferred] });
+        row.status = AgentEvaluationStatus.PASSED;
+        row.passed = true;
+        row.score = '1.0000';
+        row.finishedAt = new Date();
+        row.results = { input: content, output: result.response.content, provider: result.response.provider, model: result.response.model, usage: result.response.usage, cost: result.cost, attempts: result.attempts, fallbackUsed: result.fallbackUsed } as any;
+      } catch (err: any) {
+        row.status = AgentEvaluationStatus.FAILED;
+        row.passed = false;
+        row.finishedAt = new Date();
+        row.results = { input: content, error: err?.message ?? String(err) } as any;
+      }
+
+      await m.getRepository(AgentEvaluation).save(row);
+      await m.getRepository(AuditLog).insert({
+        workspaceId,
+        actorId: actorId ?? null,
+        action: 'agent_evaluation.ran',
+        resourceType: 'agent_evaluation',
+        resourceId: row.id,
+        metadata: { agentVersionId: versionId, status: row.status, datasetKey: row.datasetKey } as any,
+      });
+      await m.getRepository(OutboxEvent).insert({
+        workspaceId,
+        eventType: row.status === AgentEvaluationStatus.PASSED ? 'agent.evaluation_passed' : 'agent.evaluation_failed',
+        aggregateType: 'agent_evaluation',
+        aggregateId: row.id,
+        payload: { agentDefinitionId: version.agentDefinitionId, agentVersionId: versionId, status: row.status },
       });
       return row;
     });

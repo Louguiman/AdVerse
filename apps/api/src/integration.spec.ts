@@ -304,6 +304,10 @@ async function main() {
     assert.equal(evaluationResultBody.status, 'passed');
     assert.equal(evaluationResultBody.passed, true);
     assert.equal(evaluationResultBody.score, '0.92');
+
+    const evalRun = await req(base, `/api/v1/agents/${agentBody.id}/versions/${version1Body.id}/evaluations/run`, { method:'POST', headers: authz, body: JSON.stringify({ task:'smoke', input:'hello' }) });
+    assert.equal(evalRun.status, 201);
+    assert.equal((evalRun.body as { status: string }).status, 'passed');
     const activated = await req(base, `/api/v1/agents/${agentBody.id}/versions/${version1Body.id}/activate`, { method:'POST', headers: authz });
     assert.equal(activated.status, 201);
     assert.equal((activated.body as { status: string }).status, 'active');

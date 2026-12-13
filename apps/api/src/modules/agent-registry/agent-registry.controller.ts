@@ -13,6 +13,7 @@ import { CreateAgentDefinitionDto } from './dto/create-agent-definition.dto';
 import { CreateAgentVersionDto } from './dto/create-agent-version.dto';
 import { CreateAgentEvaluationDto } from './dto/create-agent-evaluation.dto';
 import { UpdateAgentEvaluationResultDto } from './dto/update-agent-evaluation-result.dto';
+import { RunAgentEvaluationDto } from './dto/run-agent-evaluation.dto';
 import { CreateAgentToolDto } from './dto/create-agent-tool.dto';
 import { CreateAgentModelPolicyDto } from './dto/create-agent-model-policy.dto';
 import { CreateAgentPromptDto } from './dto/create-agent-prompt.dto';
@@ -110,6 +111,12 @@ export class AgentRegistryController {
   @RequirePermissions(PERMISSIONS.AGENTS_MANAGE)
   createEvaluationForVersion(@WorkspaceId() workspaceId: string, @Param('versionId') versionId: string, @CurrentUser() user: AuthUser, @Body() dto: CreateAgentEvaluationDto) {
     return this.registry.createEvaluationForVersion(workspaceId, versionId, dto, user.userId);
+  }
+
+  @Post(':agentId/versions/:versionId/evaluations/run')
+  @RequirePermissions(PERMISSIONS.AGENTS_MANAGE)
+  runEvaluation(@WorkspaceId() workspaceId: string, @Param('agentId') agentId: string, @Param('versionId') versionId: string, @CurrentUser() user: AuthUser, @Body() dto: RunAgentEvaluationDto) {
+    return this.registry.runEvaluation(workspaceId, agentId, versionId, dto, user.userId);
   }
 
   @Post(':agentId/versions/:versionId/evaluations/:evaluationId/result')
