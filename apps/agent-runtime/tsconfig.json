@@ -4,10 +4,19 @@
     "target": "ES2022",
     "module": "CommonJS",
     "moduleResolution": "Node",
+    "experimentalDecorators": true,
+    "emitDecoratorMetadata": true,
     "strict": true,
-    "declaration": true,
+    "declaration": false,
     "outDir": "dist",
-    "rootDir": "src"
+    "baseUrl": ".",
+    "paths": {
+      "@adverse/database": ["../../packages/database/src/index.ts"],
+      "@adverse/database/*": ["../../packages/database/src/*"],
+      "@adverse/ai-gateway": ["../../packages/ai-gateway/src/index.ts"],
+      "@adverse/ai-gateway/*": ["../../packages/ai-gateway/src/*"]
+    },
+    "types": ["node"]
   },
   "include": ["src/**/*.ts"]
 }

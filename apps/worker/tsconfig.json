@@ -14,7 +14,9 @@
       "@adverse/database": ["../../packages/database/src/index.ts"],
       "@adverse/database/*": ["../../packages/database/src/*"],
       "@adverse/ai-gateway": ["../../packages/ai-gateway/src/index.ts"],
-      "@adverse/ai-gateway/*": ["../../packages/ai-gateway/src/*"]
+      "@adverse/ai-gateway/*": ["../../packages/ai-gateway/src/*"],
+      "@adverse/agent-runtime": ["../../apps/agent-runtime/src/index.ts"],
+      "@adverse/agent-runtime/*": ["../../apps/agent-runtime/src/*"]
     },
     "types": ["node"]
   },

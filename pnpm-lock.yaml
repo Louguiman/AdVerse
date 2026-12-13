@@ -19,7 +19,17 @@ importers:
         version: 5.9.3
 
   apps/agent-runtime:
+    dependencies:
+      '@adverse/ai-gateway':
+        specifier: workspace:*
+        version: link:../../packages/ai-gateway
+      '@adverse/database':
+        specifier: workspace:*
+        version: link:../../packages/database
     devDependencies:
+      '@types/node':
+        specifier: ^22.10.2
+        version: 22.20.8
       typescript:
         specifier: ^5.7.2
         version: 5.9.3
@@ -151,6 +161,9 @@ importers:
 
   apps/worker:
     dependencies:
+      '@adverse/agent-runtime':
+        specifier: workspace:*
+        version: link:../agent-runtime
       '@adverse/ai-gateway':
         specifier: workspace:*
         version: link:../../packages/ai-gateway
