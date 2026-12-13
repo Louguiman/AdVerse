@@ -24,8 +24,8 @@
 - [x] P0.1/P0.2: env validation, request-id + request logging, structured HTTP error filter, health/readiness. CI includes Postgres/Redis, migration smoke, typecheck, worker provider spec, integration, publisher build, audit+secret scan.
 - [x] P1 Asset Factory MVP: migration `1730000007000-CreateAssetFactory.ts` applied; `asset-factory` module (themes/config versions/pages/publish/rollback) + domain verify + public resolve endpoint (`/api/v1/public/site/resolve?host=`) with cache headers.
 - [x] P2 Publisher MVP: `apps/publisher` Next.js app resolves host via public API, renders snapshot (home/slug/404), metadata, `robots.txt`, `sitemap.xml`; runbook in `apps/publisher/README.md`.
-- [~] P3.1/P3.4: typed provider-adapter registry with validation + provider spec; outbox dead-letter columns (`1730000008000-AddOutboxDeadLetters.ts`) + final-attempt marking + workspace-scoped replay script; outbox failure/replay spec.
-- [x] Verification: DB build/migration run/show PASS; API/worker/publisher typecheck PASS; `pnpm --filter @adverse/worker test:provider` + `test:outbox` PASS; publisher build PASS; API integration PASS (publish/rollback/verify/resolve + cross-workspace isolation).
+- [x] P3.1/P3.4: typed provider-adapter registry with validation + provider spec; outbox dead-letter columns + final-attempt marking + workspace-scoped replay spec; outbox failure/replay spec.
+- [x] Verification: DB build/typecheck/migration, API typecheck, worker typecheck + provider/outbox specs, publisher typecheck/build, API integration PASS (includes Asset Factory publish/rollback/verify/resolve, cross-workspace isolation, agent registry lifecycle/activation/evals, and permission-negative checks).
 - Remaining: validate CI on runner, permission-negative tests, publisher e2e, real DNS/SSL verification, rollback/version diff polish, more DLQ/idempotency cross-workspace tests.
 
 ## Phase Summary

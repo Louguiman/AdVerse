@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Param, Post, UseGuards } from '@nestjs/common';
 import { AgentRegistryService } from './agent-registry.service';
-import { AgentRegistryFeatureGuard } from './agent-registry-feature.guard';
+import { AgentRegistryEnabledGuard } from '../../common/guards/agent-registry-enabled.guard';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { WorkspaceGuard } from '../../common/guards/workspace.guard';
 import { PermissionsGuard } from '../../common/guards/permissions.guard';
@@ -11,143 +11,110 @@ import { RequirePermissions } from '../../common/decorators/require-permissions.
 import { PERMISSIONS } from '../../common/authz/permissions';
 import { CreateAgentDefinitionDto } from './dto/create-agent-definition.dto';
 import { CreateAgentVersionDto } from './dto/create-agent-version.dto';
-import { CreateAgentPromptDto } from './dto/create-agent-prompt.dto';
-import { CreateAgentEvaluationDto, RecordAgentEvaluationResultDto } from './dto/create-agent-evaluation.dto';
+import { CreateAgentEvaluationDto } from './dto/create-agent-evaluation.dto';
+import { UpdateAgentEvaluationResultDto } from './dto/update-agent-evaluation-result.dto';
 import { CreateAgentToolDto } from './dto/create-agent-tool.dto';
 import { CreateAgentModelPolicyDto } from './dto/create-agent-model-policy.dto';
+import { CreateAgentPromptDto } from './dto/create-agent-prompt.dto';
 
-@UseGuards(AgentRegistryFeatureGuard, JwtAuthGuard, WorkspaceGuard, PermissionsGuard)
-@Controller()
+@UseGuards(AgentRegistryEnabledGuard, JwtAuthGuard, WorkspaceGuard, PermissionsGuard)
+@Controller('agents')
 export class AgentRegistryController {
   constructor(private readonly registry: AgentRegistryService) {}
 
-  @Get('agents')
+  @Get()
   @RequirePermissions(PERMISSIONS.AGENTS_READ)
-  listAgents(@WorkspaceId() ws: string) {
-    return this.registry.listDefinitions(ws);
+  listDefinitions(@WorkspaceId() workspaceId: string) {
+    return this.registry.listDefinitions(workspaceId);
   }
 
-  @Post('agents')
-  @RequirePermissions(PERMISSIONS.AGENTS_MANAGE)
-  createAgent(@WorkspaceId() ws: string, @CurrentUser() user: AuthUser, @Body() dto: CreateAgentDefinitionDto) {
-    return this.registry.createDefinition(ws, dto, user.userId);
-  }
-
-  @Get('agents/:agentId')
+  @Get('tools')
   @RequirePermissions(PERMISSIONS.AGENTS_READ)
-  getAgent(@WorkspaceId() ws: string, @Param('agentId') agentId: string) {
-    return this.registry.getDefinition(ws, agentId);
+  listTools(@WorkspaceId() workspaceId: string) {
+    return this.registry.listTools(workspaceId);
   }
 
-  @Get('agents/:agentId/versions')
+  @Post('tools')
+  @RequirePermissions(PERMISSIONS.AGENTS_MANAGE)
+  createTool(@WorkspaceId() workspaceId: string, @CurrentUser() user: AuthUser, @Body() dto: CreateAgentToolDto) {
+    return this.registry.createTool(workspaceId, dto, user.userId);
+  }
+
+  @Get('model-policies')
   @RequirePermissions(PERMISSIONS.AGENTS_READ)
-  listVersions(@WorkspaceId() ws: string, @Param('agentId') agentId: string) {
-    return this.registry.listVersions(ws, agentId);
+  listModelPolicies(@WorkspaceId() workspaceId: string) {
+    return this.registry.listModelPolicies(workspaceId);
   }
 
-  @Post('agents/:agentId/versions')
+  @Post('model-policies')
   @RequirePermissions(PERMISSIONS.AGENTS_MANAGE)
-  createVersion(
-    @WorkspaceId() ws: string,
-    @CurrentUser() user: AuthUser,
-    @Param('agentId') agentId: string,
-    @Body() dto: CreateAgentVersionDto,
-  ) {
-    return this.registry.createVersion(ws, agentId, dto, user.userId);
+  createModelPolicy(@WorkspaceId() workspaceId: string, @CurrentUser() user: AuthUser, @Body() dto: CreateAgentModelPolicyDto) {
+    return this.registry.createModelPolicy(workspaceId, dto, user.userId);
   }
 
-  @Get('agents/:agentId/versions/:versionId/prompts')
+  @Post()
+  @RequirePermissions(PERMISSIONS.AGENTS_MANAGE)
+  createDefinition(@WorkspaceId() workspaceId: string, @CurrentUser() user: AuthUser, @Body() dto: CreateAgentDefinitionDto) {
+    return this.registry.createDefinition(workspaceId, dto, user.userId);
+  }
+
+  @Get(':agentId')
   @RequirePermissions(PERMISSIONS.AGENTS_READ)
-  listPrompts(@WorkspaceId() ws: string, @Param('agentId') agentId: string, @Param('versionId') versionId: string) {
-    return this.registry.listPrompts(ws, agentId, versionId);
+  getDefinition(@WorkspaceId() workspaceId: string, @Param('agentId') agentId: string) {
+    return this.registry.getDefinition(workspaceId, agentId);
   }
 
-  @Post('agents/:agentId/versions/:versionId/prompts')
-  @RequirePermissions(PERMISSIONS.AGENTS_MANAGE)
-  upsertPrompt(
-    @WorkspaceId() ws: string,
-    @CurrentUser() user: AuthUser,
-    @Param('agentId') agentId: string,
-    @Param('versionId') versionId: string,
-    @Body() dto: CreateAgentPromptDto,
-  ) {
-    return this.registry.upsertPrompt(ws, agentId, versionId, dto, user.userId);
-  }
-
-  @Post('agents/:agentId/versions/:versionId/validate')
-  @RequirePermissions(PERMISSIONS.AGENTS_MANAGE)
-  validateVersion(
-    @WorkspaceId() ws: string,
-    @CurrentUser() user: AuthUser,
-    @Param('agentId') agentId: string,
-    @Param('versionId') versionId: string,
-  ) {
-    return this.registry.validateVersion(ws, agentId, versionId, user.userId);
-  }
-
-  @Post('agents/:agentId/versions/:versionId/activate')
-  @RequirePermissions(PERMISSIONS.AGENTS_MANAGE)
-  activateVersion(
-    @WorkspaceId() ws: string,
-    @CurrentUser() user: AuthUser,
-    @Param('agentId') agentId: string,
-    @Param('versionId') versionId: string,
-  ) {
-    return this.registry.activateVersion(ws, agentId, versionId, user.userId);
-  }
-
-  @Get('agents/:agentId/versions/:versionId/evaluations')
+  @Get(':agentId/versions')
   @RequirePermissions(PERMISSIONS.AGENTS_READ)
-  listEvaluations(@WorkspaceId() ws: string, @Param('agentId') agentId: string, @Param('versionId') versionId: string) {
-    return this.registry.listEvaluations(ws, agentId, versionId);
+  listVersions(@WorkspaceId() workspaceId: string, @Param('agentId') agentId: string) {
+    return this.registry.listVersions(workspaceId, agentId);
   }
 
-  @Post('agents/:agentId/versions/:versionId/evaluations')
+  @Post(':agentId/versions')
   @RequirePermissions(PERMISSIONS.AGENTS_MANAGE)
-  createEvaluation(
-    @WorkspaceId() ws: string,
-    @CurrentUser() user: AuthUser,
-    @Param('agentId') agentId: string,
-    @Param('versionId') versionId: string,
-    @Body() dto: CreateAgentEvaluationDto,
-  ) {
-    return this.registry.createEvaluation(ws, agentId, versionId, dto, user.userId);
+  createVersion(@WorkspaceId() workspaceId: string, @Param('agentId') agentId: string, @CurrentUser() user: AuthUser, @Body() dto: CreateAgentVersionDto) {
+    return this.registry.createVersion(workspaceId, agentId, dto, user.userId);
   }
 
-  @Post('agents/:agentId/versions/:versionId/evaluations/:evaluationId/result')
+  @Post(':agentId/versions/:versionId/validate')
   @RequirePermissions(PERMISSIONS.AGENTS_MANAGE)
-  recordEvaluationResult(
-    @WorkspaceId() ws: string,
-    @CurrentUser() user: AuthUser,
-    @Param('agentId') agentId: string,
-    @Param('versionId') versionId: string,
-    @Param('evaluationId') evaluationId: string,
-    @Body() dto: RecordAgentEvaluationResultDto,
-  ) {
-    return this.registry.recordEvaluationResult(ws, agentId, versionId, evaluationId, dto, user.userId);
+  validateVersion(@WorkspaceId() workspaceId: string, @Param('agentId') agentId: string, @Param('versionId') versionId: string, @CurrentUser() user: AuthUser) {
+    return this.registry.validateVersion(workspaceId, agentId, versionId, user.userId);
   }
 
-  @Get('agent-tools')
+  @Post(':agentId/versions/:versionId/activate')
+  @RequirePermissions(PERMISSIONS.AGENTS_MANAGE)
+  activateVersion(@WorkspaceId() workspaceId: string, @Param('agentId') agentId: string, @Param('versionId') versionId: string, @CurrentUser() user: AuthUser) {
+    return this.registry.activateVersion(workspaceId, agentId, versionId, user.userId);
+  }
+
+  @Get(':agentId/versions/:versionId/prompts')
   @RequirePermissions(PERMISSIONS.AGENTS_READ)
-  listTools(@WorkspaceId() ws: string) {
-    return this.registry.listTools(ws);
+  listPromptsForVersion(@WorkspaceId() workspaceId: string, @Param('agentId') agentId: string, @Param('versionId') versionId: string) {
+    return this.registry.listPromptsForVersion(workspaceId, versionId);
   }
 
-  @Post('agent-tools')
+  @Post(':agentId/versions/:versionId/prompts')
   @RequirePermissions(PERMISSIONS.AGENTS_MANAGE)
-  createTool(@WorkspaceId() ws: string, @CurrentUser() user: AuthUser, @Body() dto: CreateAgentToolDto) {
-    return this.registry.createTool(ws, dto, user.userId);
+  createPromptForVersion(@WorkspaceId() workspaceId: string, @Param('versionId') versionId: string, @CurrentUser() user: AuthUser, @Body() dto: CreateAgentPromptDto) {
+    return this.registry.createPrompt(workspaceId, versionId, dto, user.userId);
   }
 
-  @Get('agent-model-policies')
+  @Get(':agentId/versions/:versionId/evaluations')
   @RequirePermissions(PERMISSIONS.AGENTS_READ)
-  listModelPolicies(@WorkspaceId() ws: string) {
-    return this.registry.listModelPolicies(ws);
+  listEvaluationsForVersion(@WorkspaceId() workspaceId: string, @Param('versionId') versionId: string) {
+    return this.registry.listEvaluationsForVersion(workspaceId, versionId);
   }
 
-  @Post('agent-model-policies')
+  @Post(':agentId/versions/:versionId/evaluations')
   @RequirePermissions(PERMISSIONS.AGENTS_MANAGE)
-  createModelPolicy(@WorkspaceId() ws: string, @CurrentUser() user: AuthUser, @Body() dto: CreateAgentModelPolicyDto) {
-    return this.registry.createModelPolicy(ws, dto, user.userId);
+  createEvaluationForVersion(@WorkspaceId() workspaceId: string, @Param('versionId') versionId: string, @CurrentUser() user: AuthUser, @Body() dto: CreateAgentEvaluationDto) {
+    return this.registry.createEvaluationForVersion(workspaceId, versionId, dto, user.userId);
+  }
+
+  @Post(':agentId/versions/:versionId/evaluations/:evaluationId/result')
+  @RequirePermissions(PERMISSIONS.AGENTS_MANAGE)
+  updateEvaluationResult(@WorkspaceId() workspaceId: string, @Param('versionId') versionId: string, @Param('evaluationId') evaluationId: string, @CurrentUser() user: AuthUser, @Body() dto: UpdateAgentEvaluationResultDto) {
+    return this.registry.updateEvaluationResult(workspaceId, versionId, evaluationId, dto, user.userId);
   }
 }

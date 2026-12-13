@@ -1,385 +1,389 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { DataSource, EntityManager } from 'typeorm';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { DataSource } from 'typeorm';
+import { randomUUID } from 'node:crypto';
 import {
   AgentDefinition,
-  AgentDefinitionStatus,
-  AgentEvaluation,
-  AgentEvaluationStatus,
+  AgentVersion,
+  AgentToolDefinition,
   AgentModelPolicy,
   AgentPrompt,
-  AgentPromptStatus,
-  AgentToolDefinition,
-  AgentVersion,
+  AgentEvaluation,
+  AgentDefinitionStatus,
   AgentVersionStatus,
+  AgentPromptStatus,
+  AgentToolRiskLevel,
+  AgentResourceStatus,
+  AgentEvaluationStatus,
   AuditLog,
   OutboxEvent,
   withWorkspaceContext,
 } from '@adverse/database';
-import { evaluateVersionValidation } from '@adverse/agent-domain';
-import { evaluateActivationPolicy, type ActivationPolicyConfig } from '@adverse/agent-policy';
+import { validateAgentVersion } from './validation';
 import { CreateAgentDefinitionDto } from './dto/create-agent-definition.dto';
 import { CreateAgentVersionDto } from './dto/create-agent-version.dto';
-import { CreateAgentPromptDto } from './dto/create-agent-prompt.dto';
-import { CreateAgentEvaluationDto, RecordAgentEvaluationResultDto } from './dto/create-agent-evaluation.dto';
+import { ActivateAgentVersionDto } from './dto/activate-agent-version.dto';
+import { CreateAgentEvaluationDto } from './dto/create-agent-evaluation.dto';
+import { UpdateAgentEvaluationResultDto } from './dto/update-agent-evaluation-result.dto';
 import { CreateAgentToolDto } from './dto/create-agent-tool.dto';
 import { CreateAgentModelPolicyDto } from './dto/create-agent-model-policy.dto';
-
-function activationPolicyConfig(): ActivationPolicyConfig {
-  const flag = (process.env.AGENT_ACTIVATION_REQUIRE_EVALUATION ?? 'true').trim().toLowerCase();
-  const rawMinimum = process.env.AGENT_ACTIVATION_MIN_SCORE?.trim();
-  const parsedMinimum = rawMinimum ? Number.parseFloat(rawMinimum) : undefined;
-  return {
-    requirePassingEvaluation: !['false', '0', 'off', 'no'].includes(flag),
-    minimumScore: parsedMinimum !== undefined && Number.isFinite(parsedMinimum) ? parsedMinimum : undefined,
-  };
-}
+import { CreateAgentPromptDto } from './dto/create-agent-prompt.dto';
 
 @Injectable()
 export class AgentRegistryService {
   constructor(private readonly dataSource: DataSource) {}
 
-  listDefinitions(workspaceId: string) {
+  async listDefinitions(workspaceId: string) {
     return withWorkspaceContext(this.dataSource, { workspaceId }, (m) =>
       m.getRepository(AgentDefinition).find({ order: { createdAt: 'DESC' } }),
     );
   }
 
-  async getDefinition(workspaceId: string, definitionId: string) {
-    return withWorkspaceContext(this.dataSource, { workspaceId }, async (m) => {
-      const definition = await this.requireDefinition(m, workspaceId, definitionId);
-      const versions = await m.getRepository(AgentVersion).find({
-        where: { workspaceId, agentDefinitionId: definitionId } as any,
-        order: { version: 'DESC' },
-      });
-      return { definition, versions };
-    });
-  }
-
-  createDefinition(workspaceId: string, dto: CreateAgentDefinitionDto, actorId?: string) {
+  async createDefinition(workspaceId: string, dto: CreateAgentDefinitionDto, actorId?: string) {
     return withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (m) => {
-      const existing = await m.getRepository(AgentDefinition).findOne({ where: { workspaceId, key: dto.key } as any });
-      if (existing) throw new ConflictException('Agent definition key already exists');
-      const definition = await m.getRepository(AgentDefinition).save({
-        workspaceId,
-        key: dto.key,
-        name: dto.name,
-        description: dto.description ?? null,
-        category: dto.category ?? null,
-        status: AgentDefinitionStatus.DRAFT,
-        metadata: dto.metadata ?? {},
-        createdBy: actorId ?? null,
-      });
+      const defRepo = m.getRepository(AgentDefinition);
+      const existing = await defRepo.findOne({ where: { workspaceId, key: dto.key } as any });
+      if (existing) throw new BadRequestException('Agent definition key already exists');
+
+      const definition = await defRepo.save({
+          workspaceId,
+          key: dto.key,
+          name: dto.name,
+          description: (dto.description ?? null) as any,
+          category: (dto.category ?? 'general') as any,
+          status: (dto.status ?? AgentDefinitionStatus.DRAFT) as AgentDefinitionStatus,
+          createdBy: actorId ?? null,
+        });
+
+
       await m.getRepository(AuditLog).insert({
-        workspaceId, actorId: actorId ?? null, action: 'agent_definition.created',
-        resourceType: 'agent_definition', resourceId: definition.id, metadata: { key: definition.key },
+        workspaceId,
+        actorId: actorId ?? null,
+        action: 'agent_definition.created',
+        resourceType: 'agent_definition',
+        resourceId: definition.id,
+        metadata: { key: definition.key } as any,
+      });
+      await m.getRepository(OutboxEvent).insert({
+        workspaceId,
+        eventType: 'agent.created',
+        aggregateType: 'agent_definition',
+        aggregateId: definition.id,
+        payload: { agentDefinitionId: definition.id, key: definition.key },
       });
       return definition;
     });
   }
 
-  listVersions(workspaceId: string, definitionId: string) {
+  async getDefinition(workspaceId: string, agentId: string) {
     return withWorkspaceContext(this.dataSource, { workspaceId }, async (m) => {
-      await this.requireDefinition(m, workspaceId, definitionId);
-      return m.getRepository(AgentVersion).find({
-        where: { workspaceId, agentDefinitionId: definitionId } as any,
-        order: { version: 'DESC' },
+      const definition = await m.getRepository(AgentDefinition).findOne({ where: { id: agentId, workspaceId } as any });
+      if (!definition) throw new NotFoundException('Agent definition not found');
+      const versions = await m.getRepository(AgentVersion).find({
+        where: { workspaceId, agentDefinitionId: agentId } as any,
+        order: { version: 'DESC', createdAt: 'DESC' },
+        take: 50,
       });
+      return { definition, versions };
     });
   }
 
-  createVersion(workspaceId: string, definitionId: string, dto: CreateAgentVersionDto, actorId?: string) {
+  async createVersion(workspaceId: string, agentId: string, dto: CreateAgentVersionDto, actorId?: string) {
     return withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (m) => {
-      await this.requireDefinition(m, workspaceId, definitionId);
-      if (dto.modelPolicyId) {
-        const policy = await m.getRepository(AgentModelPolicy).findOne({ where: { id: dto.modelPolicyId, workspaceId } as any });
-        if (!policy) throw new NotFoundException('Model policy not found');
-      }
+      const definition = await m.getRepository(AgentDefinition).findOne({ where: { id: agentId, workspaceId } as any });
+      if (!definition) throw new NotFoundException('Agent definition not found');
       const latest = await m.getRepository(AgentVersion).findOne({
-        where: { workspaceId, agentDefinitionId: definitionId } as any,
+        where: { workspaceId, agentDefinitionId: agentId } as any,
         order: { version: 'DESC' },
       });
-      const version = await m.getRepository(AgentVersion).save({
+      const version = (latest?.version ?? 0) + 1;
+      return this.createVersionLocked(m, workspaceId, agentId, version, dto, actorId);
+    });
+  }
+
+  private async createVersionLocked(m: any, workspaceId: string, agentId: string, version: number, dto: CreateAgentVersionDto, actorId?: string) {
+    const versionRow = await m.getRepository(AgentVersion).save({
         workspaceId,
-        agentDefinitionId: definitionId,
-        version: (latest?.version ?? 0) + 1,
+        agentDefinitionId: agentId,
+        version,
         status: AgentVersionStatus.DRAFT,
-        modelPolicyId: dto.modelPolicyId ?? null,
-        config: dto.config ?? {},
+        objective: dto.objective,
+        instructions: dto.instructions,
+        inputSchema: dto.inputSchema ?? {},
+        outputSchema: dto.outputSchema ?? {},
+        modelPolicyId: dto.modelPolicyId,
+        toolKeys: dto.toolKeys ?? [],
+        definition: dto.definition ?? {},
         changelog: dto.changelog ?? null,
         createdBy: actorId ?? null,
       });
-      await m.getRepository(AuditLog).insert({
-        workspaceId, actorId: actorId ?? null, action: 'agent_version.created',
-        resourceType: 'agent_version', resourceId: version.id,
-        metadata: { agentDefinitionId: definitionId, version: version.version },
-      });
-      return version;
+
+    await m.getRepository(AuditLog).insert({
+      workspaceId,
+      actorId: actorId ?? null,
+      action: 'agent_version.created',
+      resourceType: 'agent_version',
+      resourceId: versionRow.id,
+      metadata: { agentDefinitionId: agentId, version } as any,
     });
+    await m.getRepository(OutboxEvent).insert({
+      workspaceId,
+      eventType: 'agent.version_created',
+      aggregateType: 'agent_version',
+      aggregateId: versionRow.id,
+      payload: { agentDefinitionId: agentId, agentVersionId: versionRow.id, version },
+    });
+    return versionRow;
   }
 
-  listPrompts(workspaceId: string, definitionId: string, versionId: string) {
-    return withWorkspaceContext(this.dataSource, { workspaceId }, async (m) => {
-      await this.requireVersion(m, workspaceId, definitionId, versionId);
-      return m.getRepository(AgentPrompt).find({
-        where: { workspaceId, agentVersionId: versionId } as any,
-        order: { key: 'ASC' },
-      });
-    });
-  }
-
-  upsertPrompt(
-    workspaceId: string,
-    definitionId: string,
-    versionId: string,
-    dto: CreateAgentPromptDto,
-    actorId?: string,
-  ) {
+  async validateVersion(workspaceId: string, agentId: string, versionId: string, actorId?: string) {
     return withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (m) => {
-      const version = await this.requireVersion(m, workspaceId, definitionId, versionId);
-      if (version.status !== AgentVersionStatus.DRAFT) {
-        throw new BadRequestException('Prompts can only be changed while the version is draft');
-      }
-      const repo = m.getRepository(AgentPrompt);
-      const existing = await repo.findOne({ where: { workspaceId, agentVersionId: versionId, key: dto.key } as any });
-      const row = existing
-        ? await repo.save({
-            ...existing,
-            content: dto.content,
-            variables: dto.variables ?? existing.variables,
-            status: dto.status ?? existing.status,
-          })
-        : await repo.save({
-            workspaceId, agentVersionId: versionId, key: dto.key,
-            content: dto.content, variables: dto.variables ?? {},
-            status: dto.status ?? AgentPromptStatus.DRAFT, createdBy: actorId ?? null,
-          });
-      await m.getRepository(AuditLog).insert({
-        workspaceId, actorId: actorId ?? null, action: existing ? 'agent_prompt.updated' : 'agent_prompt.created',
-        resourceType: 'agent_prompt', resourceId: row.id,
-        metadata: { agentVersionId: versionId, key: row.key },
+      const version = await m.getRepository(AgentVersion).findOne({
+        where: { id: versionId, agentDefinitionId: agentId, workspaceId } as any,
       });
-      return row;
-    });
-  }
+      if (!version) throw new NotFoundException('Agent version not found');
 
-  validateVersion(workspaceId: string, definitionId: string, versionId: string, actorId?: string) {
-    return withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (m) => {
-      const version = await this.requireVersion(m, workspaceId, definitionId, versionId);
-      if (version.status === AgentVersionStatus.VALIDATED) return version;
-      const promptCount = await m.getRepository(AgentPrompt).count({
-        where: { workspaceId, agentVersionId: versionId, status: AgentPromptStatus.ACTIVE } as any,
-      });
-      const decision = evaluateVersionValidation({
-        versionStatus: version.status,
-        activePromptCount: promptCount,
-      });
-      if (!decision.allowed) {
-        throw new BadRequestException(decision.reasons.join('; '));
-      }
+      const prompt = await m.getRepository(AgentPrompt).findOne({ where: { workspaceId, agentVersionId: version.id, status: AgentPromptStatus.ACTIVE } as any });
+      if (!prompt) throw new BadRequestException('Agent version requires an active prompt before validation');
+
       version.status = AgentVersionStatus.VALIDATED;
+      version.validationErrors = null;
       version.validatedAt = new Date();
       await m.getRepository(AgentVersion).save(version);
       await m.getRepository(AuditLog).insert({
-        workspaceId, actorId: actorId ?? null, action: 'agent_version.validated',
-        resourceType: 'agent_version', resourceId: version.id,
-        metadata: { agentDefinitionId: definitionId, version: version.version },
+        workspaceId,
+        actorId: actorId ?? null,
+        action: 'agent_version.validated',
+        resourceType: 'agent_version',
+        resourceId: version.id,
+        metadata: { valid: true, errors: [] } as any,
       });
-      return version;
+      return { id: version.id, status: version.status, valid: true, errors: [] };
     });
   }
 
-  activateVersion(workspaceId: string, definitionId: string, versionId: string, actorId?: string) {
+  async activateVersion(workspaceId: string, agentId: string, versionId: string, actorId?: string) {
     return withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (m) => {
-      const definition = await this.requireDefinition(m, workspaceId, definitionId);
-      const version = await this.requireVersion(m, workspaceId, definitionId, versionId);
-      const [activePromptCount, evaluations] = await Promise.all([
-        m.getRepository(AgentPrompt).count({
-          where: { workspaceId, agentVersionId: versionId, status: AgentPromptStatus.ACTIVE } as any,
-        }),
-        m.getRepository(AgentEvaluation).find({
-          where: { workspaceId, agentVersionId: versionId } as any,
-        }),
-      ]);
-      const decision = evaluateActivationPolicy({
-        versionStatus: version.status,
-        activePromptCount,
-        evaluations: evaluations.map((evaluation) => ({
-          status: evaluation.status,
-          score: evaluation.score,
-          passed: evaluation.passed,
-        })),
-        policy: activationPolicyConfig(),
+      const definition = await m.getRepository(AgentDefinition).findOne({ where: { id: agentId, workspaceId } as any });
+      if (!definition) throw new NotFoundException('Agent definition not found');
+
+      const version = await m.getRepository(AgentVersion).findOne({
+        where: { id: versionId, agentDefinitionId: agentId, workspaceId } as any,
       });
-      if (!decision.allowed) {
-        throw new BadRequestException(decision.reasons.join('; '));
-      }
+      if (!version) throw new NotFoundException('Agent version not found');
+      if (version.status !== AgentVersionStatus.VALIDATED) throw new BadRequestException('Only validated versions can be activated');
+
+      const passing = await m.getRepository(AgentEvaluation).findOne({ where: { workspaceId, agentVersionId: version.id, status: AgentEvaluationStatus.PASSED } as any });
+      if (!passing) throw new BadRequestException('Activated versions require a passing evaluation');
+
       await m.getRepository(AgentVersion).update(
-        { workspaceId, agentDefinitionId: definitionId, status: AgentVersionStatus.ACTIVE } as any,
+        { workspaceId, agentDefinitionId: agentId, status: AgentVersionStatus.ACTIVE } as any,
         { status: AgentVersionStatus.DEPRECATED },
       );
       version.status = AgentVersionStatus.ACTIVE;
       version.activatedAt = new Date();
       await m.getRepository(AgentVersion).save(version);
-      if (definition.status !== AgentDefinitionStatus.ACTIVE) {
-        definition.status = AgentDefinitionStatus.ACTIVE;
-        await m.getRepository(AgentDefinition).save(definition);
-      }
+
+      definition.status = AgentDefinitionStatus.ACTIVE;
+      definition.currentVersionId = version.id;
+      await m.getRepository(AgentDefinition).save(definition);
+
       await m.getRepository(AuditLog).insert({
-        workspaceId, actorId: actorId ?? null, action: 'agent_version.activated',
-        resourceType: 'agent_version', resourceId: version.id,
-        metadata: { agentDefinitionId: definitionId, version: version.version },
+        workspaceId,
+        actorId: actorId ?? null,
+        action: 'agent.activated',
+        resourceType: 'agent_definition',
+        resourceId: agentId,
+        metadata: { agentVersionId: version.id, version: version.version } as any,
       });
       await m.getRepository(OutboxEvent).insert({
-        workspaceId, eventType: 'agent.version_activated', aggregateType: 'agent_version',
-        aggregateId: version.id,
-        payload: { agentVersionId: version.id, agentDefinitionId: definitionId, version: version.version },
+        workspaceId,
+        eventType: 'agent.activated',
+        aggregateType: 'agent_definition',
+        aggregateId: agentId,
+        payload: { agentDefinitionId: agentId, agentVersionId: version.id, version: version.version },
       });
-      return version;
+      return definition;
     });
   }
 
-  listEvaluations(workspaceId: string, definitionId: string, versionId: string) {
-    return withWorkspaceContext(this.dataSource, { workspaceId }, async (m) => {
-      await this.requireVersion(m, workspaceId, definitionId, versionId);
-      return m.getRepository(AgentEvaluation).find({
-        where: { workspaceId, agentVersionId: versionId } as any,
+  async listEvaluations(workspaceId: string, agentId?: string) {
+    return withWorkspaceContext(this.dataSource, { workspaceId }, (m) =>
+      m.getRepository(AgentEvaluation).find({
+        where: agentId ? { workspaceId, agentDefinitionId: agentId } as any : { workspaceId } as any,
         order: { createdAt: 'DESC' },
-      });
-    });
+        take: 50,
+      }),
+);
   }
 
-  createEvaluation(
-    workspaceId: string,
-    definitionId: string,
-    versionId: string,
-    dto: CreateAgentEvaluationDto,
-    actorId?: string,
-  ) {
+  async listVersions(workspaceId: string, agentId: string) {
+    return withWorkspaceContext(this.dataSource, { workspaceId }, (m) =>
+      m.getRepository(AgentVersion).find({ where: { workspaceId, agentDefinitionId: agentId } as any, order: { version: 'ASC', createdAt: 'ASC' } }),
+    );
+  }
+
+  async listPromptsForVersion(workspaceId: string, versionId: string) {
+    return withWorkspaceContext(this.dataSource, { workspaceId }, (m) =>
+      m.getRepository(AgentPrompt).find({ where: { workspaceId, agentVersionId: versionId } as any, order: { createdAt: 'ASC' } }),
+    );
+  }
+
+  async createPrompt(workspaceId: string, versionId: string, dto: CreateAgentPromptDto, actorId?: string) {
     return withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (m) => {
-      await this.requireVersion(m, workspaceId, definitionId, versionId);
-      const evaluation = await m.getRepository(AgentEvaluation).save({
-        workspaceId, agentVersionId: versionId, datasetKey: dto.datasetKey ?? null,
-        status: AgentEvaluationStatus.PENDING, createdBy: actorId ?? null,
-      });
+      const version = await m.getRepository(AgentVersion).findOne({ where: { id: versionId, workspaceId } as any });
+      if (!version) throw new NotFoundException('Agent version not found');
+      const row = await m.getRepository(AgentPrompt).save({
+        workspaceId,
+        agentVersionId: versionId,
+        key: dto.key,
+        content: dto.content,
+        variables: dto.variables ?? {},
+        status: (dto.status ?? AgentPromptStatus.DRAFT) as AgentPromptStatus,
+        createdBy: actorId ?? null,
+      } as any);
       await m.getRepository(AuditLog).insert({
-        workspaceId, actorId: actorId ?? null, action: 'agent_evaluation.created',
-        resourceType: 'agent_evaluation', resourceId: evaluation.id,
-        metadata: { agentVersionId: versionId, datasetKey: evaluation.datasetKey } as any,
+        workspaceId,
+        actorId: actorId ?? null,
+        action: 'agent_prompt.created',
+        resourceType: 'agent_prompt',
+        resourceId: row.id,
+        metadata: { agentVersionId: versionId, key: dto.key } as any,
       });
-      return evaluation;
+      return row;
     });
   }
 
-  recordEvaluationResult(
-    workspaceId: string,
-    definitionId: string,
-    versionId: string,
-    evaluationId: string,
-    dto: RecordAgentEvaluationResultDto,
-    actorId?: string,
-  ) {
+  async listEvaluationsForVersion(workspaceId: string, versionId: string) {
+    return withWorkspaceContext(this.dataSource, { workspaceId }, (m) =>
+      m.getRepository(AgentEvaluation).find({ where: { workspaceId, agentVersionId: versionId } as any, order: { createdAt: 'DESC' } }),
+    );
+  }
+
+  async updateEvaluationResult(workspaceId: string, versionId: string, evaluationId: string, dto: UpdateAgentEvaluationResultDto, actorId?: string) {
     return withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (m) => {
-      await this.requireVersion(m, workspaceId, definitionId, versionId);
-      const repo = m.getRepository(AgentEvaluation);
-      const evaluation = await repo.findOne({ where: { id: evaluationId, workspaceId, agentVersionId: versionId } as any });
+      const evaluation = await m.getRepository(AgentEvaluation).findOne({ where: { id: evaluationId, workspaceId, agentVersionId: versionId } as any });
       if (!evaluation) throw new NotFoundException('Evaluation not found');
-      if (evaluation.status !== AgentEvaluationStatus.PENDING && evaluation.status !== AgentEvaluationStatus.RUNNING) {
-        throw new BadRequestException('Evaluation already finished');
+      if (dto.status !== undefined) evaluation.status = (dto.status as AgentEvaluationStatus);
+      if (dto.score !== undefined) evaluation.score = String(dto.score);
+      if (evaluation.status === AgentEvaluationStatus.PASSED || evaluation.status === AgentEvaluationStatus.FAILED) {
+        evaluation.passed = evaluation.status === AgentEvaluationStatus.PASSED;
+        evaluation.finishedAt = new Date();
       }
-      if (dto.status === AgentEvaluationStatus.PENDING || dto.status === AgentEvaluationStatus.RUNNING) {
-        throw new BadRequestException('Result status must be passed, failed or error');
-      }
-      evaluation.status = dto.status;
-      evaluation.score = dto.score !== undefined ? String(dto.score) : null;
-      evaluation.passed = dto.passed ?? (dto.status === AgentEvaluationStatus.PASSED);
-      evaluation.results = dto.results ?? {};
-      evaluation.error = dto.error ?? null;
-      evaluation.finishedAt = new Date();
-      await repo.save(evaluation);
+      await m.getRepository(AgentEvaluation).save(evaluation);
       await m.getRepository(AuditLog).insert({
-        workspaceId, actorId: actorId ?? null, action: 'agent_evaluation.finished',
-        resourceType: 'agent_evaluation', resourceId: evaluation.id,
+        workspaceId,
+        actorId: actorId ?? null,
+        action: 'agent_evaluation.result',
+        resourceType: 'agent_evaluation',
+        resourceId: evaluation.id,
         metadata: { agentVersionId: versionId, status: evaluation.status, score: evaluation.score } as any,
       });
       return evaluation;
     });
   }
 
-  listTools(workspaceId: string) {
+  async createEvaluationForVersion(workspaceId: string, versionId: string, dto: CreateAgentEvaluationDto, actorId?: string) {
+    return withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (m) => {
+      const version = await m.getRepository(AgentVersion).findOne({ where: { id: versionId, workspaceId } as any });
+      if (!version) throw new NotFoundException('Agent version not found');
+      const status = (dto.status ?? AgentEvaluationStatus.PENDING) as AgentEvaluationStatus;
+      const row = await m.getRepository(AgentEvaluation).save({
+        workspaceId,
+        agentDefinitionId: version.agentDefinitionId,
+        agentVersionId: versionId,
+        datasetKey: dto.datasetKey,
+        status,
+        score: dto.score ?? null,
+        metrics: dto.metrics ?? {},
+        results: dto.results ?? {},
+        evaluatedBy: null,
+        evaluatedAt: null,
+      } as any);
+      await m.getRepository(AuditLog).insert({
+        workspaceId,
+        actorId: actorId ?? null,
+        action: 'agent_evaluation.created',
+        resourceType: 'agent_evaluation',
+        resourceId: row.id,
+        metadata: { agentVersionId: versionId, datasetKey: dto.datasetKey, status } as any,
+      });
+      return row;
+    });
+  }
+
+  async listTools(workspaceId: string) {
     return withWorkspaceContext(this.dataSource, { workspaceId }, (m) =>
       m.getRepository(AgentToolDefinition).find({ order: { createdAt: 'DESC' } }),
     );
   }
 
-  createTool(workspaceId: string, dto: CreateAgentToolDto, actorId?: string) {
+  async createTool(workspaceId: string, dto: CreateAgentToolDto, actorId?: string) {
     return withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (m) => {
-      const existing = await m.getRepository(AgentToolDefinition).findOne({ where: { workspaceId, key: dto.key } as any });
-      if (existing) throw new ConflictException('Tool key already exists');
-      const tool = await m.getRepository(AgentToolDefinition).save({
-        workspaceId,
-        key: dto.key,
-        name: dto.name,
-        description: dto.description ?? null,
-        riskLevel: dto.riskLevel,
-        requiresApproval: dto.requiresApproval ?? true,
-        inputSchema: dto.inputSchema ?? {},
-        config: dto.config ?? {},
-        status: dto.status,
-        createdBy: actorId ?? null,
-      });
+      const repo = m.getRepository(AgentToolDefinition);
+      const existing = await repo.findOne({ where: { workspaceId, key: dto.key } as any });
+      if (existing) throw new BadRequestException('Tool key already exists');
+      const row = await repo.save({
+          workspaceId,
+          key: dto.key,
+          name: dto.name,
+          description: (dto.description ?? null) as any,
+          status: (dto.status ?? AgentResourceStatus.ACTIVE) as AgentResourceStatus,
+          inputSchema: dto.inputSchema ?? {},
+          outputSchema: dto.outputSchema ?? {},
+          riskLevel: (dto.riskLevel ?? AgentToolRiskLevel.MEDIUM) as AgentToolRiskLevel,
+          requiresApproval: dto.requiresApproval ?? false,
+          createdBy: actorId ?? null,
+        });
+
       await m.getRepository(AuditLog).insert({
-        workspaceId, actorId: actorId ?? null, action: 'agent_tool.created',
-        resourceType: 'agent_tool', resourceId: tool.id, metadata: { key: tool.key, riskLevel: tool.riskLevel },
+        workspaceId,
+        actorId: actorId ?? null,
+        action: 'agent_tool.created',
+        resourceType: 'agent_tool',
+        resourceId: row.id,
+        metadata: { key: row.key } as any,
       });
-      return tool;
+      return row;
     });
   }
 
-  listModelPolicies(workspaceId: string) {
+  async listModelPolicies(workspaceId: string) {
     return withWorkspaceContext(this.dataSource, { workspaceId }, (m) =>
       m.getRepository(AgentModelPolicy).find({ order: { createdAt: 'DESC' } }),
     );
   }
 
-  createModelPolicy(workspaceId: string, dto: CreateAgentModelPolicyDto, actorId?: string) {
+  async createModelPolicy(workspaceId: string, dto: CreateAgentModelPolicyDto, actorId?: string) {
     return withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (m) => {
-      const existing = await m.getRepository(AgentModelPolicy).findOne({ where: { workspaceId, key: dto.key } as any });
-      if (existing) throw new ConflictException('Model policy key already exists');
-      const policy = await m.getRepository(AgentModelPolicy).save({
-        workspaceId,
-        key: dto.key,
-        name: dto.name,
-        provider: dto.provider,
-        model: dto.model,
-        parameters: dto.parameters ?? {},
-        maxInputTokens: dto.maxInputTokens ?? null,
-        maxOutputTokens: dto.maxOutputTokens ?? null,
-        maxCostPerRun: dto.maxCostPerRun ?? null,
-        currencyCode: dto.currencyCode ?? 'USD',
-        status: dto.status,
-        createdBy: actorId ?? null,
-      });
+      const repo = m.getRepository(AgentModelPolicy);
+      const existing = await repo.findOne({ where: { workspaceId, key: dto.key } as any });
+      if (existing) throw new BadRequestException('Model policy key already exists');
+      const row = await repo.save({
+          workspaceId,
+          key: dto.key,
+          name: dto.name,
+          description: (dto.description ?? null) as any,
+          provider: dto.provider,
+          model: dto.model,
+          parameters: dto.parameters ?? {},
+          maxInputTokens: dto.maxInputTokens ?? null,
+          maxOutputTokens: dto.maxOutputTokens ?? null,
+          maxCostPerRun: dto.maxCostPerRun ?? null,
+          currencyCode: dto.currencyCode ?? 'USD',
+          status: (dto.status ?? AgentResourceStatus.ACTIVE) as AgentResourceStatus,
+          createdBy: actorId ?? null,
+        });
+
       await m.getRepository(AuditLog).insert({
-        workspaceId, actorId: actorId ?? null, action: 'agent_model_policy.created',
-        resourceType: 'agent_model_policy', resourceId: policy.id, metadata: { key: policy.key, provider: policy.provider, model: policy.model },
+        workspaceId,
+        actorId: actorId ?? null,
+        action: 'agent_model_policy.created',
+        resourceType: 'agent_model_policy',
+        resourceId: row.id,
+        metadata: { key: row.key } as any,
       });
-      return policy;
+      return row;
     });
   }
 
-  private async requireDefinition(m: EntityManager, workspaceId: string, definitionId: string) {
-    const definition = await m.getRepository(AgentDefinition).findOne({
-      where: { id: definitionId, workspaceId } as any,
-    });
-    if (!definition) throw new NotFoundException('Agent definition not found');
-    return definition;
-  }
-
-  private async requireVersion(m: EntityManager, workspaceId: string, definitionId: string, versionId: string) {
-    const version = await m.getRepository(AgentVersion).findOne({
-      where: { id: versionId, workspaceId, agentDefinitionId: definitionId } as any,
-    });
-    if (!version) throw new NotFoundException('Agent version not found');
-    return version;
-  }
 }

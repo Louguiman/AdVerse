@@ -11,6 +11,7 @@ export interface ApiEnv {
   jwtAccessSecret: string;
   jwtIssuer: string;
   jwtAudience: string;
+  agentsEnabled: boolean;
 }
 
 let cached: ApiEnv | null = null;
@@ -31,6 +32,7 @@ export function getApiEnv(): ApiEnv {
     jwtAccessSecret,
     jwtIssuer: process.env.JWT_ISSUER ?? 'adverse-api',
     jwtAudience: process.env.JWT_AUDIENCE ?? 'adverse-control-center',
+    agentsEnabled: process.env.AGENTS_ENABLED?.trim()?.toLowerCase() === 'true',
   };
   return cached;
 }

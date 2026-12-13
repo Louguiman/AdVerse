@@ -21,6 +21,7 @@ async function req(base: string, path: string, init?: RequestInit) {
 }
 
 async function main() {
+  process.env.AGENTS_ENABLED = 'true';
   const app = await NestFactory.create(AppModule, { logger: false });
   app.setGlobalPrefix('api/v1');
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true, forbidUnknownValues: true }));
@@ -265,12 +266,12 @@ async function main() {
     assert.equal(unknown.status, 404);
 
     // agent registry: definitions/versions/prompts/activation/evals
-    const policy = await req(base, '/api/v1/agent-model-policies', { method:'POST', headers: authz, body: JSON.stringify({ key:`mock-default-${Date.now()}`, name:'Mock Default', provider:'mock', model:'mock-v1', maxInputTokens:8000, maxOutputTokens:2000, maxCostPerRun:'0.050000' }) });
+    const policy = await req(base, '/api/v1/agents/model-policies', { method:'POST', headers: authz, body: JSON.stringify({ key:`mock-default-${Date.now()}`, name:'Mock Default', provider:'mock', model:'mock-v1', maxInputTokens:8000, maxOutputTokens:2000, maxCostPerRun:'0.050000' }) });
     assert.equal(policy.status, 201);
     const policyBody = policy.body as { id: string };
-    const tool = await req(base, '/api/v1/agent-tools', { method:'POST', headers: authz, body: JSON.stringify({ key:`opportunity-read-${Date.now()}`, name:'Read Opportunity', riskLevel:'low', requiresApproval:false, inputSchema:{ type:'object' } }) });
+    const tool = await req(base, '/api/v1/agents/tools', { method:'POST', headers: authz, body: JSON.stringify({ key:`opportunity-read-${Date.now()}`, name:'Read Opportunity', riskLevel:'low', requiresApproval:false, inputSchema:{ type:'object' } }) });
     assert.equal(tool.status, 201);
-    const agent = await req(base, '/api/v1/agents', { method:'POST', headers: authz, body: JSON.stringify({ key:`trend-scout-${Date.now()}`, name:'Trend Scout', category:'discovery' }) });
+    const agent = await req(base, '/api/v1/agents', { method:'POST', headers: authz, body: JSON.stringify({ key:`trend-scout-${Date.now()}`, name:'Trend Scout', category:'discovery', objective:'Find IT opportunities', instructions:'Research and summarize IT market signals for the workspace.' }) });
     assert.equal(agent.status, 201);
     const agentBody = agent.body as { id: string; status: string };
     assert.equal(agentBody.status, 'draft');
@@ -389,8 +390,8 @@ async function main() {
     const analystAuthz = { authorization: `Bearer ${(switched3.body as { accessToken: string }).accessToken}` };
     // read allowed for agent registry (agents.read)
     assert.equal((await req(base, '/api/v1/agents', { headers: analystAuthz })).status, 200);
-    assert.equal((await req(base, '/api/v1/agent-tools', { headers: analystAuthz })).status, 200);
-    assert.equal((await req(base, '/api/v1/agent-model-policies', { headers: analystAuthz })).status, 200);
+    assert.equal((await req(base, '/api/v1/agents/tools', { headers: analystAuthz })).status, 200);
+    assert.equal((await req(base, '/api/v1/agents/model-policies', { headers: analystAuthz })).status, 200);
     // workspace-level reads still denied (analyst lacks workspace.read)
     assert.equal((await req(base, '/api/v1/portfolios', { headers: analystAuthz })).status, 403);
     assert.equal((await req(base, '/api/v1/assets', { headers: analystAuthz })).status, 403);
@@ -398,8 +399,8 @@ async function main() {
     assert.equal((await req(base, '/api/v1/portfolios', { method:'POST', headers: analystAuthz, body: JSON.stringify({ name:'Nope', slug:`nope-${Date.now()}` }) })).status, 403);
     assert.equal((await req(base, '/api/v1/assets', { method:'POST', headers: analystAuthz, body: JSON.stringify({ portfolioId: portfolioBody.id, name:'Nope', slug:`nope-asset-${Date.now()}`, type:'blog' }) })).status, 403);
     assert.equal((await req(base, '/api/v1/agents', { method:'POST', headers: analystAuthz, body: JSON.stringify({ key:`nope-agent-${Date.now()}`, name:'Nope' }) })).status, 403);
-    assert.equal((await req(base, '/api/v1/agent-tools', { method:'POST', headers: analystAuthz, body: JSON.stringify({ key:`nope-tool-${Date.now()}`, name:'Nope' }) })).status, 403);
-    assert.equal((await req(base, '/api/v1/agent-model-policies', { method:'POST', headers: analystAuthz, body: JSON.stringify({ key:`nope-policy-${Date.now()}`, name:'Nope', provider:'mock', model:'mock-v1' }) })).status, 403);
+    assert.equal((await req(base, '/api/v1/agents/tools', { method:'POST', headers: analystAuthz, body: JSON.stringify({ key:`nope-tool-${Date.now()}`, name:'Nope' }) })).status, 403);
+    assert.equal((await req(base, '/api/v1/agents/model-policies', { method:'POST', headers: analystAuthz, body: JSON.stringify({ key:`nope-policy-${Date.now()}`, name:'Nope', provider:'mock', model:'mock-v1' }) })).status, 403);
     // registry is workspace-scoped for the analyst too
     assert.equal((await req(base, `/api/v1/agents/${agentBody.id}`, { headers: analystAuthz })).status, 404);
 

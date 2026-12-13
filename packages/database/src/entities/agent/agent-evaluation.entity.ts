@@ -8,6 +8,9 @@ export class AgentEvaluation extends BaseEntity {
   @Column({ name: 'workspace_id', type: 'uuid' })
   workspaceId!: string;
 
+  @Column({ name: 'agent_definition_id', type: 'uuid', nullable: true })
+  agentDefinitionId!: string | null;
+
   @Column({ name: 'agent_version_id', type: 'uuid' })
   agentVersionId!: string;
 
