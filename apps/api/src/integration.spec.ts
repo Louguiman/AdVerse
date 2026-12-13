@@ -220,6 +220,11 @@ async function main() {
     const themeBody = theme.body as { id: string };
     const cfg = await req(base, `/api/v1/assets/${launchedBody.asset.id}/config-versions`, { method:'POST', headers: authz, body: JSON.stringify({ themeId: themeBody.id, siteConfig:{ locale:'en' }, seoConfig:{ title:'AI Tools' }, contentPlan:{ sections:['home'] }, config:{ hero:'AI Tools' } }) });
     assert.equal(cfg.status, 201);
+    // config validation: unknown theme and missing config payload are rejected
+    const invalidTheme = await req(base, `/api/v1/assets/${launchedBody.asset.id}/config-versions`, { method:'POST', headers: authz, body: JSON.stringify({ themeId: randomUUID(), config:{ hero:'nope' } }) });
+    assert.equal(invalidTheme.status, 404);
+    const invalidConfig = await req(base, `/api/v1/assets/${launchedBody.asset.id}/config-versions`, { method:'POST', headers: authz, body: JSON.stringify({ siteConfig:{ locale:'en' } }) });
+    assert.equal(invalidConfig.status, 400);
     const page = await req(base, `/api/v1/assets/${launchedBody.asset.id}/pages`, { method:'POST', headers: authz, body: JSON.stringify({ slug:'home', title:'Home', pageType:'home', status:'published', content:{ blocks:[{ type:'hero', title:'AI Tools' }] }, sortOrder:0 }) });
     assert.equal(page.status, 201);
     const publishBeforeVerify = await req(base, `/api/v1/assets/${launchedBody.asset.id}/publish`, { method:'POST', headers: authz, body: JSON.stringify({ label:'v1' }) });
@@ -238,6 +243,16 @@ async function main() {
     assert.equal(rollback.status, 201);
     const factory = await req(base, `/api/v1/assets/${launchedBody.asset.id}/factory`, { headers: authz });
     assert.equal(factory.status, 200);
+    // publish gates: config version required first, then a verified domain
+    const gateAsset = await req(base, '/api/v1/assets', { method:'POST', headers: authz, body: JSON.stringify({ portfolioId: portfolioBody.id, name:'Gate Asset', slug:`gate-asset-${Date.now()}`, type:'blog' }) });
+    assert.equal(gateAsset.status, 201);
+    const gateAssetBody = gateAsset.body as { id: string };
+    const publishNoConfig = await req(base, `/api/v1/assets/${gateAssetBody.id}/publish`, { method:'POST', headers: authz, body: JSON.stringify({}) });
+    assert.equal(publishNoConfig.status, 400);
+    const gateCfg = await req(base, `/api/v1/assets/${gateAssetBody.id}/config-versions`, { method:'POST', headers: authz, body: JSON.stringify({ config:{ hero:'gate' } }) });
+    assert.equal(gateCfg.status, 201);
+    const publishNoDomain = await req(base, `/api/v1/assets/${gateAssetBody.id}/publish`, { method:'POST', headers: authz, body: JSON.stringify({}) });
+    assert.equal(publishNoDomain.status, 400);
     // public resolve by verified domain (use actual domain created earlier)
     const domainHost = domainBody.hostname;
     const resolved = await req(base, `/api/v1/public/site/resolve?host=${encodeURIComponent(domainHost)}`);
@@ -307,6 +322,15 @@ async function main() {
 
     // cross-workspace isolation (Asset Factory)
     const appDs = app.get(DataSource);
+    // rollback/versioning audit assertions
+    const assetAudit = await appDs.transaction(async (m) => {
+      await m.query(`SELECT set_config('app.workspace_id',$1,true)`, [workspaceId]);
+      return m.query(`SELECT action FROM audit_logs WHERE workspace_id=$1 AND resource_type='asset' AND resource_id=$2`, [workspaceId, launchedBody.asset.id]);
+    });
+    const assetAuditActions = (assetAudit as Array<{ action: string }>).map((r) => r.action);
+    assert.ok(assetAuditActions.includes('asset.config_versioned'));
+    assert.ok(assetAuditActions.includes('asset.published'));
+    assert.ok(assetAuditActions.includes('asset.rollback'));
     const email2 = `it2-${Date.now()}@example.com`;
     const password2 = 'ChangeMe123!';
     const ws2Id = randomUUID();

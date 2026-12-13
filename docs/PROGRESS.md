@@ -14,6 +14,7 @@
 - **Overall completion (rough):** 24% (foundation + OI MVP + Asset Factory + Publisher MVP + Agent Registry complete)
 
 ## Latest Update (2026-12-13)
+- [x] P1.7 Asset Factory tests: config validation (unknown theme 404, missing config 400), publish gates (no config -> 400, unverified domain -> 400), and audit assertions for `asset.config_versioned`/`asset.published`/`asset.rollback`.
 - [x] P3.1/P3.4 tests: provider contract spec now covers registry validation, case-insensitive selection, custom registration, capabilities and result-schema rejection; outbox spec covers event-type filter, per-workspace limit, replay idempotency, final-attempt dead-lettering, and cross-workspace isolation (same event type in another workspace is never replayed).
 - [x] P0.5 Permission-negative coverage: integration spec now verifies analyst (read-only) is allowed `agents.read` routes but denied `workspace.read` and manage routes (`portfolios/assets/agents/tools/model-policies`), plus agent registry cross-workspace 404.
 - [x] P4.1 Agent Registry (first slice): migration `1730000009000-CreateAgentRegistry.ts` + `1730000009500-GrantAgentRegistryPermissions.ts` (enums, `agent_definitions/versions/prompts/tool_definitions/model_policies/evaluations`, composite workspace FKs, RLS); `@adverse/agent-contracts` (status machines + contracts); `agent-registry` API (list/get definitions, version create, prompt upsert, validate, activate validated-only, evaluations + result recording, tools, model policies) behind `AGENT_REGISTRY_ENABLED` flag; audit + `agent.version_activated` outbox event.
@@ -29,7 +30,7 @@
 | Phase | Name | Priority | Status | Progress |
 |---|---|---:|---|---:|
 | P0 | Foundation Hardening | P0 | [~] | 60% (env/health/logging/errors + CI draft + permission-negative tests) |
-| P1 | Asset Factory | P0 | [~] | 70% (schema+API+verify+rollback+isolation test) |
+| P1 | Asset Factory | P0 | [~] | 80% (schema+API+verify+rollback+isolation+config/publish-gate/audit tests) |
 | P2 | Publisher Runtime | P0 | [~] | 55% (resolver + Next runtime + SEO routes) |
 | P3 | OI Hardening | P1 | [~] | 72% (MVP + provider boundary + DLQ/replay tests) |
 | P4 | Agent Runtime & Orchestration | P1 | [~] | 15% (registry schema/contracts/API; runtime/gateway pending) |
@@ -62,17 +63,16 @@
 
 - [~] P4.1: registry schema/contracts/API done; still need `agent-domain`/`agent-policy` packages, prompt/eval runner, and provider-driven eval execution.
 - [~] P3.1/P3.4: provider registry + DLQ/replay covered by specs (selection, idempotency, cross-workspace); still need real adapters and quota/circuit-breaker wiring.
-- [~] P2/P1: publisher runtime and Asset Factory pass MVP tests; needs publisher e2e against a live API, permission-negative tests, and real DNS/SSL verification workflow.
+- [~] P2/P1: publisher runtime and Asset Factory pass MVP tests; Asset Factory now covers config/publish gates + audits; still need publisher e2e against a live API and real DNS/SSL verification workflow.
 - [~] CI is defined but has not yet run on GitHub Actions.
 
 ## Next Actions (ordered)
 
 1. [ ] P0.1 Validate CI workflow on GitHub runner; fix any CI-only issues.
-2. [ ] P1.7 Expand Asset Factory tests (config validation, publish without verified domain gate decision, rollback audit assertions).
-3. [ ] P2.6 Add publisher e2e (resolved render + unknown host 404) and deployment env docs.
-4. [ ] P4.1b Extract `agent-domain`/`agent-policy` packages; add prompt/eval runner + regression gate before activation.
-5. [ ] P4.2 Implement AI Gateway package (mock + one real adapter) with budget/routing guards.
-6. [ ] P4.5/P4.6 Deliver Agent Runtime E2E acceptance workflow before Monetization MVP.
+2. [ ] P2.6 Add publisher e2e (resolved render + unknown host 404) and deployment env docs.
+3. [ ] P4.1b Extract `agent-domain`/`agent-policy` packages; add prompt/eval runner + regression gate before activation.
+4. [ ] P4.2 Implement AI Gateway package (mock + one real adapter) with budget/routing guards.
+5. [ ] P4.5/P4.6 Deliver Agent Runtime E2E acceptance workflow before Monetization MVP.
 
 ## Decision Log
 
