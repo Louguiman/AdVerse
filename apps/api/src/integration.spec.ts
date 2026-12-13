@@ -308,6 +308,9 @@ async function main() {
     assert.equal(deniedBody.toolCall.status, 'denied');
     assert.equal(deniedBody.toolCall.errorCode, 'APPROVAL_REQUIRED');
     assert.equal(deniedBody.approval?.status, 'pending');
+    const toolCalls = await req(base, '/api/v1/agents/tool-calls', { headers: authz });
+    assert.equal(toolCalls.status, 200);
+    assert.ok(Array.isArray(toolCalls.body));
     const approval = await req(base, '/api/v1/agents/approvals', { method:'POST', headers: authz, body: JSON.stringify({ actionType:'tool.execute', resourceType:'agent_tool', resourceId:gatedBody.key, payload:{ toolKey:gatedBody.key, input:{ assetId:'x' } }, reason:'test approval' }) });
     assert.equal(approval.status, 201);
     const approvalBody = approval.body as { id: string; status: string; payloadHash: string };
