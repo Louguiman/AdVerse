@@ -30,6 +30,12 @@ export class OutboxEvent {
   @Column({ name: 'last_error', type: 'text', nullable: true })
   lastError!: string | null;
 
+  @Column({ name: 'dead_lettered_at', type: 'timestamptz', nullable: true })
+  deadLetteredAt!: Date | null;
+
+  @Column({ name: 'dead_letter_reason', type: 'text', nullable: true })
+  deadLetterReason!: string | null;
+
   @Column({ name: 'created_at', type: 'timestamptz', default: () => 'now()' })
   createdAt!: Date;
 }

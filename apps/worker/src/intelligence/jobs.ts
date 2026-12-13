@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { AppDataSource, withWorkspaceContext } from '@adverse/database';
-import { getProvider } from './providers/provider';
+import { getProvider, validateSignalCollection } from './providers/provider';
 
 type CollectInput = { workspaceId: string; sourceId?: string; provider: string; query?: string; marketCode?: string; locale?: string; limit?: number; idempotencyKey?: string; sourceConfig?: Record<string, unknown> };
 
@@ -9,7 +9,7 @@ const MAX_SIGNALS_PER_JOB = 25;
 export async function handleCollectSignals(input: CollectInput) {
   const provider = getProvider(input.provider);
   const limit = Math.min(Math.max(input.limit ?? 5, 1), MAX_SIGNALS_PER_JOB);
-  const result = await provider.collectSignals({ ...input, limit });
+  const result = validateSignalCollection(await provider.collectSignals({ ...input, limit }));
   return withWorkspaceContext(AppDataSource, { workspaceId: input.workspaceId }, async (m) => {
     // source-aware config hook (for future real providers)
     const _cfg = input.sourceConfig ?? {};

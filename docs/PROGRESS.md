@@ -1,6 +1,6 @@
 # ADVERSE — Progress Tracker
 
-**Last updated:** 2026-12-12  
+**Last updated:** 2026-12-13  
 **Source of truth:** `docs/IMPLEMENTATION_PLAN.md` (follow in order).
 
 ## Status Legend
@@ -10,24 +10,25 @@
 - `[!]` blocked
 
 ## Overall Progress
-- **Current phase:** Phase 0 — Foundation Hardening (in progress)
-- **Overall completion (rough):** 16% (foundation + OI MVP scaffold complete; P0 hardening started)
+- **Current phase:** Phase 3 — OI Hardening (in progress; P0-P2 MVP slices delivered)
+- **Overall completion (rough):** 22% (foundation + OI MVP + Asset Factory + Publisher MVP complete)
 
-## Latest Update (2026-12-12)
-- [~] P0.1/P0.2: env validation, request-id + request logging, structured HTTP error filter, health/readiness. CI workflow includes Postgres/Redis, migration smoke, typecheck, integration, publisher build, audit+secret scan.
-- [~] P1 Asset Factory: migration `1730000007000-CreateAssetFactory.ts` applied locally; `asset-factory` module (themes/config versions/pages/publish/rollback) + domain verify endpoint + public resolve endpoint (`/api/v1/public/site/resolve?host=`) with cache headers.
-- [~] P2 Publisher: `apps/publisher` Next.js app resolves host via public API and renders published snapshot (home + slug pages, 404 for unknown/unpublished). No control-center imports/DB writes.
-- [x] Verification: `pnpm --filter @adverse/database build` PASS; `pnpm --filter @adverse/api typecheck` PASS; `pnpm --filter @adverse/worker typecheck` PASS; `pnpm --filter @adverse/publisher typecheck/build` PASS; migration run/show PASS; API integration PASS (includes publish/rollback/verify/public resolve + cross-workspace isolation).
-- Remaining: validate CI on runner, add workspace-guard/permission negative tests, publisher smoke/e2e, domain verification workflow (real DNS/SSL), rollback/version diff UI/API polish.
+## Latest Update (2026-12-13)
+- [x] P0.1/P0.2: env validation, request-id + request logging, structured HTTP error filter, health/readiness. CI includes Postgres/Redis, migration smoke, typecheck, worker provider spec, integration, publisher build, audit+secret scan.
+- [x] P1 Asset Factory MVP: migration `1730000007000-CreateAssetFactory.ts` applied; `asset-factory` module (themes/config versions/pages/publish/rollback) + domain verify + public resolve endpoint (`/api/v1/public/site/resolve?host=`) with cache headers.
+- [x] P2 Publisher MVP: `apps/publisher` Next.js app resolves host via public API, renders snapshot (home/slug/404), metadata, `robots.txt`, `sitemap.xml`; runbook in `apps/publisher/README.md`.
+- [~] P3.1/P3.4: typed provider-adapter registry with validation + provider spec; outbox dead-letter columns (`1730000008000-AddOutboxDeadLetters.ts`) + final-attempt marking + workspace-scoped replay script; outbox failure/replay spec.
+- [x] Verification: DB build/migration run/show PASS; API/worker/publisher typecheck PASS; `pnpm --filter @adverse/worker test:provider` + `test:outbox` PASS; publisher build PASS; API integration PASS (publish/rollback/verify/resolve + cross-workspace isolation).
+- Remaining: validate CI on runner, permission-negative tests, publisher e2e, real DNS/SSL verification, rollback/version diff polish, more DLQ/idempotency cross-workspace tests.
 
 ## Phase Summary
 
 | Phase | Name | Priority | Status | Progress |
 |---|---|---:|---|---:|
-| P0 | Foundation Hardening | P0 | [~] | 40% (env/health/logging/errors + CI draft) |
-| P1 | Asset Factory | P0 | [~] | 60% (schema+API+verify+rollback+isolation test) |
-| P2 | Publisher Runtime | P0 | [~] | 35% (resolve endpoint + Next publisher scaffold) |
-| P3 | OI Hardening | P1 | [~] | 55% (MVP implemented, prod hardening pending) |
+| P0 | Foundation Hardening | P0 | [~] | 50% (env/health/logging/errors + CI draft) |
+| P1 | Asset Factory | P0 | [~] | 70% (schema+API+verify+rollback+isolation test) |
+| P2 | Publisher Runtime | P0 | [~] | 55% (resolver + Next runtime + SEO routes) |
+| P3 | OI Hardening | P1 | [~] | 62% (MVP + provider boundary + DLQ/replay start) |
 | P4 | Agent Runtime & Orchestration | P1 | [ ] | 0% |
 | P5 | Monetization & Revenue Engine | P1 | [ ] | 0% |
 | P6 | Analytics & Portfolio Intelligence | P2 | [ ] | 0% |
@@ -46,26 +47,29 @@
 - [x] OI schema/migrations/entities (signals/topics/keywords/clusters/opportunities/evidence/reviews/estimates/competitors/launch proposals/jobs).
 - [x] OI APIs: CRUD + score/review/transition/evidence/estimates/competitors/launch proposal/launch + collect/evaluate/enrich/analyze/estimate endpoints.
 - [x] Outbox + BullMQ worker: multi-queue dispatch, retries/backoff, idempotent handlers (mock/manual providers).
-- [x] Verification: `@adverse/database` build/typecheck, `@adverse/api` typecheck, `@adverse/worker` typecheck, API integration spec passing.
+- [x] Asset Factory MVP: `asset_themes/pages/publications`, config snapshotting, publish/rollback, verified-domain gate, outbox events, cross-workspace isolation.
+- [x] Domain verify + verified/active publish gate; public resolver returns active publication snapshot only.
+- [x] Publisher runtime: host normalization, home/slug rendering, per-host metadata, robots/sitemap, 404 fallback.
+- [x] OI provider boundary: typed registry (`IntelligenceProvider`/`ProviderCollectInput`), adapter classes, result validation, unknown-provider rejection, provider spec.
+- [x] Outbox DLQ: `dead_lettered_at`/`dead_letter_reason`, final-attempt marking, workspace-scoped replay CLI (`replay:dead-letters`).
+- [x] Verification: DB build/typecheck/migration, API typecheck, worker typecheck + provider/outbox specs, publisher typecheck/build, API integration spec passing.
 
 ## In Progress / Draft (reconcile first)
 
-- [~] Asset Factory migration applied locally (`1730000007000-CreateAssetFactory.ts`); needs clean-DB CI validation and review.
-- [~] Asset Factory/Public Site API modules implemented (publish/rollback/verify/resolve); cross-workspace isolation test added; needs more negative/permission coverage.
-- [~] Publisher runtime app scaffolded (`apps/publisher`) and builds; needs smoke/e2e against running API and deployment config.
+- [~] P3.1/P3.4: provider registry + DLQ/replay started; needs API/contract tests for provider selection, DLQ replay E2E, and cross-workspace assertions.
+- [~] P2/P1: publisher runtime and Asset Factory pass MVP tests; needs publisher e2e against a live API, permission-negative tests, and real DNS/SSL verification workflow.
+- [~] CI is defined but has not yet run on GitHub Actions.
 
 ## Next Actions (ordered)
 
 1. [ ] P0.1 Validate CI workflow on GitHub runner; fix any CI-only issues.
 2. [ ] P0.5 Add workspace-guard/permission negative tests across modules.
-3. [ ] P1.7 Expand Asset Factory tests (config validation, publish without verified domain gate decision, rollback audit assertions).
-4. [ ] P2.6 Add publisher smoke/e2e (resolved render + unknown host 404) and deployment env docs.
-5. [ ] P3.1 Add OI provider-adapter interface boundary + DLQ/replay hardening.
-6. [ ] P4.1 Start Agent Registry contracts/migration (feature-flagged).
-7. [ ] P3.1/P3.4 Harden OI provider-adapter interface + DLQ/idempotency/cross-workspace tests.
-8. [ ] P4.1 Create `agent-contracts`/`agent-domain` + Agent Registry migration/API (feature-flagged).
-9. [ ] P4.2 Implement AI Gateway package (mock + one real adapter) with budget/routing guards.
-10. [ ] P4.5/P4.6 Deliver Agent Runtime E2E acceptance workflow before Monetization MVP.
+3. [ ] P3.1/P3.4 Finish provider contract + DLQ/replay/idempotency/cross-workspace tests.
+4. [ ] P1.7 Expand Asset Factory tests (config validation, publish without verified domain gate decision, rollback audit assertions).
+5. [ ] P2.6 Add publisher e2e (resolved render + unknown host 404) and deployment env docs.
+6. [ ] P4.1 Create `agent-contracts`/`agent-domain` + Agent Registry migration/API (feature-flagged).
+7. [ ] P4.2 Implement AI Gateway package (mock + one real adapter) with budget/routing guards.
+8. [ ] P4.5/P4.6 Deliver Agent Runtime E2E acceptance workflow before Monetization MVP.
 
 ## Decision Log
 
@@ -78,9 +82,8 @@
 
 ## Risks / Blockers
 
-- [ ] Asset Factory draft migration/entities are uncommitted and not yet runtime-verified.
-- [ ] No CI/migration smoke gate yet; regressions can slip in.
-- [ ] Real provider credentials/market selection for OI not chosen.
+- [ ] CI workflow exists but has not been validated on GitHub runner.
+- [ ] Real provider credentials/market selection for OI not chosen; only mock/manual adapters exist.
 - [ ] Payment provider/legal position for Mali/UEMOA marketplace/payout flows not confirmed.
 
 ## Update Protocol

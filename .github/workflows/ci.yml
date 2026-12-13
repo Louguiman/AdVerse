@@ -57,6 +57,10 @@ jobs:
         run: |
           pnpm --filter @adverse/database migration:run
           pnpm --filter @adverse/database migration:show
+      - name: Worker provider tests
+        run: pnpm --filter @adverse/worker test:provider
+      - name: Worker outbox tests
+        run: pnpm --filter @adverse/worker test:outbox
       - name: Integration tests
         run: pnpm --filter @adverse/api test:integration
       - name: Publisher build

@@ -4,6 +4,7 @@ import { Queue, Worker } from 'bullmq';
 import IORedis from 'ioredis';
 import { AppDataSource } from '@adverse/database';
 import { handleCollectSignals, handleCompetitorAnalysis, handleEvaluateOpportunity, handleKeywordEnrichment, handleMarketEstimation } from './intelligence/jobs';
+import { clearOutboxError, recordOutboxFailure } from './outbox-failures';
 
 type OutboxRow = {
   id: string;
@@ -112,7 +113,21 @@ async function main() {
   };
 
   const workers = Object.values(QUEUES).map((name) => new Worker(name, processor, { connection, concurrency: Number(process.env.WORKER_CONCURRENCY ?? 5) }));
-  for (const w of workers) w.on('failed', (job, err) => console.error('[dispatch] job failed', job?.queueName, job?.id, err.message));
+  for (const w of workers) {
+    w.on('failed', (job, err) => {
+      console.error('[dispatch] job failed', job?.queueName, job?.id, err.message);
+      if (!job?.id) return;
+      const maxAttempts = job.opts?.attempts ?? 1;
+      const deadLetter = job.attemptsMade >= maxAttempts;
+      const workspaceId = (job.data as { workspaceId?: string | null } | undefined)?.workspaceId ?? null;
+      void recordOutboxFailure(workspaceId, job.id, err.message, deadLetter).catch((e) => console.error('[dispatch] failed to record outbox failure', job.id, e));
+    });
+    w.on('completed', (job) => {
+      if (!job?.id) return;
+      const workspaceId = (job.data as { workspaceId?: string | null } | undefined)?.workspaceId ?? null;
+      void clearOutboxError(workspaceId, job.id).catch(() => undefined);
+    });
+  }
 
   console.log('ADVERSE worker started (outbox -> bullmq, multi-queue)');
 
