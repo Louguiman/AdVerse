@@ -20,6 +20,10 @@ export class WorkflowsController {
   @RequirePermissions(PERMISSIONS.AGENTS_READ)
   listDefinitions(@WorkspaceId() ws: string) { return this.workflows.listDefinitions(ws); }
 
+  @Get('workflow-definitions/:definitionId')
+  @RequirePermissions(PERMISSIONS.AGENTS_READ)
+  getDefinition(@WorkspaceId() ws: string, @Param('definitionId') definitionId: string) { return this.workflows.getDefinition(ws, definitionId); }
+
   @Post('workflow-definitions')
   @RequirePermissions(PERMISSIONS.AGENTS_MANAGE)
   createDefinition(@WorkspaceId() ws: string, @CurrentUser() user: AuthUser, @Body() dto: CreateWorkflowDefinitionDto) {

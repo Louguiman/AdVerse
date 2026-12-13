@@ -10,6 +10,14 @@ export class WorkflowsService {
     return withWorkspaceContext(this.dataSource, { workspaceId }, (m) => m.getRepository(WorkflowDefinition).find({ order: { createdAt: 'DESC' } as any }));
   }
 
+  async getDefinition(workspaceId: string, id: string) {
+    return withWorkspaceContext(this.dataSource, { workspaceId }, async (m) => {
+      const row = await m.getRepository(WorkflowDefinition).findOne({ where: { id } as any });
+      if (!row) throw new NotFoundException('Workflow definition not found');
+      return row;
+    });
+  }
+
   async createDefinition(workspaceId: string, dto: { key: string; name: string; description?: string; graphKey: string; config?: Record<string, unknown> }, actorId?: string) {
     return withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (m) => {
       const repo = m.getRepository(WorkflowDefinition);
