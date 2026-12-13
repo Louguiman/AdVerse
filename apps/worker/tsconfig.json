@@ -12,7 +12,9 @@
     "baseUrl": ".",
     "paths": {
       "@adverse/database": ["../../packages/database/src/index.ts"],
-      "@adverse/database/*": ["../../packages/database/src/*"]
+      "@adverse/database/*": ["../../packages/database/src/*"],
+      "@adverse/ai-gateway": ["../../packages/ai-gateway/src/index.ts"],
+      "@adverse/ai-gateway/*": ["../../packages/ai-gateway/src/*"]
     },
     "types": ["node"]
   },

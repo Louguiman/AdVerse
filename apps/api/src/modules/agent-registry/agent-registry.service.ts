@@ -16,8 +16,10 @@ import {
   AgentEvaluationStatus,
   AuditLog,
   OutboxEvent,
+  AgentRun,
   withWorkspaceContext,
 } from '@adverse/database';
+import { AgentRunStatus } from '@adverse/database';
 import { validateAgentVersion } from './validation';
 import { CreateAgentDefinitionDto } from './dto/create-agent-definition.dto';
 import { CreateAgentVersionDto } from './dto/create-agent-version.dto';
@@ -462,4 +464,102 @@ export class AgentRegistryService {
     });
   }
 
+
+  async createRun(workspaceId: string, agentId: string, dto: { agentVersionId?: string; goal?: string; input?: Record<string, unknown>; idempotencyKey?: string }, actorId?: string) {
+    return withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (m) => {
+      const agent = await m.getRepository(AgentDefinition).findOne({ where: { id: agentId } as any });
+      if (!agent) throw new NotFoundException('Agent definition not found');
+      const versionId = dto.agentVersionId ?? ((agent as any).currentVersionId as string | null);
+      if (!versionId) throw new BadRequestException('Agent has no active/current version');
+      const version = await m.getRepository(AgentVersion).findOne({ where: { id: versionId, agentDefinitionId: agentId } as any });
+      if (!version) throw new NotFoundException('Agent version not found');
+      if (String((version as any).status) !== AgentVersionStatus.ACTIVE) throw new BadRequestException('Agent version must be active to run');
+
+      const idem = dto.idempotencyKey ?? null;
+      const runRepo = m.getRepository(AgentRun);
+      if (idem) {
+        const existing = await runRepo.findOne({ where: { workspaceId, idempotencyKey: idem } as any });
+        if (existing) return { accepted: true, deduped: true, runId: (existing as any).id, status: (existing as any).status };
+      }
+      const run = await runRepo.save({
+        workspaceId,
+        agentDefinitionId: agentId,
+        agentVersionId: (version as any).id,
+        status: AgentRunStatus.QUEUED,
+        trigger: 'manual',
+        goal: dto.goal ?? null,
+        input: dto.input ?? {},
+        idempotencyKey: idem,
+        requestedBy: actorId ?? null,
+        metadata: { agentKey: (agent as any).key, version: (version as any).version },
+      } as any);
+
+      const evt = await m.getRepository(OutboxEvent).save({
+        workspaceId,
+        eventType: 'agent.run_requested',
+        aggregateType: 'agent_run',
+        aggregateId: (run as any).id,
+        payload: { workspaceId, runId: (run as any).id, agentDefinitionId: agentId, agentVersionId: (version as any).id, requestedBy: actorId ?? null },
+      } as any);
+
+      await m.getRepository(AuditLog).insert({
+        workspaceId,
+        actorId: actorId ?? null,
+        action: 'agent_run.created',
+        resourceType: 'agent_run',
+        resourceId: (run as any).id,
+        metadata: { agentDefinitionId: agentId, agentVersionId: (version as any).id, eventId: (evt as any).id } as any,
+      } as any);
+
+      return { accepted: true, runId: (run as any).id, eventId: (evt as any).id, status: (run as any).status };
+    });
+  }
+
+  async listRuns(workspaceId: string, agentId: string) {
+    return withWorkspaceContext(this.dataSource, { workspaceId }, async (m) => {
+      const agent = await m.getRepository(AgentDefinition).findOne({ where: { id: agentId } as any });
+      if (!agent) throw new NotFoundException('Agent definition not found');
+      return m.getRepository(AgentRun).find({ where: { agentDefinitionId: agentId } as any, order: { createdAt: 'DESC' } as any, take: 100 });
+    });
+  }
+
+  async getRun(workspaceId: string, agentId: string, runId: string) {
+    return withWorkspaceContext(this.dataSource, { workspaceId }, async (m) => {
+      const run = await m.getRepository(AgentRun).findOne({ where: { id: runId, agentDefinitionId: agentId } as any });
+      if (!run) throw new NotFoundException('Agent run not found');
+      return run;
+    });
+  }
+
+  async cancelRun(workspaceId: string, agentId: string, runId: string, actorId?: string) {
+    return withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (m) => {
+      const repo = m.getRepository(AgentRun);
+      const run = await repo.findOne({ where: { id: runId, agentDefinitionId: agentId } as any });
+      if (!run) throw new NotFoundException('Agent run not found');
+      const status = String((run as any).status);
+      if (['succeeded', 'failed', 'cancelled'].includes(status)) return { cancelled: false, runId, status };
+      await repo.update({ id: runId } as any, { status: AgentRunStatus.CANCELLED, finishedAt: new Date(), error: `cancelled by ${actorId ?? 'system'}` } as any);
+      await m.getRepository(AuditLog).insert({ workspaceId, actorId: actorId ?? null, action: 'agent_run.cancelled', resourceType: 'agent_run', resourceId: runId, metadata: {} as any } as any);
+      return { cancelled: true, runId, status: AgentRunStatus.CANCELLED };
+    });
+  }
+  async retryRun(workspaceId: string, agentId: string, runId: string, actorId?: string) {
+    return withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (m) => {
+      const repo = m.getRepository(AgentRun);
+      const run = await repo.findOne({ where: { id: runId, agentDefinitionId: agentId } as any });
+      if (!run) throw new NotFoundException('Agent run not found');
+      const status = String((run as any).status);
+      if (!['failed', 'cancelled'].includes(status)) throw new BadRequestException(`Run cannot be retried from status ${status}`);
+      await repo.update({ id: runId } as any, { status: AgentRunStatus.QUEUED, error: null, output: null, startedAt: null, finishedAt: null } as any);
+      const evt = await m.getRepository(OutboxEvent).save({
+        workspaceId,
+        eventType: 'agent.run_requested',
+        aggregateType: 'agent_run',
+        aggregateId: runId,
+        payload: { workspaceId, runId, agentDefinitionId: agentId, agentVersionId: (run as any).agentVersionId, requestedBy: actorId ?? null, retried: true },
+      } as any);
+      await m.getRepository(AuditLog).insert({ workspaceId, actorId: actorId ?? null, action: 'agent_run.retried', resourceType: 'agent_run', resourceId: runId, metadata: { eventId: (evt as any).id } as any } as any);
+      return { accepted: true, runId, eventId: (evt as any).id, status: AgentRunStatus.QUEUED };
+    });
+  }
 }

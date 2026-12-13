@@ -322,6 +322,22 @@ async function main() {
     const activated = await req(base, `/api/v1/agents/${agentBody.id}/versions/${version1Body.id}/activate`, { method:'POST', headers: authz });
     assert.equal(activated.status, 201);
     assert.equal((activated.body as { status: string }).status, 'active');
+    const agentRun = await req(base, `/api/v1/agents/${agentBody.id}/runs`, { method:'POST', headers: authz, body: JSON.stringify({ goal:'assess', input:{ market:'AI tools' }, idempotencyKey:`run-${Date.now()}` }) });
+    assert.equal(agentRun.status, 201);
+    const agentRunBody = agentRun.body as { accepted: boolean; runId: string; eventId: string; status: string };
+    assert.equal(agentRunBody.accepted, true);
+    assert.equal(agentRunBody.status, 'queued');
+    const runs = await req(base, `/api/v1/agents/${agentBody.id}/runs`, { headers: authz });
+    assert.equal(runs.status, 200);
+    assert.ok((runs.body as Array<{id:string}>).some((r)=>r.id===agentRunBody.runId));
+    const run = await req(base, `/api/v1/agents/${agentBody.id}/runs/${agentRunBody.runId}`, { headers: authz });
+    assert.equal(run.status, 200);
+    const cancelRun = await req(base, `/api/v1/agents/${agentBody.id}/runs/${agentRunBody.runId}/cancel`, { method:'POST', headers: authz });
+    assert.equal(cancelRun.status, 201);
+    assert.equal((cancelRun.body as {cancelled:boolean;status:string}).cancelled, true);
+    const retryRun = await req(base, `/api/v1/agents/${agentBody.id}/runs/${agentRunBody.runId}/retry`, { method:'POST', headers: authz });
+    assert.equal(retryRun.status, 201);
+    assert.equal((retryRun.body as {accepted:boolean;status:string}).status, 'queued');
     // new version supersedes the active one
     const version2 = await req(base, `/api/v1/agents/${agentBody.id}/versions`, { method:'POST', headers: authz, body: JSON.stringify({ modelPolicyId: policyBody.id, changelog:'v2' }) });
     assert.equal(version2.status, 201);

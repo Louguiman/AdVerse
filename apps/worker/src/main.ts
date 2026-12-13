@@ -4,6 +4,7 @@ import { Queue, Worker } from 'bullmq';
 import IORedis from 'ioredis';
 import { AppDataSource } from '@adverse/database';
 import { handleCollectSignals, handleCompetitorAnalysis, handleEvaluateOpportunity, handleKeywordEnrichment, handleMarketEstimation } from './intelligence/jobs';
+import { handleAgentRunRequested } from './agent-runs';
 import { clearOutboxError, recordOutboxFailure } from './outbox-failures';
 
 type OutboxRow = {
@@ -107,6 +108,15 @@ async function main() {
       if (p.jobId) await markJob(ws, p.jobId, 'running');
       try { const res = await handleMarketEstimation({ workspaceId: ws, opportunityId: p.opportunityId ?? aggregateId, idempotencyKey: p.idempotencyKey }); if (p.jobId) await markJob(ws, p.jobId, 'succeeded', res as any); console.log('[estimate]', res); return res; }
       catch (e: any) { if (p.jobId) await markJob(ws, p.jobId, 'failed', undefined, e?.message ?? String(e)); throw e; }
+    }
+
+    if (eventType === 'agent.run_requested') {
+      const p = (data.payload ?? {}) as any;
+      const ws = p.workspaceId ?? workspaceId;
+      if (!ws) throw new Error('workspaceId required');
+      const res = await handleAgentRunRequested({ workspaceId: ws, runId: p.runId ?? aggregateId, idempotencyKey: p.idempotencyKey ?? data.eventId });
+      console.log('[agent.run]', res);
+      return res;
     }
 
     return { ignored: true, eventType };

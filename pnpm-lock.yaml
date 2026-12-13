@@ -151,6 +151,9 @@ importers:
 
   apps/worker:
     dependencies:
+      '@adverse/ai-gateway':
+        specifier: workspace:*
+        version: link:../../packages/ai-gateway
       '@adverse/database':
         specifier: workspace:*
         version: link:../../packages/database

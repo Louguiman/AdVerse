@@ -14,6 +14,7 @@
     "test:outbox": "ts-node --transpile-only src/outbox-failures.spec.ts"
   },
   "dependencies": {
+    "@adverse/ai-gateway": "workspace:*",
     "@adverse/database": "workspace:*",
     "bullmq": "^5.34.8",
     "dotenv": "^16.4.7",

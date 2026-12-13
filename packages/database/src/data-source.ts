@@ -41,6 +41,11 @@ import { AgentPrompt } from './entities/agent/agent-prompt.entity';
 import { AgentToolDefinition } from './entities/agent/agent-tool-definition.entity';
 import { AgentModelPolicy } from './entities/agent/agent-model-policy.entity';
 import { AgentEvaluation } from './entities/agent/agent-evaluation.entity';
+import { AgentRun } from './entities/agent/agent-run.entity';
+import { AgentRunStep } from './entities/agent/agent-run-step.entity';
+import { AgentRunMessage } from './entities/agent/agent-run-message.entity';
+import { AgentRunEvidence } from './entities/agent/agent-run-evidence.entity';
+import { AgentRunUsage } from './entities/agent/agent-run-usage.entity';
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) {
@@ -90,6 +95,11 @@ export const AppDataSource = new DataSource({
     AgentToolDefinition,
     AgentModelPolicy,
     AgentEvaluation,
+    AgentRun,
+    AgentRunStep,
+    AgentRunMessage,
+    AgentRunEvidence,
+    AgentRunUsage,
   ],
   migrations: ['src/migrations/*.ts'],
   migrationsTableName: 'typeorm_migrations',

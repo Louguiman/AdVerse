@@ -14,6 +14,7 @@ import { CreateAgentVersionDto } from './dto/create-agent-version.dto';
 import { CreateAgentEvaluationDto } from './dto/create-agent-evaluation.dto';
 import { UpdateAgentEvaluationResultDto } from './dto/update-agent-evaluation-result.dto';
 import { RunAgentEvaluationDto } from './dto/run-agent-evaluation.dto';
+import { CreateAgentRunDto } from './dto/create-agent-run.dto';
 import { CreateAgentToolDto } from './dto/create-agent-tool.dto';
 import { CreateAgentModelPolicyDto } from './dto/create-agent-model-policy.dto';
 import { CreateAgentPromptDto } from './dto/create-agent-prompt.dto';
@@ -123,5 +124,34 @@ export class AgentRegistryController {
   @RequirePermissions(PERMISSIONS.AGENTS_MANAGE)
   updateEvaluationResult(@WorkspaceId() workspaceId: string, @Param('versionId') versionId: string, @Param('evaluationId') evaluationId: string, @CurrentUser() user: AuthUser, @Body() dto: UpdateAgentEvaluationResultDto) {
     return this.registry.updateEvaluationResult(workspaceId, versionId, evaluationId, dto, user.userId);
+  }
+
+  @Post(':agentId/runs')
+  @RequirePermissions(PERMISSIONS.AGENTS_MANAGE)
+  createRun(@WorkspaceId() workspaceId: string, @Param('agentId') agentId: string, @CurrentUser() actor: AuthUser, @Body() dto: CreateAgentRunDto) {
+    return this.registry.createRun(workspaceId, agentId, dto, actor.userId);
+  }
+
+  @Get(':agentId/runs')
+  @RequirePermissions(PERMISSIONS.AGENTS_READ)
+  listRuns(@WorkspaceId() workspaceId: string, @Param('agentId') agentId: string) {
+    return this.registry.listRuns(workspaceId, agentId);
+  }
+
+  @Get(':agentId/runs/:runId')
+  @RequirePermissions(PERMISSIONS.AGENTS_READ)
+  getRun(@WorkspaceId() workspaceId: string, @Param('agentId') agentId: string, @Param('runId') runId: string) {
+    return this.registry.getRun(workspaceId, agentId, runId);
+  }
+
+  @Post(':agentId/runs/:runId/cancel')
+  @RequirePermissions(PERMISSIONS.AGENTS_MANAGE)
+  cancelRun(@WorkspaceId() workspaceId: string, @Param('agentId') agentId: string, @Param('runId') runId: string, @CurrentUser() actor: AuthUser) {
+    return this.registry.cancelRun(workspaceId, agentId, runId, actor.userId);
+  }
+  @Post(':agentId/runs/:runId/retry')
+  @RequirePermissions(PERMISSIONS.AGENTS_MANAGE)
+  retryRun(@WorkspaceId() workspaceId: string, @Param('agentId') agentId: string, @Param('runId') runId: string, @CurrentUser() actor: AuthUser) {
+    return this.registry.retryRun(workspaceId, agentId, runId, actor.userId);
   }
 }

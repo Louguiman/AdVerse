@@ -87,6 +87,11 @@
 - 2026-12-12: Analytics stays on Postgres aggregates first; ClickHouse only after measured threshold.
 - 2026-12-12: SaaS billing is separate domain from property monetization; no custody/escrow/stored-value without legal/regulatory approval.
 
+## Recent Progress
+
+- 2026-04-27: P3.4 job control hardening: API intelligence jobs gained retry/cancel endpoints (workspace/RBAC; retry requeues outbox, cancelled retryable); worker publishBatch skips dead-lettered outbox rows; integration spec covers cancel+retry (`9ab5461`).
+- 2026-04-27: P4.3 agent run engine foundation: added/applied `1730000010000-CreateAgentRuns.ts` + entities for `agent_runs/steps/messages/evidence/usage` (workspace RLS/FKs); API agent-registry exposes run create/list/get/cancel/retry with idempotency + audit + `agent.run_requested` outbox; worker handles `agent.run_requested` via `apps/worker/src/agent-runs.ts` (step/message/evidence/usage recording, AI Gateway mock/OpenRouter execution); integration spec covers run lifecycle.
+
 ## Risks / Blockers
 
 - [ ] CI workflow exists but has not been validated on GitHub runner.

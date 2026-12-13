@@ -38,6 +38,11 @@ export * from './agent/agent-prompt.entity';
 export * from './agent/agent-tool-definition.entity';
 export * from './agent/agent-model-policy.entity';
 export * from './agent/agent-evaluation.entity';
+export * from './agent/agent-run.entity';
+export * from './agent/agent-run-step.entity';
+export * from './agent/agent-run-message.entity';
+export * from './agent/agent-run-evidence.entity';
+export * from './agent/agent-run-usage.entity';
 
 
 

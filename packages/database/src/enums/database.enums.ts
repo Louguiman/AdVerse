@@ -161,3 +161,28 @@ export enum AgentEvaluationStatus {
   FAILED = 'failed',
   ERROR = 'error',
 }
+
+export enum AgentRunStatus {
+  QUEUED = 'queued',
+  RUNNING = 'running',
+  SUCCEEDED = 'succeeded',
+  FAILED = 'failed',
+  CANCELLED = 'cancelled',
+  AWAITING_APPROVAL = 'awaiting_approval',
+}
+
+export enum AgentRunStepStatus {
+  QUEUED = 'queued',
+  RUNNING = 'running',
+  SUCCEEDED = 'succeeded',
+  FAILED = 'failed',
+  SKIPPED = 'skipped',
+}
+
+export enum AgentMessageRole {
+  SYSTEM = 'system',
+  USER = 'user',
+  ASSISTANT = 'assistant',
+  TOOL = 'tool',
+}
+
