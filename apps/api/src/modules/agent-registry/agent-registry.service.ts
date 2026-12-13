@@ -452,7 +452,7 @@ export class AgentRegistryService {
 
   async getApproval(workspaceId: string, approvalId: string) {
     return withWorkspaceContext(this.dataSource, { workspaceId }, async (m) => {
-      const row = await m.getRepository(AgentApproval).findOne({ where: { id: approvalId } as any });
+      const row = await m.getRepository(AgentApproval).findOne({ where: { id: approvalId, workspaceId } as any });
       if (!row) throw new NotFoundException('Approval not found');
       if ((row as any).status === AgentApprovalStatus.PENDING && (row as any).expiresAt && new Date((row as any).expiresAt).getTime() < Date.now()) {
         return { ...row, status: AgentApprovalStatus.EXPIRED };
@@ -464,7 +464,7 @@ export class AgentRegistryService {
   async cancelApproval(workspaceId: string, approvalId: string, actorId?: string, reason?: string) {
     return withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (m) => {
       const repo = m.getRepository(AgentApproval);
-      const row = await repo.findOne({ where: { id: approvalId } as any });
+      const row = await repo.findOne({ where: { id: approvalId, workspaceId } as any });
       if (!row) throw new NotFoundException('Approval not found');
       if (String((row as any).status) !== AgentApprovalStatus.PENDING) throw new BadRequestException('Approval is not pending');
       await repo.update({ id: approvalId } as any, { status: AgentApprovalStatus.CANCELLED, decidedBy: actorId ?? null, decidedAt: new Date(), decisionReason: reason ?? null } as any);
@@ -524,7 +524,7 @@ export class AgentRegistryService {
   async decideApproval(workspaceId: string, approvalId: string, decision: 'approved' | 'rejected', dto: { reason?: string; payloadHash?: string }, actorId?: string) {
     return withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (m) => {
       const repo = m.getRepository(AgentApproval);
-      const row = await repo.findOne({ where: { id: approvalId } as any });
+      const row = await repo.findOne({ where: { id: approvalId, workspaceId } as any });
       if (!row) throw new NotFoundException('Approval not found');
       if (String((row as any).status) !== AgentApprovalStatus.PENDING) throw new BadRequestException(`Approval is not pending`);
       if ((row as any).expiresAt && new Date((row as any).expiresAt).getTime() < Date.now()) {
@@ -546,7 +546,7 @@ export class AgentRegistryService {
 
   async executeApprovedTool(workspaceId: string, approvalId: string, actorId?: string) {
     return withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (m) => {
-      const approval = await m.getRepository(AgentApproval).findOne({ where: { id: approvalId } as any });
+      const approval = await m.getRepository(AgentApproval).findOne({ where: { id: approvalId, workspaceId } as any });
       if (!approval) throw new NotFoundException('Approval not found');
       if (String((approval as any).status) !== AgentApprovalStatus.APPROVED) throw new BadRequestException('Approval is not approved');
       if ((approval as any).actionType !== 'tool.execute') throw new BadRequestException('Approval action is not tool.execute');
@@ -614,7 +614,7 @@ export class AgentRegistryService {
       let approved = false;
       let approvalId: string | null = (dto as any).approvalId ?? null;
       if (approvalId) {
-        const approval = await m.getRepository(AgentApproval).findOne({ where: { id: approvalId } as any });
+        const approval = await m.getRepository(AgentApproval).findOne({ where: { id: approvalId, workspaceId } as any });
         if (!approval) throw new NotFoundException('Approval not found');
         if (String((approval as any).status) !== AgentApprovalStatus.APPROVED) throw new BadRequestException('Approval is not approved');
         const expectedHash = this.hashApprovalPayload(((approval as any).payload ?? {}) as Record<string, unknown>);
