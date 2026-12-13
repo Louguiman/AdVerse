@@ -183,6 +183,17 @@ async function main() {
     const jobs = await req(base, '/api/v1/intelligence/jobs', { headers: authz });
     assert.equal(jobs.status, 200);
     assert.ok(Array.isArray(jobs.body));
+    const jobsBody = jobs.body as Array<{ id: string; status: string }>;
+    const cancelTarget = jobsBody[0];
+    const cancelled = await req(base, `/api/v1/intelligence/jobs/${cancelTarget.id}/cancel`, { method:'POST', headers: authz });
+    assert.equal(cancelled.status, 201);
+    const cancelledBody = cancelled.body as { cancelled: boolean; status: string };
+    assert.equal(cancelledBody.cancelled, true);
+    const retry = await req(base, `/api/v1/intelligence/jobs/${cancelTarget.id}/retry`, { method:'POST', headers: authz });
+    assert.equal(retry.status, 201);
+    const retryBody = retry.body as { accepted: boolean; eventId: string };
+    assert.equal(retryBody.accepted, true);
+    assert.ok(retryBody.eventId.length > 10);
     const enrich = await req(base, `/api/v1/keywords/${kwBody.id}/enrich`, { method:'POST', headers: authz, body: JSON.stringify({}) });
     assert.equal(enrich.status, 201);
     const analyze = await req(base, `/api/v1/opportunities/${oppBody.id}/analyze-competitors`, { method:'POST', headers: authz, body: JSON.stringify({}) });

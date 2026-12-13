@@ -162,7 +162,7 @@ async function publishBatch(queues: Record<string, Queue>): Promise<number> {
     const rows: OutboxRow[] = await manager.query(`
       SELECT id, workspace_id, event_type, aggregate_type, aggregate_id, payload, attempts
       FROM outbox_events
-      WHERE published_at IS NULL
+      WHERE published_at IS NULL AND dead_lettered_at IS NULL
       ORDER BY created_at ASC
       FOR UPDATE SKIP LOCKED
       LIMIT 25

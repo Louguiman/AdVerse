@@ -31,4 +31,12 @@ export class IntelligenceController {
   @Get('intelligence/jobs/:id')
   @RequirePermissions(PERMISSIONS.WORKSPACE_READ)
   job(@WorkspaceId() ws: string, @Param('id') id: string) { return this.intelligence.getJob(ws, id); }
+
+  @Post('intelligence/jobs/:id/retry')
+  @RequirePermissions(PERMISSIONS.OPPORTUNITIES_MANAGE)
+  retry(@WorkspaceId() ws: string, @CurrentUser() user: AuthUser, @Param('id') id: string) { return this.intelligence.retryJob(ws, id, user.userId); }
+
+  @Post('intelligence/jobs/:id/cancel')
+  @RequirePermissions(PERMISSIONS.OPPORTUNITIES_MANAGE)
+  cancel(@WorkspaceId() ws: string, @CurrentUser() user: AuthUser, @Param('id') id: string) { return this.intelligence.cancelJob(ws, id, user.userId); }
 }
