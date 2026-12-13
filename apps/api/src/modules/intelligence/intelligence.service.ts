@@ -99,6 +99,20 @@ export class IntelligenceService {
     return value;
   }
 
+  async listDeadLetters(workspaceId: string, limit = 100) {
+    return withWorkspaceContext(this.dataSource, { workspaceId }, async (m) => {
+      const lim = Math.min(Math.max(limit, 1), 500);
+      return m.query(
+        `SELECT id, event_type, aggregate_type, aggregate_id, attempts, last_error, dead_letter_reason, dead_lettered_at, created_at
+           FROM outbox_events
+          WHERE workspace_id = $1 AND dead_lettered_at IS NOT NULL
+          ORDER BY dead_lettered_at DESC
+          LIMIT $2`,
+        [workspaceId, lim],
+      );
+    });
+  }
+
   async replayDeadLetters(workspaceId: string, dto: { eventType?: string; limit?: number }, actorId?: string) {
     return withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (m) => {
       const limit = Math.min(Math.max(dto.limit ?? 100, 1), 500);

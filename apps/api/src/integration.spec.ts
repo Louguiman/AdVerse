@@ -194,6 +194,9 @@ async function main() {
     const retryBody = retry.body as { accepted: boolean; eventId: string };
     assert.equal(retryBody.accepted, true);
     assert.ok(retryBody.eventId.length > 10);
+    const deadLetters = await req(base, '/api/v1/intelligence/dead-letters', { headers: authz });
+    assert.equal(deadLetters.status, 200);
+    assert.ok(Array.isArray(deadLetters.body));
     const replay = await req(base, '/api/v1/intelligence/dead-letters/replay', { method:'POST', headers: authz, body: JSON.stringify({ limit: 10 }) });
     assert.equal(replay.status, 201);
     const replayBody = replay.body as { replayed: number };

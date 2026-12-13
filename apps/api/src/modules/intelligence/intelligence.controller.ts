@@ -41,6 +41,10 @@ export class IntelligenceController {
   @RequirePermissions(PERMISSIONS.OPPORTUNITIES_MANAGE)
   cancel(@WorkspaceId() ws: string, @CurrentUser() user: AuthUser, @Param('id') id: string) { return this.intelligence.cancelJob(ws, id, user.userId); }
 
+  @Get('intelligence/dead-letters')
+  @RequirePermissions(PERMISSIONS.WORKSPACE_READ)
+  listDeadLetters(@WorkspaceId() ws: string) { return this.intelligence.listDeadLetters(ws); }
+
   @Post('intelligence/dead-letters/replay')
   @RequirePermissions(PERMISSIONS.OPPORTUNITIES_MANAGE)
   replayDeadLetters(@WorkspaceId() ws: string, @CurrentUser() user: AuthUser, @Body() dto: ReplayDeadLettersDto) { return this.intelligence.replayDeadLetters(ws, dto, user.userId); }
