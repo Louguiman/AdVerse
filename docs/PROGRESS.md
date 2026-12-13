@@ -14,6 +14,7 @@
 - **Overall completion (rough):** 24% (foundation + OI MVP + Asset Factory + Publisher MVP + Agent Registry complete)
 
 ## Latest Update (2026-12-13)
+- [x] P4.2 AI Gateway package: provider-neutral adapters (`MockAdapter` + `OpenRouterAdapter` for OpenAI-compatible endpoints), model capability registry, requirement-based routing, capability-equivalent fallback only, JSON-schema validation with fenced-JSON extraction, timeout/retry/circuit breaker, secret redaction + tracing hooks, and BigInt micro-USD cost with budget reserve/settle. Spec covers routing/cost/schema/retry/fallback/budget/breaker/timeout/redaction.
 - [x] P4.1b Agent domain/policy: extracted `@adverse/agent-domain` (prompt template render/collect, validation decision, evaluation scoring) and `@adverse/agent-policy` (`evaluateActivationPolicy` regression gate). Activation now requires a validated version, an active prompt, and a passing evaluation (configurable via `AGENT_ACTIVATION_REQUIRE_EVALUATION` / `AGENT_ACTIVATION_MIN_SCORE`); integration spec covers blocked-without-eval then pass-then-activate for both versions.
 - [x] P2.6 Publisher e2e + deploy docs: `apps/publisher/e2e/publisher.e2e.mjs` builds/starts `next start` against a mock resolver and asserts home/slug render, `robots.txt`, and unknown-host 404; deployment env/cache/edge notes added to README; wired into CI.
 - [x] P1.7 Asset Factory tests: config validation (unknown theme 404, missing config 400), publish gates (no config -> 400, unverified domain -> 400), and audit assertions for `asset.config_versioned`/`asset.published`/`asset.rollback`.
@@ -35,7 +36,7 @@
 | P1 | Asset Factory | P0 | [~] | 80% (schema+API+verify+rollback+isolation+config/publish-gate/audit tests) |
 | P2 | Publisher Runtime | P0 | [~] | 75% (resolver + Next runtime + SEO routes + e2e + deploy docs) |
 | P3 | OI Hardening | P1 | [~] | 72% (MVP + provider boundary + DLQ/replay tests) |
-| P4 | Agent Runtime & Orchestration | P1 | [~] | 22% (registry schema/contracts/API + domain/policy activation gate; runtime/gateway pending) |
+| P4 | Agent Runtime & Orchestration | P1 | [~] | 30% (registry/contracts/domain/policy + AI Gateway package; runtime/eval wiring pending) |
 | P5 | Monetization & Revenue Engine | P1 | [ ] | 0% |
 | P6 | Analytics & Portfolio Intelligence | P2 | [ ] | 0% |
 | P7 | External Publisher Platform / SaaS | P2 | [ ] | 0% |
@@ -60,19 +61,21 @@
 - [x] Outbox DLQ: `dead_lettered_at`/`dead_letter_reason`, final-attempt marking, workspace-scoped replay CLI (`replay:dead-letters`).
 - [x] Agent Registry: `agent_definitions/versions/prompts/tool_definitions/model_policies/evaluations` with RLS + composite workspace FKs; `@adverse/agent-contracts` status machines; API create/get/version/validate/activate(validated-only)/evals with audit + outbox; workspace permissions seeded and backfilled.
 - [x] Agent domain/policy: `@adverse/agent-domain` (prompt template render/collect, validation decision, eval score/pass helpers) + `@adverse/agent-policy` (activation regression gate) wired into validate/activate with env-configurable require-passing/min-score.
+- [x] AI Gateway package: `@adverse/ai-gateway` with mock/OpenRouter adapters, capability registry + router, capable-only fallback, JSON-schema validation, timeout/retry/breaker, redaction/tracing, BigInt micro-USD costs and budget reserve/settle; spec passing.
 - [x] Verification: DB build/typecheck/migration, API typecheck, worker typecheck + provider/outbox specs, publisher typecheck/build, API integration spec passing.
 
 ## In Progress / Draft (reconcile first)
 
-- [~] P4.1: registry schema/contracts/domain/policy/API done; still need provider-driven prompt/eval execution (depends on AI Gateway).
+- [~] P4.1: registry schema/contracts/domain/policy/API done; still need provider-driven prompt/eval execution wired to the AI Gateway.
+- [~] P4.2: AI Gateway package delivered (adapters/routing/schema/retry/breaker/budget); still need agent-runtime wiring and per-workspace/provider budget policy.
 - [~] P3.1/P3.4: provider registry + DLQ/replay covered by specs (selection, idempotency, cross-workspace); still need real adapters and quota/circuit-breaker wiring.
 - [~] P2/P1: publisher runtime and Asset Factory pass MVP tests; publisher e2e covers render/robots/404 against a mock resolver; real DNS/SSL verification workflow still pending.
 - [~] CI is defined but has not yet run on GitHub Actions.
 
 ## Next Actions (ordered)
 
-1. [ ] P0.1 Validate CI workflow on GitHub runner; fix any CI-only issues (publisher e2e + agent-domain/policy builds now part of CI).
-2. [ ] P4.2 Implement AI Gateway package (mock + one real adapter) with budget/routing guards; then provider-driven prompt/eval execution.
+1. [ ] P0.1 Validate CI workflow on GitHub runner; fix any CI-only issues (publisher e2e + agent/ai-gateway builds now part of CI).
+2. [ ] P4.1c/P4.3: wire AI Gateway into provider-driven eval execution and the agent run engine (`agent_runs/steps/messages/evidence/usage`, `202 Accepted` + polling).
 3. [ ] P4.5/P4.6 Deliver Agent Runtime E2E acceptance workflow before Monetization MVP.
 
 ## Decision Log
