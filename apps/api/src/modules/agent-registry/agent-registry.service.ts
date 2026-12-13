@@ -813,7 +813,7 @@ export class AgentRegistryService {
       const run = await repo.findOne({ where: { id: runId, agentDefinitionId: agentId } as any });
       if (!run) throw new NotFoundException('Agent run not found');
       const status = String((run as any).status);
-      if (!['failed', 'cancelled'].includes(status)) throw new BadRequestException(`Run cannot be retried from status ${status}`);
+      if (!['failed', 'cancelled', 'awaiting_approval'].includes(status)) throw new BadRequestException(`Run cannot be retried from status ${status}`);
       await repo.update({ id: runId } as any, { status: AgentRunStatus.QUEUED, error: null, output: null, startedAt: null, finishedAt: null } as any);
       const evt = await m.getRepository(OutboxEvent).save({
         workspaceId,
