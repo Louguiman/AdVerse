@@ -29,25 +29,39 @@ export async function handleWorkflowRunRequested(params: { workspaceId: string; 
         if (fresh && String((fresh as any).status) === 'cancelled') return { workflowRunId, status: 'cancelled', skipped: true };
         await runRepo.update({ id: workflowRunId } as any, { currentNode: node } as any);
 
-        if (node === 'collect_signals' && !(state as any).agentRunId) {
-          const agent = await m.getRepository(AgentDefinition).findOne({ where: { workspaceId, key: 'trend-scout' } as any });
-          if ((agent as any)?.currentVersionId) {
-            const agentRun = await m.getRepository(AgentRun).save({
-              workspaceId,
-              agentDefinitionId: (agent as any).id,
-              agentVersionId: (agent as any).currentVersionId,
-              status: AgentRunStatus.QUEUED,
-              trigger: 'workflow',
-              goal: 'collect_signals',
-              input: { workflowRunId, graphKey, workflowInput: (run as any)?.input ?? {} },
-              requestedBy: (run as any)?.requestedBy ?? null,
-              metadata: { workflowRunId, node },
-            } as any);
-            await m.getRepository(OutboxEvent).save({ workspaceId, eventType: 'agent.run_requested', aggregateType: 'agent_run', aggregateId: (agentRun as any).id, payload: { workspaceId, runId: (agentRun as any).id, agentDefinitionId: (agent as any).id, agentVersionId: (agent as any).currentVersionId, requestedBy: (run as any)?.requestedBy ?? null, workflowRunId } } as any);
-            state = { ...state, agentRunId: (agentRun as any).id, agentDefinitionId: (agent as any).id };
-            await m.getRepository(WorkflowCheckpoint).save({ workspaceId, runId: workflowRunId, sequence: seq++, nodeKey: node, state: { ...state, node }, metadata: { graphKey, waitingFor: 'agent_run', agentRunId: (agentRun as any).id } } as any);
-            await runRepo.update({ id: workflowRunId } as any, { status: 'waiting', currentNode: node, output: { waitingFor: 'agent_run', agentRunId: (agentRun as any).id } } as any);
-            return { workflowRunId, status: 'waiting', agentRunId: (agentRun as any).id };
+        if (node === 'collect_signals') {
+          const existingRunId = (state as any).agentRunId as string | undefined;
+          if (existingRunId) {
+            const ar = await m.getRepository(AgentRun).findOne({ where: { id: existingRunId } as any });
+            const st = String((ar as any)?.status ?? '');
+            if (st === 'succeeded') {
+              state = { ...state, collectSignalsAgentRunStatus: st };
+            } else if (st === 'failed' || st === 'cancelled') {
+              throw new Error(`Agent run ${existingRunId} ended with ${st}`);
+            } else {
+              await runRepo.update({ id: workflowRunId } as any, { status: 'waiting', currentNode: node, output: { waitingFor: 'agent_run', agentRunId: existingRunId, agentRunStatus: st } } as any);
+              return { workflowRunId, status: 'waiting', agentRunId: existingRunId };
+            }
+          } else {
+            const agent = await m.getRepository(AgentDefinition).findOne({ where: { workspaceId, key: 'trend-scout' } as any });
+            if ((agent as any)?.currentVersionId) {
+              const agentRun = await m.getRepository(AgentRun).save({
+                workspaceId,
+                agentDefinitionId: (agent as any).id,
+                agentVersionId: (agent as any).currentVersionId,
+                status: AgentRunStatus.QUEUED,
+                trigger: 'workflow',
+                goal: 'collect_signals',
+                input: { workflowRunId, graphKey, workflowInput: (run as any)?.input ?? {} },
+                requestedBy: (run as any)?.requestedBy ?? null,
+                metadata: { workflowRunId, node },
+              } as any);
+              await m.getRepository(OutboxEvent).save({ workspaceId, eventType: 'agent.run_requested', aggregateType: 'agent_run', aggregateId: (agentRun as any).id, payload: { workspaceId, runId: (agentRun as any).id, agentDefinitionId: (agent as any).id, agentVersionId: (agent as any).currentVersionId, requestedBy: (run as any)?.requestedBy ?? null, workflowRunId } } as any);
+              state = { ...state, agentRunId: (agentRun as any).id, agentDefinitionId: (agent as any).id };
+              await m.getRepository(WorkflowCheckpoint).save({ workspaceId, runId: workflowRunId, sequence: seq++, nodeKey: node, state: { ...state, node }, metadata: { graphKey, waitingFor: 'agent_run', agentRunId: (agentRun as any).id } } as any);
+              await runRepo.update({ id: workflowRunId } as any, { status: 'waiting', currentNode: node, output: { waitingFor: 'agent_run', agentRunId: (agentRun as any).id } } as any);
+              return { workflowRunId, status: 'waiting', agentRunId: (agentRun as any).id };
+            }
           }
         }
 
