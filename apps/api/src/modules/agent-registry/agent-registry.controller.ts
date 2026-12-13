@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Query, UseGuards } from '@nestjs/common';
 import { AgentRegistryService } from './agent-registry.service';
 import { AgentRegistryEnabledGuard } from '../../common/guards/agent-registry-enabled.guard';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
@@ -47,8 +47,8 @@ export class AgentRegistryController {
 
   @Get('approvals')
   @RequirePermissions(PERMISSIONS.AGENTS_READ)
-  listApprovals(@WorkspaceId() workspaceId: string) {
-    return this.registry.listApprovals(workspaceId);
+  listApprovals(@WorkspaceId() workspaceId: string, @Query('status') status?: string) {
+    return this.registry.listApprovals(workspaceId, status);
   }
 
   @Get('approvals/:approvalId')
