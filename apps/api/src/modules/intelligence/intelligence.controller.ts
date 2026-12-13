@@ -10,6 +10,7 @@ import { PERMISSIONS } from '../../common/authz/permissions';
 import { IntelligenceService } from './intelligence.service';
 import { CollectSignalsDto } from './dto/collect-signals.dto';
 import { EvaluateOpportunityDto } from './dto/evaluate-opportunity.dto';
+import { ReplayDeadLettersDto } from './dto/replay-dead-letters.dto';
 
 @UseGuards(JwtAuthGuard, WorkspaceGuard, PermissionsGuard)
 @Controller()
@@ -39,4 +40,8 @@ export class IntelligenceController {
   @Post('intelligence/jobs/:id/cancel')
   @RequirePermissions(PERMISSIONS.OPPORTUNITIES_MANAGE)
   cancel(@WorkspaceId() ws: string, @CurrentUser() user: AuthUser, @Param('id') id: string) { return this.intelligence.cancelJob(ws, id, user.userId); }
+
+  @Post('intelligence/dead-letters/replay')
+  @RequirePermissions(PERMISSIONS.OPPORTUNITIES_MANAGE)
+  replayDeadLetters(@WorkspaceId() ws: string, @CurrentUser() user: AuthUser, @Body() dto: ReplayDeadLettersDto) { return this.intelligence.replayDeadLetters(ws, dto, user.userId); }
 }

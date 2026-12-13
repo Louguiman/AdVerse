@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { DataSource } from 'typeorm';
-import { IntelligenceJob, Opportunity, OutboxEvent, SignalSource, withWorkspaceContext } from '@adverse/database';
+import { AuditLog, IntelligenceJob, Opportunity, OutboxEvent, SignalSource, withWorkspaceContext } from '@adverse/database';
 import { CollectSignalsDto } from './dto/collect-signals.dto';
 import { EvaluateOpportunityDto } from './dto/evaluate-opportunity.dto';
 
@@ -97,6 +97,40 @@ export class IntelligenceService {
     const value = map[jobType];
     if (!value) throw new BadRequestException(`Unsupported job type for retry: ${jobType}`);
     return value;
+  }
+
+  async replayDeadLetters(workspaceId: string, dto: { eventType?: string; limit?: number }, actorId?: string) {
+    return withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (m) => {
+      const limit = Math.min(Math.max(dto.limit ?? 100, 1), 500);
+      const params: any[] = [workspaceId, limit];
+      let eventTypeFilter = '';
+      if (dto.eventType) {
+        params.push(dto.eventType);
+        eventTypeFilter = `AND event_type = $${params.length}`;
+      }
+      const result = await m.query(
+        `UPDATE outbox_events
+            SET dead_lettered_at = NULL,
+                dead_letter_reason = NULL,
+                last_error = NULL,
+                published_at = NULL
+          WHERE workspace_id = $1
+            AND dead_lettered_at IS NOT NULL
+            ${eventTypeFilter}
+            AND id IN (
+              SELECT id FROM outbox_events
+              WHERE workspace_id = $1 AND dead_lettered_at IS NOT NULL ${eventTypeFilter}
+              ORDER BY created_at ASC
+              LIMIT $2
+            )
+          RETURNING id`,
+        params,
+      );
+      const rows = Array.isArray(result) ? (Array.isArray(result[0]) ? result[0] : result) : [];
+      const count = Array.isArray(rows) ? rows.length : 0;
+      await m.getRepository(AuditLog).insert({ workspaceId, actorId: actorId ?? null, action: 'outbox.dead_letters_replayed', resourceType: 'outbox_event', resourceId: null, metadata: { count, eventType: dto.eventType ?? null, limit } as any } as any);
+      return { replayed: count, eventType: dto.eventType ?? null, limit };
+    });
   }
 
   async requestKeywordEnrichment(workspaceId: string, keywordId: string, actorId?: string) {
