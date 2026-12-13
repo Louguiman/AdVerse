@@ -474,6 +474,25 @@ export class AgentRegistryService {
     });
   }
 
+  async expirePendingApprovals(workspaceId: string, actorId?: string) {
+    return withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (m) => {
+      const rows = await m.getRepository(AgentApproval).find({ where: { status: AgentApprovalStatus.PENDING } as any });
+      const now = Date.now();
+      let expired = 0;
+      for (const row of rows as any[]) {
+        if (!row.expiresAt) continue;
+        if (new Date(row.expiresAt).getTime() > now) continue;
+        await m.getRepository(AgentApproval).update({ id: row.id } as any, { status: AgentApprovalStatus.EXPIRED, decidedAt: new Date(), decisionReason: 'expired by sweep' } as any);
+        await m.getRepository(AgentApprovalEvent).save({ workspaceId, approvalId: row.id, eventType: 'expired', actorId: actorId ?? null, payload: { by: 'sweep' } } as any);
+        expired++;
+      }
+      if (expired > 0) {
+        await m.getRepository(AuditLog).insert({ workspaceId, actorId: actorId ?? null, action: 'agent_approval.expired_sweep', resourceType: 'agent_approval', resourceId: null, metadata: { expired } as any } as any);
+      }
+      return { expired };
+    });
+  }
+
   async createApproval(workspaceId: string, dto: { actionType: string; resourceType: string; resourceId?: string; riskLevel?: string; reason?: string; payload: Record<string, unknown>; runId?: string; toolCallId?: string; expiresInMinutes?: string }, actorId?: string) {
     return withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (m) => {
       const payload = dto.payload ?? {};

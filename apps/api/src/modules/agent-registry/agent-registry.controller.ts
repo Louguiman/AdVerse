@@ -51,6 +51,12 @@ export class AgentRegistryController {
     return this.registry.listApprovals(workspaceId, status);
   }
 
+  @Post('approvals-expire-sweep')
+  @RequirePermissions(PERMISSIONS.AGENTS_MANAGE)
+  expireApprovals(@WorkspaceId() workspaceId: string, @CurrentUser() user: AuthUser) {
+    return this.registry.expirePendingApprovals(workspaceId, user.userId);
+  }
+
   @Get('approvals/:approvalId')
   @RequirePermissions(PERMISSIONS.AGENTS_READ)
   getApproval(@WorkspaceId() workspaceId: string, @Param('approvalId') approvalId: string) {
