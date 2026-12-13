@@ -37,6 +37,12 @@ export class AgentRegistryController {
     return this.registry.listTools(workspaceId);
   }
 
+  @Get('tool-calls')
+  @RequirePermissions(PERMISSIONS.AGENTS_READ)
+  listToolCalls(@WorkspaceId() workspaceId: string) {
+    return this.registry.listToolCalls(workspaceId);
+  }
+
   @Post('tools')
   @RequirePermissions(PERMISSIONS.AGENTS_MANAGE)
   createTool(@WorkspaceId() workspaceId: string, @CurrentUser() user: AuthUser, @Body() dto: CreateAgentToolDto) {

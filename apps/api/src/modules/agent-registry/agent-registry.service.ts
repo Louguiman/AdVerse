@@ -427,6 +427,14 @@ export class AgentRegistryService {
     });
   }
 
+  async listToolCalls(workspaceId: string, toolKey?: string) {
+    return withWorkspaceContext(this.dataSource, { workspaceId }, async (m) => {
+      const where: any = {};
+      if (toolKey) where.toolKey = toolKey;
+      return m.getRepository(AgentToolCall).find({ where, order: { createdAt: 'DESC' } as any, take: 100 });
+    });
+  }
+
   async executeTool(workspaceId: string, toolKey: string, dto: { input: Record<string, unknown>; idempotencyKey?: string; runId?: string }, actorId?: string) {
     return withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (m) => {
       const tool = await m.getRepository(AgentToolDefinition).findOne({ where: { workspaceId, key: toolKey } as any });
@@ -442,43 +450,64 @@ export class AgentRegistryService {
       const existing = await callRepo.findOne({ where: { workspaceId, idempotencyKey } as any });
       if (existing) return { deduped: true, toolCall: existing };
 
-const decision = canExecuteToolNow({ enabled: true, requiresApproval: Boolean((tool as any).requiresApproval), riskLevel: String((tool as any).riskLevel ?? 'medium'), approved: false });
+      const inputSchema = (tool as any).inputSchema as Record<string, unknown> | undefined;
+      if (inputSchema && typeof inputSchema === 'object' && Object.keys(inputSchema).length > 0) {
+        const { validateJsonSchema } = await import('@adverse/ai-gateway');
+        const validation = validateJsonSchema(dto.input ?? {}, inputSchema as any);
+        if (!validation.valid) {
+          const invalid = await callRepo.save({
+            workspaceId, runId: dto.runId ?? null, toolDefinitionId: (tool as any).id, toolKey, status: 'failed', idempotencyKey,
+            inputRedacted: { keys: Object.keys(dto.input ?? {}).slice(0, 20) },
+            errorCode: 'INVALID_INPUT', errorMessage: validation.errors.join('; ').slice(0, 1000),
+            requestedBy: actorId ?? null, finishedAt: new Date(),
+            metadata: { riskLevel: (tool as any).riskLevel, requiresApproval: (tool as any).requiresApproval, approvalId: null },
+          } as any);
+          await m.getRepository(AuditLog).insert({ workspaceId, actorId: actorId ?? null, action: 'agent_tool.invalid_input', resourceType: 'agent_tool_call', resourceId: (invalid as any).id, metadata: { toolKey, errors: validation.errors.slice(0, 10) } as any } as any);
+          return { deduped: false, toolCall: invalid };
+        }
+      }
+
+      const decision = canExecuteToolNow({ enabled: true, requiresApproval: Boolean((tool as any).requiresApproval), riskLevel: String((tool as any).riskLevel ?? 'medium'), approved: false });
       if (!decision.allowed) {
         const denied = await callRepo.save({
-          workspaceId,
-          runId: dto.runId ?? null,
-          toolDefinitionId: (tool as any).id,
-          toolKey,
-          status: 'denied',
-          idempotencyKey,
+          workspaceId, runId: dto.runId ?? null, toolDefinitionId: (tool as any).id, toolKey, status: 'denied', idempotencyKey,
           inputRedacted: { keys: Object.keys(dto.input ?? {}).slice(0, 20) },
-          errorCode: decision.reason ?? 'DENIED',
-          errorMessage: decision.reason ?? 'Tool execution denied',
-          requestedBy: actorId ?? null,
-          finishedAt: new Date(),
-          metadata: { riskLevel: (tool as any).riskLevel, requiresApproval: (tool as any).requiresApproval },
+          errorCode: decision.reason ?? 'DENIED', errorMessage: decision.reason ?? 'Tool execution denied',
+          requestedBy: actorId ?? null, finishedAt: new Date(),
+          metadata: { riskLevel: (tool as any).riskLevel, requiresApproval: (tool as any).requiresApproval, approvalId: null },
         } as any);
         await m.getRepository(AuditLog).insert({ workspaceId, actorId: actorId ?? null, action: 'agent_tool.denied', resourceType: 'agent_tool_call', resourceId: (denied as any).id, metadata: { toolKey, reason: decision.reason } as any } as any);
         return { deduped: false, toolCall: denied };
       }
 
+      const output = await this.executeBuiltinTool(m, workspaceId, toolKey, dto.input ?? {});
       const row = await callRepo.save({
-        workspaceId,
-        runId: dto.runId ?? null,
-        toolDefinitionId: (tool as any).id,
-        toolKey,
-        status: 'succeeded',
-        idempotencyKey,
+        workspaceId, runId: dto.runId ?? null, toolDefinitionId: (tool as any).id, toolKey, status: 'succeeded', idempotencyKey,
         inputRedacted: { keys: Object.keys(dto.input ?? {}).slice(0, 20) },
-        outputRedacted: { ok: true, mode: 'noop' },
-        requestedBy: actorId ?? null,
-        startedAt: new Date(),
-        finishedAt: new Date(),
+        outputRedacted: output,
+        requestedBy: actorId ?? null, startedAt: new Date(), finishedAt: new Date(),
         metadata: { riskLevel: (tool as any).riskLevel, requiresApproval: (tool as any).requiresApproval, approvalId: null },
       } as any);
       await m.getRepository(AuditLog).insert({ workspaceId, actorId: actorId ?? null, action: 'agent_tool.executed', resourceType: 'agent_tool_call', resourceId: (row as any).id, metadata: { toolKey } as any } as any);
       return { deduped: false, toolCall: row };
     });
+  }
+
+  private async executeBuiltinTool(m: any, workspaceId: string, toolKey: string, input: Record<string, unknown>): Promise<Record<string, unknown>> {
+    if (toolKey === 'workspace.summary') {
+      const [assets, opportunities, runs] = await Promise.all([
+        m.query(`SELECT COUNT(*)::int AS count FROM assets WHERE workspace_id = $1 AND deleted_at IS NULL`, [workspaceId]).then((r: any[]) => Number(r[0]?.count ?? 0)),
+        m.query(`SELECT COUNT(*)::int AS count FROM opportunities WHERE workspace_id = $1 AND deleted_at IS NULL`, [workspaceId]).then((r: any[]) => Number(r[0]?.count ?? 0)),
+        m.query(`SELECT COUNT(*)::int AS count FROM agent_runs WHERE workspace_id = $1 AND deleted_at IS NULL`, [workspaceId]).then((r: any[]) => Number(r[0]?.count ?? 0)),
+      ]);
+      return { ok: true, tool: toolKey, summary: { assets, opportunities, runs } };
+    }
+    if (toolKey === 'opportunity.list') {
+      const limit = Math.min(Math.max(Number(input.limit ?? 10), 1), 50);
+      const rows = await m.query(`SELECT id, title, status, score, created_at FROM opportunities WHERE workspace_id = $1 AND deleted_at IS NULL ORDER BY created_at DESC LIMIT $2`, [workspaceId, limit]);
+      return { ok: true, tool: toolKey, items: rows };
+    }
+    return { ok: true, mode: 'noop', tool: toolKey };
   }
 
   async listModelPolicies(workspaceId: string) {
