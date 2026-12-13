@@ -15,6 +15,7 @@ import { CreateAgentEvaluationDto } from './dto/create-agent-evaluation.dto';
 import { UpdateAgentEvaluationResultDto } from './dto/update-agent-evaluation-result.dto';
 import { RunAgentEvaluationDto } from './dto/run-agent-evaluation.dto';
 import { CreateAgentRunDto } from './dto/create-agent-run.dto';
+import { ExecuteAgentToolDto } from './dto/execute-agent-tool.dto';
 import { CreateAgentToolDto } from './dto/create-agent-tool.dto';
 import { CreateAgentModelPolicyDto } from './dto/create-agent-model-policy.dto';
 import { CreateAgentPromptDto } from './dto/create-agent-prompt.dto';
@@ -40,6 +41,11 @@ export class AgentRegistryController {
   @RequirePermissions(PERMISSIONS.AGENTS_MANAGE)
   createTool(@WorkspaceId() workspaceId: string, @CurrentUser() user: AuthUser, @Body() dto: CreateAgentToolDto) {
     return this.registry.createTool(workspaceId, dto, user.userId);
+  }
+  @Post('tools/:toolKey/execute')
+  @RequirePermissions(PERMISSIONS.AGENTS_MANAGE)
+  executeTool(@WorkspaceId() workspaceId: string, @Param('toolKey') toolKey: string, @CurrentUser() user: AuthUser, @Body() dto: ExecuteAgentToolDto) {
+    return this.registry.executeTool(workspaceId, toolKey, dto, user.userId);
   }
 
   @Get('model-policies')
