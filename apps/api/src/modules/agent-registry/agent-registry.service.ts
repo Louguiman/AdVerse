@@ -584,10 +584,11 @@ export class AgentRegistryService {
       return { approvalId, executed: true, result };
     });
   }
-  async listToolCalls(workspaceId: string, toolKey?: string) {
+  async listToolCalls(workspaceId: string, toolKey?: string, runId?: string) {
     return withWorkspaceContext(this.dataSource, { workspaceId }, async (m) => {
       const where: any = {};
       if (toolKey) where.toolKey = toolKey;
+      if (runId) where.runId = runId;
       return m.getRepository(AgentToolCall).find({ where, order: { createdAt: 'DESC' } as any, take: 100 });
     });
   }

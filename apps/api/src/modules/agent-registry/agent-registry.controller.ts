@@ -41,8 +41,8 @@ export class AgentRegistryController {
 
   @Get('tool-calls')
   @RequirePermissions(PERMISSIONS.AGENTS_READ)
-  listToolCalls(@WorkspaceId() workspaceId: string) {
-    return this.registry.listToolCalls(workspaceId);
+  listToolCalls(@WorkspaceId() workspaceId: string, @Query('toolKey') toolKey?: string, @Query('runId') runId?: string) {
+    return this.registry.listToolCalls(workspaceId, toolKey, runId);
   }
 
   @Get('approvals')
