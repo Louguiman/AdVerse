@@ -51,6 +51,18 @@ export class AgentRegistryController {
     return this.registry.listApprovals(workspaceId);
   }
 
+  @Get('approvals/:approvalId')
+  @RequirePermissions(PERMISSIONS.AGENTS_READ)
+  getApproval(@WorkspaceId() workspaceId: string, @Param('approvalId') approvalId: string) {
+    return this.registry.getApproval(workspaceId, approvalId);
+  }
+
+  @Post('approvals/:approvalId/cancel')
+  @RequirePermissions(PERMISSIONS.AGENTS_MANAGE)
+  cancelApproval(@WorkspaceId() workspaceId: string, @Param('approvalId') approvalId: string, @CurrentUser() user: AuthUser, @Body() dto: DecideAgentApprovalDto) {
+    return this.registry.cancelApproval(workspaceId, approvalId, user.userId, dto.reason);
+  }
+
   @Post('approvals')
   @RequirePermissions(PERMISSIONS.AGENTS_MANAGE)
   createApproval(@WorkspaceId() workspaceId: string, @CurrentUser() user: AuthUser, @Body() dto: CreateAgentApprovalDto) {

@@ -444,7 +444,33 @@ export class AgentRegistryService {
     return withWorkspaceContext(this.dataSource, { workspaceId }, async (m) => {
       const where: any = {};
       if (status) where.status = status;
-      return m.getRepository(AgentApproval).find({ where, order: { createdAt: 'DESC' } as any, take: 100 });
+      const rows = await m.getRepository(AgentApproval).find({ where, order: { createdAt: 'DESC' } as any, take: 100 });
+      const now = Date.now();
+      return rows.map((r: any) => (r.status === AgentApprovalStatus.PENDING && r.expiresAt && new Date(r.expiresAt).getTime() < now ? { ...r, status: AgentApprovalStatus.EXPIRED } : r));
+    });
+  }
+
+  async getApproval(workspaceId: string, approvalId: string) {
+    return withWorkspaceContext(this.dataSource, { workspaceId }, async (m) => {
+      const row = await m.getRepository(AgentApproval).findOne({ where: { id: approvalId } as any });
+      if (!row) throw new NotFoundException('Approval not found');
+      if ((row as any).status === AgentApprovalStatus.PENDING && (row as any).expiresAt && new Date((row as any).expiresAt).getTime() < Date.now()) {
+        return { ...row, status: AgentApprovalStatus.EXPIRED };
+      }
+      return row;
+    });
+  }
+
+  async cancelApproval(workspaceId: string, approvalId: string, actorId?: string, reason?: string) {
+    return withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (m) => {
+      const repo = m.getRepository(AgentApproval);
+      const row = await repo.findOne({ where: { id: approvalId } as any });
+      if (!row) throw new NotFoundException('Approval not found');
+      if (String((row as any).status) !== AgentApprovalStatus.PENDING) throw new BadRequestException('Approval is not pending');
+      await repo.update({ id: approvalId } as any, { status: AgentApprovalStatus.CANCELLED, decidedBy: actorId ?? null, decidedAt: new Date(), decisionReason: reason ?? null } as any);
+      await m.getRepository(AgentApprovalEvent).save({ workspaceId, approvalId, eventType: 'cancelled', actorId: actorId ?? null, payload: { reason: reason ?? null } } as any);
+      await m.getRepository(AuditLog).insert({ workspaceId, actorId: actorId ?? null, action: 'agent_approval.cancelled', resourceType: 'agent_approval', resourceId: approvalId, metadata: {} as any } as any);
+      return { ...row, status: AgentApprovalStatus.CANCELLED, decidedBy: actorId ?? null, decidedAt: new Date(), decisionReason: reason ?? null };
     });
   }
 
