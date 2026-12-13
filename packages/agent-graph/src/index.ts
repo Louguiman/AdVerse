@@ -42,7 +42,7 @@ export class WorkflowGraph<TState extends Record<string, unknown> = Record<strin
 
 export function createBuiltinGraph(graphKey: string): WorkflowGraph {
   const nodesByKey: Record<string, string[]> = {
-    'opportunity-discovery': ['start', 'collect_signals', 'cluster_keywords', 'score_opportunities', 'complete'],
+    'opportunity-discovery': ['start', 'collect_signals', 'cluster_keywords', 'score_opportunities', 'human_review', 'complete'],
     'content-research': ['start', 'gather_sources', 'draft_brief', 'complete'],
     'content-quality': ['start', 'quality_checks', 'recommendations', 'complete'],
   };
