@@ -194,6 +194,10 @@ async function main() {
     const retryBody = retry.body as { accepted: boolean; eventId: string };
     assert.equal(retryBody.accepted, true);
     assert.ok(retryBody.eventId.length > 10);
+    const replay = await req(base, '/api/v1/intelligence/dead-letters/replay', { method:'POST', headers: authz, body: JSON.stringify({ limit: 10 }) });
+    assert.equal(replay.status, 201);
+    const replayBody = replay.body as { replayed: number };
+    assert.equal(typeof replayBody.replayed, 'number');
     const enrich = await req(base, `/api/v1/keywords/${kwBody.id}/enrich`, { method:'POST', headers: authz, body: JSON.stringify({}) });
     assert.equal(enrich.status, 201);
     const analyze = await req(base, `/api/v1/opportunities/${oppBody.id}/analyze-competitors`, { method:'POST', headers: authz, body: JSON.stringify({}) });
