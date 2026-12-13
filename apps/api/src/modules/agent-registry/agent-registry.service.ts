@@ -569,6 +569,22 @@ export class AgentRegistryService {
     });
   }
 
+  async cancelWorkspaceRun(workspaceId: string, runId: string, actorId?: string) {
+    return withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (m) => {
+      const run = await m.getRepository(AgentRun).findOne({ where: { id: runId } as any });
+      if (!run) throw new NotFoundException('Agent run not found');
+      return this.cancelRun(workspaceId, String((run as any).agentDefinitionId), runId, actorId);
+    });
+  }
+
+  async retryWorkspaceRun(workspaceId: string, runId: string, actorId?: string) {
+    return withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (m) => {
+      const run = await m.getRepository(AgentRun).findOne({ where: { id: runId } as any });
+      if (!run) throw new NotFoundException('Agent run not found');
+      return this.retryRun(workspaceId, String((run as any).agentDefinitionId), runId, actorId);
+    });
+  }
+
   async cancelRun(workspaceId: string, agentId: string, runId: string, actorId?: string) {
     return withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (m) => {
       const repo = m.getRepository(AgentRun);

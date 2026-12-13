@@ -350,6 +350,10 @@ async function main() {
     assert.ok((runsList.body as Array<{id:string}>).some((r)=>r.id===agentRunBody.runId));
     const runGlobal = await req(base, `/api/v1/agent-runs/${agentRunBody.runId}`, { headers: authz });
     assert.equal(runGlobal.status, 200);
+    const runGlobalCancel = await req(base, `/api/v1/agent-runs/${agentRunBody.runId}/cancel`, { method:'POST', headers: authz });
+    assert.equal(runGlobalCancel.status, 201);
+    const runGlobalRetry = await req(base, `/api/v1/agent-runs/${agentRunBody.runId}/retry`, { method:'POST', headers: authz });
+    assert.equal(runGlobalRetry.status, 201);
     const cancelRun = await req(base, `/api/v1/agents/${agentBody.id}/runs/${agentRunBody.runId}/cancel`, { method:'POST', headers: authz });
     assert.equal(cancelRun.status, 201);
     assert.equal((cancelRun.body as {cancelled:boolean;status:string}).cancelled, true);
