@@ -90,7 +90,8 @@
 ## Recent Progress
 
 - 2026-04-27: P3.4 job control hardening: API intelligence jobs gained retry/cancel endpoints (workspace/RBAC; retry requeues outbox, cancelled retryable); worker publishBatch skips dead-lettered outbox rows; integration spec covers cancel+retry (`9ab5461`).
-- 2026-04-27: P4.3 agent run engine foundation: added/applied `1730000010000-CreateAgentRuns.ts` + entities for `agent_runs/steps/messages/evidence/usage` (workspace RLS/FKs); API agent-registry exposes run create/list/get/cancel/retry with idempotency + audit + `agent.run_requested` outbox; worker handles `agent.run_requested` via `apps/worker/src/agent-runs.ts` (step/message/evidence/usage recording, AI Gateway mock/OpenRouter execution); integration spec covers run lifecycle.
+- 2026-04-27: P3.4 DLQ ops: added workspace-scoped dead-letter list/replay API (`GET/POST /api/v1/intelligence/dead-letters(/replay)`) with audit; integration spec covers list+replay (`16dec9f`, `d6b16c4`, `49683b1`).
+- 2026-04-27: P4.3 agent run engine foundation: added/applied `1730000010000-CreateAgentRuns.ts` + entities for `agent_runs/steps/messages/evidence/usage` (workspace RLS/FKs); API agent-registry exposes run create/list/get/cancel/retry (`202 Accepted`, idempotency, concurrency limit, audit + `agent.run_requested` outbox); worker executes runs via extracted `apps/agent-runtime` executor (`executeAgentRun`) with model-policy selection/budget/timeout guard, step/message/evidence/usage recording, cancel-respect, and success/failure audit+outbox events; run inspector API returns steps/messages/evidence/usage/totals; integration spec covers run lifecycle (`1c19146`, `2e7bb88`, `440236d`, `58432b2`, `5a33bba`, `80ccb32`, `4b27d9f`, `4685bd0`, `19a187f`, `5f75086`).
 
 ## Risks / Blockers
 
