@@ -100,24 +100,45 @@ export async function executeAgentRun(params: RunAgentParams) {
         payload: { provider: result.response.provider, model: result.response.model },
       } as any);
       const toolCalls = await maybeExecuteDeclaredTool(m, { workspaceId, runId, stepId: (step as any).id, run, version, allowedTools, maxSteps });
+      let finalContent = String(content);
+      let finalToolCalls = toolCalls;
+      if (toolCalls.length > 0 && toolCalls.every((c: any) => c?.status === 'succeeded') && maxSteps >= 2) {
+        const step2 = await m.getRepository(AgentRunStep).save({ workspaceId, runId, stepIndex: 1, type: 'llm.summarize_tool_result', name: 'tool_result_summary', status: AgentRunStepStatus.RUNNING, input: { toolCalls }, startedAt: new Date() } as any);
+        const followup = await gateway.execute({
+          model,
+          messages: [
+            { role: 'system', content: system },
+            { role: 'user', content: user },
+            { role: 'assistant', content: finalContent },
+            { role: 'user', content: `Tool results (JSON): ${JSON.stringify(toolCalls).slice(0, 4000)}
+Summarize outcome for the user.` },
+          ],
+          ...(maxOutputTokens ? { maxOutputTokens: Number(maxOutputTokens) } : {}),
+          metadata: { workspaceId, runId, agentVersionId: String((version as any).id), step: '2' },
+        }, { task: String((run as any).goal ?? 'general'), preferredModels: [preferredModel] });
+        finalContent = followup.response.content;
+        await msgRepo.save({ workspaceId, runId, stepId: (step2 as any).id, sequence: seq++, role: AgentMessageRole.ASSISTANT, content: String(finalContent), payload: { provider: followup.response.provider, model: followup.response.model, followup: true } } as any);
+        await m.getRepository(AgentRunUsage).save({ workspaceId, runId, stepId: (step2 as any).id, provider: String(followup.response.provider ?? 'unknown'), model: followup.response.model ?? null, inputTokens: Number(followup.response.usage?.inputTokens ?? 0), outputTokens: Number(followup.response.usage?.outputTokens ?? 0), costMicrosUsd: String(followup.cost?.totalMicros ?? '0'), metadata: { attempts: followup.attempts, fallbackUsed: followup.fallbackUsed, followup: true } } as any);
+        await m.getRepository(AgentRunStep).update({ id: (step2 as any).id } as any, { status: AgentRunStepStatus.SUCCEEDED, output: { text: String(finalContent) }, finishedAt: new Date() } as any);
+      }
       const latest = await runRepo.findOne({ where: { id: runId } as any });
       if (latest && String((latest as any).status) === 'cancelled') {
-        await m.getRepository(AgentRunStep).update({ id: (step as any).id } as any, { status: AgentRunStepStatus.SKIPPED, output: { text: String(content), toolCalls, note: 'run cancelled before commit' }, finishedAt: new Date() } as any);
+        await m.getRepository(AgentRunStep).update({ id: (step as any).id } as any, { status: AgentRunStepStatus.SKIPPED, output: { text: String(finalContent), toolCalls: finalToolCalls, note: 'run cancelled before commit' }, finishedAt: new Date() } as any);
         return { runId, status: 'cancelled' };
       }
-      const awaitingApproval = toolCalls.some((c: any) => c?.status === 'denied' && c?.error === 'APPROVAL_REQUIRED');
+      const awaitingApproval = finalToolCalls.some((c: any) => c?.status === 'denied' && c?.error === 'APPROVAL_REQUIRED');
       if (awaitingApproval) {
-        await m.getRepository(AgentRunStep).update({ id: (step as any).id } as any, { status: AgentRunStepStatus.SUCCEEDED, output: { text: String(content), toolCalls }, finishedAt: new Date() } as any);
-        await runRepo.update({ id: runId } as any, { status: AgentRunStatus.AWAITING_APPROVAL, output: { text: String(content), toolCalls, awaitingApproval: true }, finishedAt: null, error: null } as any);
-        await m.getRepository(AuditLog).insert({ workspaceId, actorId: (run as any).requestedBy ?? null, action: 'agent_run.awaiting_approval', resourceType: 'agent_run', resourceId: runId, metadata: { model: result.response.model, provider: result.response.provider, toolCalls: toolCalls.length } as any } as any);
-        await m.getRepository(OutboxEvent).insert({ workspaceId, eventType: 'agent.run_awaiting_approval', aggregateType: 'agent_run', aggregateId: runId, payload: { workspaceId, runId, agentDefinitionId: (run as any).agentDefinitionId ?? null, agentVersionId: (run as any).agentVersionId, toolCalls } as any } as any);
-        return { runId, status: 'awaiting_approval', toolCalls };
+        await m.getRepository(AgentRunStep).update({ id: (step as any).id } as any, { status: AgentRunStepStatus.SUCCEEDED, output: { text: String(finalContent), toolCalls: finalToolCalls }, finishedAt: new Date() } as any);
+        await runRepo.update({ id: runId } as any, { status: AgentRunStatus.AWAITING_APPROVAL, output: { text: String(finalContent), toolCalls: finalToolCalls, awaitingApproval: true }, finishedAt: null, error: null } as any);
+        await m.getRepository(AuditLog).insert({ workspaceId, actorId: (run as any).requestedBy ?? null, action: 'agent_run.awaiting_approval', resourceType: 'agent_run', resourceId: runId, metadata: { model: result.response.model, provider: result.response.provider, toolCalls: finalToolCalls.length } as any } as any);
+        await m.getRepository(OutboxEvent).insert({ workspaceId, eventType: 'agent.run_awaiting_approval', aggregateType: 'agent_run', aggregateId: runId, payload: { workspaceId, runId, agentDefinitionId: (run as any).agentDefinitionId ?? null, agentVersionId: (run as any).agentVersionId, toolCalls: finalToolCalls } as any } as any);
+        return { runId, status: 'awaiting_approval', toolCalls: finalToolCalls };
       }
-      await m.getRepository(AgentRunStep).update({ id: (step as any).id } as any, { status: AgentRunStepStatus.SUCCEEDED, output: { text: String(content), toolCalls }, finishedAt: new Date() } as any);
-      await runRepo.update({ id: runId } as any, { status: AgentRunStatus.SUCCEEDED, output: { text: String(content), toolCalls }, finishedAt: new Date(), error: null } as any);
-      await m.getRepository(AuditLog).insert({ workspaceId, actorId: (run as any).requestedBy ?? null, action: 'agent_run.succeeded', resourceType: 'agent_run', resourceId: runId, metadata: { model: result.response.model, provider: result.response.provider, toolCalls: toolCalls.length } as any } as any);
-      await m.getRepository(OutboxEvent).insert({ workspaceId, eventType: 'agent.run_succeeded', aggregateType: 'agent_run', aggregateId: runId, payload: { workspaceId, runId, agentDefinitionId: (run as any).agentDefinitionId ?? null, agentVersionId: (run as any).agentVersionId, model: result.response.model, provider: result.response.provider, toolCalls: toolCalls.length } as any } as any);
-      return { runId, status: 'succeeded', toolCalls };
+      await m.getRepository(AgentRunStep).update({ id: (step as any).id } as any, { status: AgentRunStepStatus.SUCCEEDED, output: { text: String(finalContent), toolCalls: finalToolCalls }, finishedAt: new Date() } as any);
+      await runRepo.update({ id: runId } as any, { status: AgentRunStatus.SUCCEEDED, output: { text: String(finalContent), toolCalls: finalToolCalls }, finishedAt: new Date(), error: null } as any);
+      await m.getRepository(AuditLog).insert({ workspaceId, actorId: (run as any).requestedBy ?? null, action: 'agent_run.succeeded', resourceType: 'agent_run', resourceId: runId, metadata: { model: result.response.model, provider: result.response.provider, toolCalls: finalToolCalls.length } as any } as any);
+      await m.getRepository(OutboxEvent).insert({ workspaceId, eventType: 'agent.run_succeeded', aggregateType: 'agent_run', aggregateId: runId, payload: { workspaceId, runId, agentDefinitionId: (run as any).agentDefinitionId ?? null, agentVersionId: (run as any).agentVersionId, model: result.response.model, provider: result.response.provider, toolCalls: finalToolCalls.length } as any } as any);
+      return { runId, status: 'succeeded', toolCalls: finalToolCalls };
     } catch (e: any) {
       const err = e?.message ?? String(e);
       await m.getRepository(AgentRunStep).update({ id: (step as any).id } as any, { status: AgentRunStepStatus.FAILED, error: err, finishedAt: new Date() } as any);
