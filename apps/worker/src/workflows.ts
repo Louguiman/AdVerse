@@ -19,11 +19,19 @@ export async function handleWorkflowRunRequested(params: { workspaceId: string; 
     try {
       const graphKey = String((def as any).graphKey ?? 'default');
       const graph = createBuiltinGraph(graphKey);
-      const existing = await m.query(`SELECT node_key FROM workflow_checkpoints WHERE workspace_id = $1 AND run_id = $2 ORDER BY sequence ASC`, [workspaceId, workflowRunId]);
-      const done = new Set((existing as Array<{ node_key: string | null }>).map((r) => r.node_key).filter((v): v is string => typeof v === 'string' && v.length > 0));
+      const existing = await m.query(`SELECT node_key, state, metadata FROM workflow_checkpoints WHERE workspace_id = $1 AND run_id = $2 ORDER BY sequence ASC`, [workspaceId, workflowRunId]);
+      const done = new Set<string>();
+      for (const r of existing as Array<{ node_key: string | null; metadata?: any }>) {
+        if (!r?.node_key) continue;
+        if (r?.metadata?.waitingFor) { done.delete(r.node_key); continue; }
+        if (r?.metadata?.completed === true || r.node_key !== 'start') done.add(r.node_key);
+      }
       let seq = nextSeq;
       let lastNode = (run as any).currentNode ?? 'start';
       let state: Record<string, unknown> = { refs: { definitionId: (def as any).id, runId: workflowRunId } };
+      for (const r of existing as Array<{ state?: any }>) {
+        if (r?.state && typeof r.state === 'object') state = { ...state, ...(r.state as Record<string, unknown>) };
+      }
       for (const node of graph.nextNodes(done)) {
         const fresh = await runRepo.findOne({ where: { id: workflowRunId } as any });
         if (fresh && String((fresh as any).status) === 'cancelled') return { workflowRunId, status: 'cancelled', skipped: true };
