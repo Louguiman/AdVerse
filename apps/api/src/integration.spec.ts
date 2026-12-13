@@ -249,6 +249,62 @@ async function main() {
     const unknown = await req(base, `/api/v1/public/site/resolve?host=unknown.example.com`);
     assert.equal(unknown.status, 404);
 
+    // agent registry: definitions/versions/prompts/activation/evals
+    const policy = await req(base, '/api/v1/agent-model-policies', { method:'POST', headers: authz, body: JSON.stringify({ key:`mock-default-${Date.now()}`, name:'Mock Default', provider:'mock', model:'mock-v1', maxInputTokens:8000, maxOutputTokens:2000, maxCostPerRun:'0.050000' }) });
+    assert.equal(policy.status, 201);
+    const policyBody = policy.body as { id: string };
+    const tool = await req(base, '/api/v1/agent-tools', { method:'POST', headers: authz, body: JSON.stringify({ key:`opportunity-read-${Date.now()}`, name:'Read Opportunity', riskLevel:'low', requiresApproval:false, inputSchema:{ type:'object' } }) });
+    assert.equal(tool.status, 201);
+    const agent = await req(base, '/api/v1/agents', { method:'POST', headers: authz, body: JSON.stringify({ key:`trend-scout-${Date.now()}`, name:'Trend Scout', category:'discovery' }) });
+    assert.equal(agent.status, 201);
+    const agentBody = agent.body as { id: string; status: string };
+    assert.equal(agentBody.status, 'draft');
+    const version1 = await req(base, `/api/v1/agents/${agentBody.id}/versions`, { method:'POST', headers: authz, body: JSON.stringify({ modelPolicyId: policyBody.id, config:{ temperature:0.2 }, changelog:'initial' }) });
+    assert.equal(version1.status, 201);
+    const version1Body = version1.body as { id: string; version: number; status: string };
+    assert.equal(version1Body.version, 1);
+    assert.equal(version1Body.status, 'draft');
+    // activation requires validation
+    const activateDraft = await req(base, `/api/v1/agents/${agentBody.id}/versions/${version1Body.id}/activate`, { method:'POST', headers: authz });
+    assert.equal(activateDraft.status, 400);
+    // validation requires an active prompt
+    const validateNoPrompt = await req(base, `/api/v1/agents/${agentBody.id}/versions/${version1Body.id}/validate`, { method:'POST', headers: authz });
+    assert.equal(validateNoPrompt.status, 400);
+    const prompt = await req(base, `/api/v1/agents/${agentBody.id}/versions/${version1Body.id}/prompts`, { method:'POST', headers: authz, body: JSON.stringify({ key:'system', content:'You are a trend scout.', status:'active' }) });
+    assert.equal(prompt.status, 201);
+    const validated = await req(base, `/api/v1/agents/${agentBody.id}/versions/${version1Body.id}/validate`, { method:'POST', headers: authz });
+    assert.equal(validated.status, 201);
+    assert.equal((validated.body as { status: string }).status, 'validated');
+    const activated = await req(base, `/api/v1/agents/${agentBody.id}/versions/${version1Body.id}/activate`, { method:'POST', headers: authz });
+    assert.equal(activated.status, 201);
+    assert.equal((activated.body as { status: string }).status, 'active');
+    const evaluation = await req(base, `/api/v1/agents/${agentBody.id}/versions/${version1Body.id}/evaluations`, { method:'POST', headers: authz, body: JSON.stringify({ datasetKey:'discovery-smoke' }) });
+    assert.equal(evaluation.status, 201);
+    const evaluationBody = evaluation.body as { id: string; status: string };
+    assert.equal(evaluationBody.status, 'pending');
+    const evaluationResult = await req(base, `/api/v1/agents/${agentBody.id}/versions/${version1Body.id}/evaluations/${evaluationBody.id}/result`, { method:'POST', headers: authz, body: JSON.stringify({ status:'passed', score:0.92 }) });
+    assert.equal(evaluationResult.status, 201);
+    const evaluationResultBody = evaluationResult.body as { status: string; passed: boolean; score: string };
+    assert.equal(evaluationResultBody.status, 'passed');
+    assert.equal(evaluationResultBody.passed, true);
+    assert.equal(evaluationResultBody.score, '0.92');
+    // new version supersedes the active one
+    const version2 = await req(base, `/api/v1/agents/${agentBody.id}/versions`, { method:'POST', headers: authz, body: JSON.stringify({ modelPolicyId: policyBody.id, changelog:'v2' }) });
+    assert.equal(version2.status, 201);
+    const version2Body = version2.body as { id: string; version: number };
+    assert.equal(version2Body.version, 2);
+    const promptV2 = await req(base, `/api/v1/agents/${agentBody.id}/versions/${version2Body.id}/prompts`, { method:'POST', headers: authz, body: JSON.stringify({ key:'system', content:'You are a trend scout v2.', status:'active' }) });
+    assert.equal(promptV2.status, 201);
+    const validateV2 = await req(base, `/api/v1/agents/${agentBody.id}/versions/${version2Body.id}/validate`, { method:'POST', headers: authz });
+    assert.equal(validateV2.status, 201);
+    const activateV2 = await req(base, `/api/v1/agents/${agentBody.id}/versions/${version2Body.id}/activate`, { method:'POST', headers: authz });
+    assert.equal(activateV2.status, 201);
+    const versions = await req(base, `/api/v1/agents/${agentBody.id}/versions`, { headers: authz });
+    assert.equal(versions.status, 200);
+    const versionsBody = versions.body as Array<{ id: string; status: string }>;
+    assert.equal(versionsBody.find((v) => v.id === version1Body.id)?.status, 'deprecated');
+    assert.equal(versionsBody.find((v) => v.id === version2Body.id)?.status, 'active');
+
     // cross-workspace isolation (Asset Factory)
     const appDs = app.get(DataSource);
     const email2 = `it2-${Date.now()}@example.com`;
@@ -274,6 +330,10 @@ async function main() {
     assert.equal(cross.status, 404);
     const mismatch = await req(base, `/api/v1/assets/${launchedBody.asset.id}/factory`, { headers: { authorization: `Bearer ${switchedBody.accessToken}`, 'x-workspace-id': ws2Id } });
     assert.equal(mismatch.status, 403);
+    const crossAgent = await req(base, `/api/v1/agents/${agentBody.id}`, { headers: { authorization: `Bearer ${switched2Body.accessToken}` } });
+    assert.equal(crossAgent.status, 404);
+    const crossAgentVersion = await req(base, `/api/v1/agents/${agentBody.id}/versions`, { method:'POST', headers: { authorization: `Bearer ${switched2Body.accessToken}` }, body: JSON.stringify({}) });
+    assert.equal(crossAgentVersion.status, 404);
 
     // guard: missing workspace context
     const noWs = await req(base, '/api/v1/portfolios', { headers: { authorization: `Bearer ${refreshBody.accessToken}` } });

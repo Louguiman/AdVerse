@@ -35,6 +35,12 @@ import { OpportunitySignal } from './entities/opportunity/opportunity-signal.ent
 import { MarketEstimate } from './entities/opportunity/market-estimate.entity';
 import { LaunchProposal } from './entities/opportunity/launch-proposal.entity';
 import { IntelligenceJob } from './entities/opportunity/intelligence-job.entity';
+import { AgentDefinition } from './entities/agent/agent-definition.entity';
+import { AgentVersion } from './entities/agent/agent-version.entity';
+import { AgentPrompt } from './entities/agent/agent-prompt.entity';
+import { AgentToolDefinition } from './entities/agent/agent-tool-definition.entity';
+import { AgentModelPolicy } from './entities/agent/agent-model-policy.entity';
+import { AgentEvaluation } from './entities/agent/agent-evaluation.entity';
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) {
@@ -78,6 +84,12 @@ export const AppDataSource = new DataSource({
     MarketEstimate,
     LaunchProposal,
     IntelligenceJob,
+    AgentDefinition,
+    AgentVersion,
+    AgentPrompt,
+    AgentToolDefinition,
+    AgentModelPolicy,
+    AgentEvaluation,
   ],
   migrations: ['src/migrations/*.ts'],
   migrationsTableName: 'typeorm_migrations',

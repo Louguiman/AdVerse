@@ -120,3 +120,44 @@ export enum SearchIntent {
   TRANSACTIONAL = 'transactional',
   NAVIGATIONAL = 'navigational',
 }
+
+export enum AgentDefinitionStatus {
+  DRAFT = 'draft',
+  ACTIVE = 'active',
+  DEPRECATED = 'deprecated',
+  ARCHIVED = 'archived',
+}
+
+export enum AgentVersionStatus {
+  DRAFT = 'draft',
+  VALIDATED = 'validated',
+  ACTIVE = 'active',
+  DEPRECATED = 'deprecated',
+}
+
+export enum AgentPromptStatus {
+  DRAFT = 'draft',
+  ACTIVE = 'active',
+  ARCHIVED = 'archived',
+}
+
+export enum AgentToolRiskLevel {
+  LOW = 'low',
+  MEDIUM = 'medium',
+  HIGH = 'high',
+  CRITICAL = 'critical',
+}
+
+export enum AgentResourceStatus {
+  ACTIVE = 'active',
+  DISABLED = 'disabled',
+  ARCHIVED = 'archived',
+}
+
+export enum AgentEvaluationStatus {
+  PENDING = 'pending',
+  RUNNING = 'running',
+  PASSED = 'passed',
+  FAILED = 'failed',
+  ERROR = 'error',
+}

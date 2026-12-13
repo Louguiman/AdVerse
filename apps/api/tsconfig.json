@@ -12,7 +12,9 @@
     "baseUrl": ".",
     "paths": {
       "@adverse/database": ["../../packages/database/src/index.ts"],
-      "@adverse/database/*": ["../../packages/database/src/*"]
+      "@adverse/database/*": ["../../packages/database/src/*"],
+      "@adverse/agent-contracts": ["../../packages/agent-contracts/src/index.ts"],
+      "@adverse/agent-contracts/*": ["../../packages/agent-contracts/src/*"]
     },
     "types": ["node"]
   },

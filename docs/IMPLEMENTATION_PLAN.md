@@ -99,7 +99,7 @@
 
 ### Phase 4 — Agent Runtime & Orchestration (P1, Sprints 6-14, Module 04)
 **Goal:** supervised, reusable agent platform (agents reason/propose; API authorizes).
-- [ ] P4.1 Registry/contracts: `agent_definitions/versions/prompts/tool_definitions/model_policies/evaluations`; packages `agent-contracts/domain/policy`; APIs list/get/version/activate(validated only)/evals; audit.
+- [~] P4.1 Registry/contracts: `agent_definitions/versions/prompts/tool_definitions/model_policies/evaluations` + `agent-contracts` package delivered (schema/RLS/API, activate validated-only, audit/outbox); `agent-domain/policy` packages and eval runner pending. APIs list/get/version/activate(validated only)/evals; audit.
 - [ ] P4.2 AI Gateway: provider-neutral adapters (OpenAI/Anthropic/Gemini/OpenRouter optional), model capability registry, task routing, JSON-schema validation, timeout/retry/circuit breaker, capability-equivalent fallback only, redaction/tracing, decimal token/cost accounting, budget pre-check/post-reconcile.
 - [ ] P4.3 Run engine: `agent_runs/steps/messages/evidence/usage`; `apps/agent-runtime` + `agent-run-dispatch`; start/cancel/retry; `202 Accepted`+polling; max steps/tokens/time/cost/concurrency.
 - [ ] P4.4 Tool registry/authz: `agent_tool_calls` (redacted args/result, auth/execution status, approval_id, unique idempotency key). Pipeline: schema -> policy/RBAC/workspace/asset/autonomy/risk -> approval -> server-built scoped context -> execute -> audit. Initial narrow tools only; no generic HTTP/DB/shell.

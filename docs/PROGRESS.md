@@ -10,10 +10,11 @@
 - `[!]` blocked
 
 ## Overall Progress
-- **Current phase:** Phase 3 — OI Hardening (in progress; P0-P2 MVP slices delivered)
-- **Overall completion (rough):** 22% (foundation + OI MVP + Asset Factory + Publisher MVP complete)
+- **Current phase:** Phase 4 — Agent Runtime & Orchestration (P4.1 Agent Registry delivered)
+- **Overall completion (rough):** 24% (foundation + OI MVP + Asset Factory + Publisher MVP + Agent Registry complete)
 
 ## Latest Update (2026-12-13)
+- [x] P4.1 Agent Registry (first slice): migration `1730000009000-CreateAgentRegistry.ts` + `1730000009500-GrantAgentRegistryPermissions.ts` (enums, `agent_definitions/versions/prompts/tool_definitions/model_policies/evaluations`, composite workspace FKs, RLS); `@adverse/agent-contracts` (status machines + contracts); `agent-registry` API (list/get definitions, version create, prompt upsert, validate, activate validated-only, evaluations + result recording, tools, model policies) behind `AGENT_REGISTRY_ENABLED` flag; audit + `agent.version_activated` outbox event.
 - [x] P0.1/P0.2: env validation, request-id + request logging, structured HTTP error filter, health/readiness. CI includes Postgres/Redis, migration smoke, typecheck, worker provider spec, integration, publisher build, audit+secret scan.
 - [x] P1 Asset Factory MVP: migration `1730000007000-CreateAssetFactory.ts` applied; `asset-factory` module (themes/config versions/pages/publish/rollback) + domain verify + public resolve endpoint (`/api/v1/public/site/resolve?host=`) with cache headers.
 - [x] P2 Publisher MVP: `apps/publisher` Next.js app resolves host via public API, renders snapshot (home/slug/404), metadata, `robots.txt`, `sitemap.xml`; runbook in `apps/publisher/README.md`.
@@ -29,7 +30,7 @@
 | P1 | Asset Factory | P0 | [~] | 70% (schema+API+verify+rollback+isolation test) |
 | P2 | Publisher Runtime | P0 | [~] | 55% (resolver + Next runtime + SEO routes) |
 | P3 | OI Hardening | P1 | [~] | 62% (MVP + provider boundary + DLQ/replay start) |
-| P4 | Agent Runtime & Orchestration | P1 | [ ] | 0% |
+| P4 | Agent Runtime & Orchestration | P1 | [~] | 15% (registry schema/contracts/API; runtime/gateway pending) |
 | P5 | Monetization & Revenue Engine | P1 | [ ] | 0% |
 | P6 | Analytics & Portfolio Intelligence | P2 | [ ] | 0% |
 | P7 | External Publisher Platform / SaaS | P2 | [ ] | 0% |
@@ -52,10 +53,12 @@
 - [x] Publisher runtime: host normalization, home/slug rendering, per-host metadata, robots/sitemap, 404 fallback.
 - [x] OI provider boundary: typed registry (`IntelligenceProvider`/`ProviderCollectInput`), adapter classes, result validation, unknown-provider rejection, provider spec.
 - [x] Outbox DLQ: `dead_lettered_at`/`dead_letter_reason`, final-attempt marking, workspace-scoped replay CLI (`replay:dead-letters`).
+- [x] Agent Registry: `agent_definitions/versions/prompts/tool_definitions/model_policies/evaluations` with RLS + composite workspace FKs; `@adverse/agent-contracts` status machines; API create/get/version/validate/activate(validated-only)/evals with audit + outbox; workspace permissions seeded and backfilled.
 - [x] Verification: DB build/typecheck/migration, API typecheck, worker typecheck + provider/outbox specs, publisher typecheck/build, API integration spec passing.
 
 ## In Progress / Draft (reconcile first)
 
+- [~] P4.1: registry schema/contracts/API done; still need `agent-domain`/`agent-policy` packages, prompt/eval runner, and provider-driven eval execution.
 - [~] P3.1/P3.4: provider registry + DLQ/replay started; needs API/contract tests for provider selection, DLQ replay E2E, and cross-workspace assertions.
 - [~] P2/P1: publisher runtime and Asset Factory pass MVP tests; needs publisher e2e against a live API, permission-negative tests, and real DNS/SSL verification workflow.
 - [~] CI is defined but has not yet run on GitHub Actions.
@@ -63,11 +66,11 @@
 ## Next Actions (ordered)
 
 1. [ ] P0.1 Validate CI workflow on GitHub runner; fix any CI-only issues.
-2. [ ] P0.5 Add workspace-guard/permission negative tests across modules.
+2. [ ] P0.5 Add workspace-guard/permission negative tests across modules (including agent registry).
 3. [ ] P3.1/P3.4 Finish provider contract + DLQ/replay/idempotency/cross-workspace tests.
 4. [ ] P1.7 Expand Asset Factory tests (config validation, publish without verified domain gate decision, rollback audit assertions).
 5. [ ] P2.6 Add publisher e2e (resolved render + unknown host 404) and deployment env docs.
-6. [ ] P4.1 Create `agent-contracts`/`agent-domain` + Agent Registry migration/API (feature-flagged).
+6. [ ] P4.1b Extract `agent-domain`/`agent-policy` packages; add prompt/eval runner + regression gate before activation.
 7. [ ] P4.2 Implement AI Gateway package (mock + one real adapter) with budget/routing guards.
 8. [ ] P4.5/P4.6 Deliver Agent Runtime E2E acceptance workflow before Monetization MVP.
 

@@ -6,6 +6,7 @@
 - Portfolio: `portfolios`, `assets`, `domains`, `asset_configs`, `deployments`
 - Integrations/audit/events: `integrations`, `audit_logs`, `outbox_events`
 - Opportunity Intelligence: `signal_sources`, `signals`, `topics`, `keywords`, `keyword_metrics`, `keyword_clusters`, `keyword_cluster_items`, `opportunities`, `opportunity_scores`, `opportunity_evidence`, `competitor_observations`, `opportunity_reviews`
+- Agent Registry: `agent_definitions`, `agent_versions`, `agent_prompts`, `agent_tool_definitions`, `agent_model_policies`, `agent_evaluations`
 
 ## Guardrails
 - Tenant isolation enforced by app authz + composite FKs + PostgreSQL RLS (`app.workspace_id` transaction-local).

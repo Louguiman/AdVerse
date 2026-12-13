@@ -6,6 +6,8 @@ export const PERMISSIONS = {
   PORTFOLIOS_MANAGE: 'portfolios.manage',
   ASSETS_MANAGE: 'assets.manage',
   OPPORTUNITIES_MANAGE: 'opportunities.manage',
+  AGENTS_READ: 'agents.read',
+  AGENTS_MANAGE: 'agents.manage',
   ANALYTICS_READ: 'analytics.read',
 } as const;
 

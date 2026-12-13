@@ -45,11 +45,14 @@ jobs:
           node-version: 20
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - name: Build database package
-        run: pnpm --filter @adverse/database build
+      - name: Build shared packages
+        run: |
+          pnpm --filter @adverse/database build
+          pnpm --filter @adverse/agent-contracts build
       - name: Typecheck
         run: |
           pnpm --filter @adverse/database typecheck
+          pnpm --filter @adverse/agent-contracts typecheck
           pnpm --filter @adverse/api typecheck
           pnpm --filter @adverse/worker typecheck
           pnpm --filter @adverse/publisher typecheck

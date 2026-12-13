@@ -26,6 +26,9 @@ importers:
 
   apps/api:
     dependencies:
+      '@adverse/agent-contracts':
+        specifier: workspace:*
+        version: link:../../packages/agent-contracts
       '@adverse/database':
         specifier: workspace:*
         version: link:../../packages/database
@@ -170,6 +173,12 @@ importers:
       ts-node-dev:
         specifier: ^2.0.0
         version: 2.0.0(@types/node@22.20.8)(typescript@5.9.3)
+      typescript:
+        specifier: ^5.7.2
+        version: 5.9.3
+
+  packages/agent-contracts:
+    devDependencies:
       typescript:
         specifier: ^5.7.2
         version: 5.9.3
