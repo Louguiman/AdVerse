@@ -1,5 +1,7 @@
 import { AIGateway, InMemoryBudgetGuard, createAdaptersFromEnv, DEFAULT_REGISTRY } from '@adverse/ai-gateway';
-import { AgentRun, AgentRunStatus, AgentRunStepStatus, AgentMessageRole, AgentVersion, AgentDefinition, AgentModelPolicy, AgentRunStep, AgentRunMessage, AgentRunUsage, AgentRunEvidence, AuditLog, OutboxEvent, withWorkspaceContext } from '@adverse/database';
+import { AgentRun, AgentRunStatus, AgentRunStepStatus, AgentMessageRole, AgentVersion, AgentDefinition, AgentModelPolicy, AgentRunStep, AgentRunMessage, AgentRunUsage, AgentRunEvidence, AgentToolDefinition, AgentToolCall, AuditLog, OutboxEvent, withWorkspaceContext } from '@adverse/database';
+import { canExecuteToolNow } from '@adverse/agent-policy';
+import { validateJsonSchema } from '@adverse/ai-gateway';
 export type RunDataSource = any;
 
 function asText(input: unknown): string {
@@ -38,6 +40,8 @@ export async function executeAgentRun(params: RunAgentParams) {
     const maxOutputTokens = (policy as any)?.maxOutputTokens ?? undefined;
     const preferredModel = policy ? `${String((policy as any).provider ?? 'mock')}:${String((policy as any).model ?? 'mock-v1')}` : 'mock:mock-v1';
     const model = policy ? String((policy as any).model ?? 'mock-v1') : 'mock-v1';
+    const maxSteps = Math.max(1, Number((version as any)?.definition?.maxSteps ?? process.env.AGENT_RUN_MAX_STEPS ?? 3));
+    const allowedTools = new Set<string>(Array.isArray((version as any).toolKeys) ? (version as any).toolKeys : []);
 
     await runRepo.update({ id: runId } as any, { status: AgentRunStatus.RUNNING, startedAt: new Date(), error: null } as any);
     const step = await m.getRepository(AgentRunStep).save({
@@ -94,16 +98,17 @@ export async function executeAgentRun(params: RunAgentParams) {
         refId: (version as any).id,
         payload: { provider: result.response.provider, model: result.response.model },
       } as any);
+      const toolCalls = await maybeExecuteDeclaredTool(m, { workspaceId, runId, stepId: (step as any).id, run, version, allowedTools, maxSteps });
       const latest = await runRepo.findOne({ where: { id: runId } as any });
       if (latest && String((latest as any).status) === 'cancelled') {
-        await m.getRepository(AgentRunStep).update({ id: (step as any).id } as any, { status: AgentRunStepStatus.SKIPPED, output: { text: String(content), note: 'run cancelled before commit' }, finishedAt: new Date() } as any);
+        await m.getRepository(AgentRunStep).update({ id: (step as any).id } as any, { status: AgentRunStepStatus.SKIPPED, output: { text: String(content), toolCalls, note: 'run cancelled before commit' }, finishedAt: new Date() } as any);
         return { runId, status: 'cancelled' };
       }
-      await m.getRepository(AgentRunStep).update({ id: (step as any).id } as any, { status: AgentRunStepStatus.SUCCEEDED, output: { text: String(content) }, finishedAt: new Date() } as any);
-      await runRepo.update({ id: runId } as any, { status: AgentRunStatus.SUCCEEDED, output: { text: String(content) }, finishedAt: new Date(), error: null } as any);
-      await m.getRepository(AuditLog).insert({ workspaceId, actorId: (run as any).requestedBy ?? null, action: 'agent_run.succeeded', resourceType: 'agent_run', resourceId: runId, metadata: { model: result.response.model, provider: result.response.provider } as any } as any);
-      await m.getRepository(OutboxEvent).insert({ workspaceId, eventType: 'agent.run_succeeded', aggregateType: 'agent_run', aggregateId: runId, payload: { workspaceId, runId, agentDefinitionId: (run as any).agentDefinitionId ?? null, agentVersionId: (run as any).agentVersionId, model: result.response.model, provider: result.response.provider } as any } as any);
-      return { runId, status: 'succeeded' };
+      await m.getRepository(AgentRunStep).update({ id: (step as any).id } as any, { status: AgentRunStepStatus.SUCCEEDED, output: { text: String(content), toolCalls }, finishedAt: new Date() } as any);
+      await runRepo.update({ id: runId } as any, { status: AgentRunStatus.SUCCEEDED, output: { text: String(content), toolCalls }, finishedAt: new Date(), error: null } as any);
+      await m.getRepository(AuditLog).insert({ workspaceId, actorId: (run as any).requestedBy ?? null, action: 'agent_run.succeeded', resourceType: 'agent_run', resourceId: runId, metadata: { model: result.response.model, provider: result.response.provider, toolCalls: toolCalls.length } as any } as any);
+      await m.getRepository(OutboxEvent).insert({ workspaceId, eventType: 'agent.run_succeeded', aggregateType: 'agent_run', aggregateId: runId, payload: { workspaceId, runId, agentDefinitionId: (run as any).agentDefinitionId ?? null, agentVersionId: (run as any).agentVersionId, model: result.response.model, provider: result.response.provider, toolCalls: toolCalls.length } as any } as any);
+      return { runId, status: 'succeeded', toolCalls };
     } catch (e: any) {
       const err = e?.message ?? String(e);
       await m.getRepository(AgentRunStep).update({ id: (step as any).id } as any, { status: AgentRunStepStatus.FAILED, error: err, finishedAt: new Date() } as any);
@@ -113,4 +118,35 @@ export async function executeAgentRun(params: RunAgentParams) {
       throw e;
     }
   });
+}
+
+
+async function maybeExecuteDeclaredTool(m: any, args: { workspaceId: string; runId: string; stepId: string; run: any; version: any; allowedTools: Set<string>; maxSteps: number }) {
+  if (args.maxSteps < 2) return [] as Array<Record<string, unknown>>;
+  const toolKey = Array.from(args.allowedTools)[0];
+  if (!toolKey) return [] as Array<Record<string, unknown>>;
+  const tool = await m.getRepository(AgentToolDefinition).findOne({ where: { workspaceId: args.workspaceId, key: toolKey } as any });
+  if (!tool || String((tool as any).status) !== 'active') return [{ toolKey, status: 'skipped', reason: 'TOOL_NOT_ACTIVE' }];
+  const input: Record<string, unknown> = {};
+  const schema = ((tool as any).inputSchema ?? {}) as any;
+  if (schema && typeof schema === 'object' && Object.keys(schema).length > 0) {
+    const v = validateJsonSchema(input, schema);
+    if (!v.valid) {
+      const call = await m.getRepository(AgentToolCall).save({ workspaceId: args.workspaceId, runId: args.runId, stepId: args.stepId, toolDefinitionId: (tool as any).id, toolKey, status: 'failed', idempotencyKey: `${args.runId}:${toolKey}:schema`, inputRedacted: { keys: [] }, errorCode: 'INVALID_INPUT', errorMessage: v.errors.join('; ').slice(0, 1000), requestedBy: (args.run as any).requestedBy ?? null, finishedAt: new Date(), metadata: { source: 'agent_runtime' } } as any);
+      await m.getRepository(AuditLog).insert({ workspaceId: args.workspaceId, actorId: (args.run as any).requestedBy ?? null, action: 'agent_tool.invalid_input', resourceType: 'agent_tool_call', resourceId: (call as any).id, metadata: { toolKey, runId: args.runId } as any } as any);
+      return [{ toolKey, status: 'failed', error: 'INVALID_INPUT', toolCallId: (call as any).id }];
+    }
+  }
+  const decision = canExecuteToolNow({ enabled: true, requiresApproval: Boolean((tool as any).requiresApproval), riskLevel: String((tool as any).riskLevel ?? 'medium'), approved: false });
+  if (!decision.allowed) {
+    const call = await m.getRepository(AgentToolCall).save({ workspaceId: args.workspaceId, runId: args.runId, stepId: args.stepId, toolDefinitionId: (tool as any).id, toolKey, status: 'denied', idempotencyKey: `${args.runId}:${toolKey}:approval`, inputRedacted: { keys: [] }, errorCode: decision.reason ?? 'DENIED', errorMessage: decision.reason ?? 'denied', requestedBy: (args.run as any).requestedBy ?? null, finishedAt: new Date(), metadata: { source: 'agent_runtime' } } as any);
+    await m.getRepository(AuditLog).insert({ workspaceId: args.workspaceId, actorId: (args.run as any).requestedBy ?? null, action: 'agent_tool.denied', resourceType: 'agent_tool_call', resourceId: (call as any).id, metadata: { toolKey, runId: args.runId, reason: decision.reason } as any } as any);
+    return [{ toolKey, status: 'denied', error: decision.reason, toolCallId: (call as any).id }];
+  }
+  const output = toolKey === 'workspace.summary'
+    ? { ok: true, tool: toolKey, summary: { assets: Number((await m.query(`SELECT COUNT(*)::int AS count FROM assets WHERE workspace_id = $1 AND deleted_at IS NULL`, [args.workspaceId]))[0]?.count ?? 0), opportunities: Number((await m.query(`SELECT COUNT(*)::int AS count FROM opportunities WHERE workspace_id = $1 AND deleted_at IS NULL`, [args.workspaceId]))[0]?.count ?? 0) } }
+    : { ok: true, mode: 'noop', tool: toolKey };
+  const call = await m.getRepository(AgentToolCall).save({ workspaceId: args.workspaceId, runId: args.runId, stepId: args.stepId, toolDefinitionId: (tool as any).id, toolKey, status: 'succeeded', idempotencyKey: `${args.runId}:${toolKey}:ok`, inputRedacted: { keys: [] }, outputRedacted: output, requestedBy: (args.run as any).requestedBy ?? null, startedAt: new Date(), finishedAt: new Date(), metadata: { source: 'agent_runtime' } } as any);
+  await m.getRepository(AuditLog).insert({ workspaceId: args.workspaceId, actorId: (args.run as any).requestedBy ?? null, action: 'agent_tool.executed', resourceType: 'agent_tool_call', resourceId: (call as any).id, metadata: { toolKey, runId: args.runId } as any } as any);
+  return [{ toolKey, status: 'succeeded', toolCallId: (call as any).id, output }];
 }

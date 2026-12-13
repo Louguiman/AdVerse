@@ -10,6 +10,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
+    "@adverse/agent-policy": "workspace:*",
     "@adverse/ai-gateway": "workspace:*",
     "@adverse/database": "workspace:*"
   },

@@ -20,6 +20,9 @@ importers:
 
   apps/agent-runtime:
     dependencies:
+      '@adverse/agent-policy':
+        specifier: workspace:*
+        version: link:../../packages/agent-policy
       '@adverse/ai-gateway':
         specifier: workspace:*
         version: link:../../packages/ai-gateway
