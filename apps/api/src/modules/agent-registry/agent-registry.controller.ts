@@ -16,6 +16,8 @@ import { UpdateAgentEvaluationResultDto } from './dto/update-agent-evaluation-re
 import { RunAgentEvaluationDto } from './dto/run-agent-evaluation.dto';
 import { CreateAgentRunDto } from './dto/create-agent-run.dto';
 import { ExecuteAgentToolDto } from './dto/execute-agent-tool.dto';
+import { CreateAgentApprovalDto } from './dto/create-agent-approval.dto';
+import { DecideAgentApprovalDto } from './dto/decide-agent-approval.dto';
 import { CreateAgentToolDto } from './dto/create-agent-tool.dto';
 import { CreateAgentModelPolicyDto } from './dto/create-agent-model-policy.dto';
 import { CreateAgentPromptDto } from './dto/create-agent-prompt.dto';
@@ -41,6 +43,30 @@ export class AgentRegistryController {
   @RequirePermissions(PERMISSIONS.AGENTS_READ)
   listToolCalls(@WorkspaceId() workspaceId: string) {
     return this.registry.listToolCalls(workspaceId);
+  }
+
+  @Get('approvals')
+  @RequirePermissions(PERMISSIONS.AGENTS_READ)
+  listApprovals(@WorkspaceId() workspaceId: string) {
+    return this.registry.listApprovals(workspaceId);
+  }
+
+  @Post('approvals')
+  @RequirePermissions(PERMISSIONS.AGENTS_MANAGE)
+  createApproval(@WorkspaceId() workspaceId: string, @CurrentUser() user: AuthUser, @Body() dto: CreateAgentApprovalDto) {
+    return this.registry.createApproval(workspaceId, dto as any, user.userId);
+  }
+
+  @Post('approvals/:approvalId/approve')
+  @RequirePermissions(PERMISSIONS.AGENTS_MANAGE)
+  approve(@WorkspaceId() workspaceId: string, @Param('approvalId') approvalId: string, @CurrentUser() user: AuthUser, @Body() dto: DecideAgentApprovalDto) {
+    return this.registry.decideApproval(workspaceId, approvalId, 'approved', dto, user.userId);
+  }
+
+  @Post('approvals/:approvalId/reject')
+  @RequirePermissions(PERMISSIONS.AGENTS_MANAGE)
+  reject(@WorkspaceId() workspaceId: string, @Param('approvalId') approvalId: string, @CurrentUser() user: AuthUser, @Body() dto: DecideAgentApprovalDto) {
+    return this.registry.decideApproval(workspaceId, approvalId, 'rejected', dto, user.userId);
   }
 
   @Post('tools')

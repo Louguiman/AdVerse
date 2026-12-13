@@ -47,6 +47,8 @@ import { AgentRunMessage } from './entities/agent/agent-run-message.entity';
 import { AgentRunEvidence } from './entities/agent/agent-run-evidence.entity';
 import { AgentRunUsage } from './entities/agent/agent-run-usage.entity';
 import { AgentToolCall } from './entities/agent/agent-tool-call.entity';
+import { AgentApproval } from './entities/agent/agent-approval.entity';
+import { AgentApprovalEvent } from './entities/agent/agent-approval-event.entity';
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) {
@@ -102,6 +104,8 @@ export const AppDataSource = new DataSource({
     AgentRunEvidence,
     AgentRunUsage,
     AgentToolCall,
+    AgentApproval,
+    AgentApprovalEvent,
   ],
   migrations: ['src/migrations/*.ts'],
   migrationsTableName: 'typeorm_migrations',

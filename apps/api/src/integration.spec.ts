@@ -307,6 +307,13 @@ async function main() {
     const deniedBody = denied.body as { toolCall: { status: string; errorCode: string | null } };
     assert.equal(deniedBody.toolCall.status, 'denied');
     assert.equal(deniedBody.toolCall.errorCode, 'APPROVAL_REQUIRED');
+    const approval = await req(base, '/api/v1/agents/approvals', { method:'POST', headers: authz, body: JSON.stringify({ actionType:'tool.execute', resourceType:'agent_tool', resourceId:gatedBody.key, payload:{ toolKey:gatedBody.key, input:{ assetId:'x' } }, reason:'test approval' }) });
+    assert.equal(approval.status, 201);
+    const approvalBody = approval.body as { id: string; status: string; payloadHash: string };
+    assert.equal(approvalBody.status, 'pending');
+    const approve = await req(base, `/api/v1/agents/approvals/${approvalBody.id}/approve`, { method:'POST', headers: authz, body: JSON.stringify({ reason:'ok', payloadHash: approvalBody.payloadHash }) });
+    assert.equal(approve.status, 201);
+    assert.equal((approve.body as { status: string }).status, 'approved');
     const agent = await req(base, '/api/v1/agents', { method:'POST', headers: authz, body: JSON.stringify({ key:`trend-scout-${Date.now()}`, name:'Trend Scout', category:'discovery', objective:'Find IT opportunities', instructions:'Research and summarize IT market signals for the workspace.' }) });
     assert.equal(agent.status, 201);
     const agentBody = agent.body as { id: string; status: string };

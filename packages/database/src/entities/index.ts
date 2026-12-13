@@ -44,6 +44,8 @@ export * from './agent/agent-run-message.entity';
 export * from './agent/agent-run-evidence.entity';
 export * from './agent/agent-run-usage.entity';
 export * from './agent/agent-tool-call.entity';
+export * from './agent/agent-approval.entity';
+export * from './agent/agent-approval-event.entity';
 
 
 

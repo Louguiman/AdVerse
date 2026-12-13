@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { DataSource } from 'typeorm';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import {
   AgentDefinition,
   AgentVersion,
@@ -18,6 +18,9 @@ import {
   OutboxEvent,
   AgentRun,
   AgentToolCall,
+  AgentApproval,
+  AgentApprovalEvent,
+  AgentApprovalStatus,
   withWorkspaceContext,
 } from '@adverse/database';
 import { AgentRunStatus } from '@adverse/database';
@@ -427,6 +430,74 @@ export class AgentRegistryService {
     });
   }
 
+
+  private hashApprovalPayload(payload: Record<string, unknown>): string {
+    const normalize = (v: any): any => {
+      if (Array.isArray(v)) return v.map(normalize);
+      if (v && typeof v === 'object') return Object.keys(v).sort().reduce((acc: any, k) => { acc[k] = normalize(v[k]); return acc; }, {});
+      return v;
+    };
+    return createHash('sha256').update(JSON.stringify(normalize(payload ?? {}))).digest('hex');
+  }
+
+  async listApprovals(workspaceId: string, status?: string) {
+    return withWorkspaceContext(this.dataSource, { workspaceId }, async (m) => {
+      const where: any = {};
+      if (status) where.status = status;
+      return m.getRepository(AgentApproval).find({ where, order: { createdAt: 'DESC' } as any, take: 100 });
+    });
+  }
+
+  async createApproval(workspaceId: string, dto: { actionType: string; resourceType: string; resourceId?: string; riskLevel?: string; reason?: string; payload: Record<string, unknown>; runId?: string; toolCallId?: string; expiresInMinutes?: string }, actorId?: string) {
+    return withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (m) => {
+      const payload = dto.payload ?? {};
+      const payloadHash = this.hashApprovalPayload(payload);
+      const expiresAt = dto.expiresInMinutes ? new Date(Date.now() + Number(dto.expiresInMinutes) * 60_000) : null;
+      const row = await m.getRepository(AgentApproval).save({
+        workspaceId,
+        runId: dto.runId ?? null,
+        toolCallId: dto.toolCallId ?? null,
+        actionType: dto.actionType,
+        resourceType: dto.resourceType,
+        resourceId: dto.resourceId ?? null,
+        status: AgentApprovalStatus.PENDING,
+        riskLevel: dto.riskLevel ?? 'high',
+        payload,
+        payloadHash,
+        reason: dto.reason ?? null,
+        requestedBy: actorId ?? null,
+        expiresAt,
+        metadata: {},
+      } as any);
+      await m.getRepository(AgentApprovalEvent).save({ workspaceId, approvalId: (row as any).id, eventType: 'requested', actorId: actorId ?? null, payload: { actionType: dto.actionType, payloadHash } } as any);
+      await m.getRepository(AuditLog).insert({ workspaceId, actorId: actorId ?? null, action: 'agent_approval.requested', resourceType: 'agent_approval', resourceId: (row as any).id, metadata: { actionType: dto.actionType, payloadHash } as any } as any);
+      await m.getRepository(OutboxEvent).insert({ workspaceId, eventType: 'agent.approval_requested', aggregateType: 'agent_approval', aggregateId: (row as any).id, payload: { approvalId: (row as any).id, actionType: dto.actionType, payloadHash } as any } as any);
+      return row;
+    });
+  }
+
+  async decideApproval(workspaceId: string, approvalId: string, decision: 'approved' | 'rejected', dto: { reason?: string; payloadHash?: string }, actorId?: string) {
+    return withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (m) => {
+      const repo = m.getRepository(AgentApproval);
+      const row = await repo.findOne({ where: { id: approvalId } as any });
+      if (!row) throw new NotFoundException('Approval not found');
+      if (String((row as any).status) !== AgentApprovalStatus.PENDING) throw new BadRequestException(`Approval is not pending`);
+      if ((row as any).expiresAt && new Date((row as any).expiresAt).getTime() < Date.now()) {
+        await repo.update({ id: approvalId } as any, { status: AgentApprovalStatus.EXPIRED, decidedAt: new Date() } as any);
+        throw new BadRequestException('Approval is expired');
+      }
+      const expectedHash = this.hashApprovalPayload(((row as any).payload ?? {}) as Record<string, unknown>);
+      if (expectedHash !== String((row as any).payloadHash)) throw new BadRequestException('Approval payload hash mismatch');
+      if (dto.payloadHash && dto.payloadHash !== expectedHash) throw new BadRequestException('Approval payload hash does not match request');
+
+      const status = decision === 'approved' ? AgentApprovalStatus.APPROVED : AgentApprovalStatus.REJECTED;
+      await repo.update({ id: approvalId } as any, { status, decidedBy: actorId ?? null, decidedAt: new Date(), decisionReason: dto.reason ?? null } as any);
+      await m.getRepository(AgentApprovalEvent).save({ workspaceId, approvalId, eventType: decision, actorId: actorId ?? null, payload: { reason: dto.reason ?? null, payloadHash: expectedHash } } as any);
+      await m.getRepository(AuditLog).insert({ workspaceId, actorId: actorId ?? null, action: `agent_approval.${decision}`, resourceType: 'agent_approval', resourceId: approvalId, metadata: { payloadHash: expectedHash } as any } as any);
+      await m.getRepository(OutboxEvent).insert({ workspaceId, eventType: decision === 'approved' ? 'agent.approval_approved' : 'agent.approval_rejected', aggregateType: 'agent_approval', aggregateId: approvalId, payload: { approvalId, actionType: (row as any).actionType, payloadHash: expectedHash } as any } as any);
+      return { ...row, status, decidedBy: actorId ?? null, decidedAt: new Date(), decisionReason: dto.reason ?? null };
+    });
+  }
   async listToolCalls(workspaceId: string, toolKey?: string) {
     return withWorkspaceContext(this.dataSource, { workspaceId }, async (m) => {
       const where: any = {};
