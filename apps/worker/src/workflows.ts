@@ -18,8 +18,9 @@ export async function handleWorkflowRunRequested(params: { workspaceId: string; 
     const nextSeq = Number(seqRows?.[0]?.max_seq ?? -1) + 1;
     try {
       const graphKey = String((def as any).graphKey ?? 'default');
-      const graph = createBuiltinGraph(graphKey);
       const config = ((def as any).config ?? {}) as Record<string, unknown>;
+      const graph = createBuiltinGraph(graphKey);
+      const configNodes = Array.isArray((config as any).nodes) ? (config as any).nodes.map((n: any) => typeof n === 'string' ? n : String(n?.key ?? '')).filter(Boolean) : null;
       const maxNodes = Math.max(1, Number(config.maxNodes ?? 25));
       const deadlineAtRaw = (config.deadlineAt ?? (run as any)?.metadata?.deadlineAt) as string | undefined;
       const deadlineAt = deadlineAtRaw ? new Date(String(deadlineAtRaw)).getTime() : null;
@@ -37,7 +38,8 @@ export async function handleWorkflowRunRequested(params: { workspaceId: string; 
       for (const r of existing as Array<{ state?: any }>) {
         if (r?.state && typeof r.state === 'object') state = { ...state, ...(r.state as Record<string, unknown>) };
       }
-      for (const node of graph.nextNodes(done)) {
+      const nodeList = (configNodes && configNodes.length > 0 ? configNodes : graph.definition.nodes).filter((n: string) => !done.has(n));
+      for (const node of nodeList) {
         if (seq - nextSeq >= maxNodes) throw new Error('Workflow max node limit exceeded');
         if (deadlineAt && Date.now() > deadlineAt) throw new Error('Workflow deadline exceeded');
         const fresh = await runRepo.findOne({ where: { id: workflowRunId } as any });
