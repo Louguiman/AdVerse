@@ -304,9 +304,10 @@ async function main() {
     const gatedBody = gatedTool.body as { key: string };
     const denied = await req(base, `/api/v1/agents/tools/${gatedBody.key}/execute`, { method:'POST', headers: authz, body: JSON.stringify({ input:{ assetId:'x' } }) });
     assert.equal(denied.status, 201);
-    const deniedBody = denied.body as { toolCall: { status: string; errorCode: string | null } };
+    const deniedBody = denied.body as { toolCall: { status: string; errorCode: string | null }; approval?: { id: string; status: string } };
     assert.equal(deniedBody.toolCall.status, 'denied');
     assert.equal(deniedBody.toolCall.errorCode, 'APPROVAL_REQUIRED');
+    assert.equal(deniedBody.approval?.status, 'pending');
     const approval = await req(base, '/api/v1/agents/approvals', { method:'POST', headers: authz, body: JSON.stringify({ actionType:'tool.execute', resourceType:'agent_tool', resourceId:gatedBody.key, payload:{ toolKey:gatedBody.key, input:{ assetId:'x' } }, reason:'test approval' }) });
     assert.equal(approval.status, 201);
     const approvalBody = approval.body as { id: string; status: string; payloadHash: string };
