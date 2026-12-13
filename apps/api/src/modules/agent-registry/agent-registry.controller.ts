@@ -81,6 +81,12 @@ export class AgentRegistryController {
     return this.registry.decideApproval(workspaceId, approvalId, 'rejected', dto, user.userId);
   }
 
+  @Post('approvals/:approvalId/execute')
+  @RequirePermissions(PERMISSIONS.AGENTS_MANAGE)
+  executeApproved(@WorkspaceId() workspaceId: string, @Param('approvalId') approvalId: string, @CurrentUser() user: AuthUser) {
+    return this.registry.executeApprovedTool(workspaceId, approvalId, user.userId);
+  }
+
   @Post('tools')
   @RequirePermissions(PERMISSIONS.AGENTS_MANAGE)
   createTool(@WorkspaceId() workspaceId: string, @CurrentUser() user: AuthUser, @Body() dto: CreateAgentToolDto) {

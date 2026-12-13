@@ -524,6 +524,30 @@ export class AgentRegistryService {
       return { ...row, status, decidedBy: actorId ?? null, decidedAt: new Date(), decisionReason: dto.reason ?? null };
     });
   }
+
+  async executeApprovedTool(workspaceId: string, approvalId: string, actorId?: string) {
+    return withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (m) => {
+      const approval = await m.getRepository(AgentApproval).findOne({ where: { id: approvalId } as any });
+      if (!approval) throw new NotFoundException('Approval not found');
+      if (String((approval as any).status) !== AgentApprovalStatus.APPROVED) throw new BadRequestException('Approval is not approved');
+      if ((approval as any).actionType !== 'tool.execute') throw new BadRequestException('Approval action is not tool.execute');
+      const payload = ((approval as any).payload ?? {}) as any;
+      const toolKey = String(payload.toolKey ?? (approval as any).resourceId ?? '');
+      if (!toolKey) throw new BadRequestException('Approval payload missing toolKey');
+      const input = (payload.input ?? {}) as Record<string, unknown>;
+      const runId = (payload.runId ?? (approval as any).runId ?? undefined) as string | undefined;
+      const result = await this.executeTool(workspaceId, toolKey, { input, runId, approvalId, idempotencyKey: `approval:${approvalId}` }, actorId);
+      if ((approval as any).runId) {
+        const run = await m.getRepository(AgentRun).findOne({ where: { id: (approval as any).runId } as any });
+        if (run && String((run as any).status) === AgentRunStatus.AWAITING_APPROVAL) {
+          const evt = await m.getRepository(OutboxEvent).save({ workspaceId, eventType: 'agent.run_requested', aggregateType: 'agent_run', aggregateId: (run as any).id, payload: { workspaceId, runId: (run as any).id, agentDefinitionId: (run as any).agentDefinitionId, agentVersionId: (run as any).agentVersionId, requestedBy: actorId ?? null, resumedAfterApproval: true, approvalId } } as any);
+          await m.getRepository(AgentRun).update({ id: (run as any).id } as any, { status: AgentRunStatus.QUEUED, error: null, finishedAt: null } as any);
+          await m.getRepository(AuditLog).insert({ workspaceId, actorId: actorId ?? null, action: 'agent_run.resumed_after_approval', resourceType: 'agent_run', resourceId: (run as any).id, metadata: { approvalId, eventId: (evt as any).id } as any } as any);
+        }
+      }
+      return { approvalId, executed: true, result };
+    });
+  }
   async listToolCalls(workspaceId: string, toolKey?: string) {
     return withWorkspaceContext(this.dataSource, { workspaceId }, async (m) => {
       const where: any = {};
@@ -532,7 +556,7 @@ export class AgentRegistryService {
     });
   }
 
-  async executeTool(workspaceId: string, toolKey: string, dto: { input: Record<string, unknown>; idempotencyKey?: string; runId?: string }, actorId?: string) {
+  async executeTool(workspaceId: string, toolKey: string, dto: { input: Record<string, unknown>; idempotencyKey?: string; runId?: string; approvalId?: string }, actorId?: string) {
     return withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (m) => {
       const tool = await m.getRepository(AgentToolDefinition).findOne({ where: { workspaceId, key: toolKey } as any });
       if (!tool) throw new NotFoundException('Tool not found');

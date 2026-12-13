@@ -323,11 +323,12 @@ async function main() {
     const cancelledApproval = await req(base, `/api/v1/agents/approvals/${approval2Body.id}/cancel`, { method:'POST', headers: authz, body: JSON.stringify({ reason:'no longer needed' }) });
     assert.equal(cancelledApproval.status, 201);
     assert.equal((cancelledApproval.body as { status:string }).status, 'cancelled');
-    const approvedExec = await req(base, `/api/v1/agents/tools/${gatedBody.key}/execute`, { method:'POST', headers: authz, body: JSON.stringify({ input:{ assetId:'x' }, approvalId: approvalBody.id }) });
+    const approvedExec = await req(base, `/api/v1/agents/approvals/${approvalBody.id}/execute`, { method:'POST', headers: authz });
     assert.equal(approvedExec.status, 201);
-    const approvedExecBody = approvedExec.body as { toolCall: { status: string; approvalId: string | null } };
-    assert.equal(approvedExecBody.toolCall.status, 'succeeded');
-    assert.equal(approvedExecBody.toolCall.approvalId, approvalBody.id);
+    const approvedExecBody = approvedExec.body as { executed: boolean; result: { toolCall: { status: string; approvalId: string | null } } };
+    assert.equal(approvedExecBody.executed, true);
+    assert.equal(approvedExecBody.result.toolCall.status, 'succeeded');
+    assert.equal(approvedExecBody.result.toolCall.approvalId, approvalBody.id);
     const agent = await req(base, '/api/v1/agents', { method:'POST', headers: authz, body: JSON.stringify({ key:`trend-scout-${Date.now()}`, name:'Trend Scout', category:'discovery', objective:'Find IT opportunities', instructions:'Research and summarize IT market signals for the workspace.' }) });
     assert.equal(agent.status, 201);
     const agentBody = agent.body as { id: string; status: string };
