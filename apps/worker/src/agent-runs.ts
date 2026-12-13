@@ -8,12 +8,15 @@ function asText(input: unknown): string {
 
 export async function handleAgentRunRequested(params: { workspaceId: string; runId: string; idempotencyKey?: string }) {
   const { workspaceId, runId } = params;
+  const maxMs = Number(process.env.AGENT_RUN_TIMEOUT_MS ?? 30000);
+  const startedAt = Date.now();
   return withWorkspaceContext(AppDataSource, { workspaceId }, async (m) => {
     const runRepo = m.getRepository(AgentRun);
     const run = await runRepo.findOne({ where: { id: runId } as any });
     if (!run) throw new Error(`Agent run not found: ${runId}`);
     const status = String((run as any).status);
     if (['succeeded', 'failed', 'cancelled'].includes(status)) return { runId, skipped: true, status };
+    if (Date.now() - startedAt > maxMs) throw new Error('agent run timeout before start');
 
     const version = await m.getRepository(AgentVersion).findOne({ where: { id: (run as any).agentVersionId } as any });
     if (!version) throw new Error(`Agent version not found for run ${runId}`);

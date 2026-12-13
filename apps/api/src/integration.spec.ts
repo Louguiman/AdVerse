@@ -323,7 +323,7 @@ async function main() {
     assert.equal(activated.status, 201);
     assert.equal((activated.body as { status: string }).status, 'active');
     const agentRun = await req(base, `/api/v1/agents/${agentBody.id}/runs`, { method:'POST', headers: authz, body: JSON.stringify({ goal:'assess', input:{ market:'AI tools' }, idempotencyKey:`run-${Date.now()}` }) });
-    assert.equal(agentRun.status, 201);
+    assert.equal(agentRun.status, 202);
     const agentRunBody = agentRun.body as { accepted: boolean; runId: string; eventId: string; status: string };
     assert.equal(agentRunBody.accepted, true);
     assert.equal(agentRunBody.status, 'queued');

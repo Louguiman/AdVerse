@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, UseGuards } from '@nestjs/common';
 import { AgentRegistryService } from './agent-registry.service';
 import { AgentRegistryEnabledGuard } from '../../common/guards/agent-registry-enabled.guard';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
@@ -127,6 +127,7 @@ export class AgentRegistryController {
   }
 
   @Post(':agentId/runs')
+  @HttpCode(HttpStatus.ACCEPTED)
   @RequirePermissions(PERMISSIONS.AGENTS_MANAGE)
   createRun(@WorkspaceId() workspaceId: string, @Param('agentId') agentId: string, @CurrentUser() actor: AuthUser, @Body() dto: CreateAgentRunDto) {
     return this.registry.createRun(workspaceId, agentId, dto, actor.userId);
