@@ -559,8 +559,12 @@ export class AgentRegistryService {
       if ((approval as any).runId) {
         const run = await m.getRepository(AgentRun).findOne({ where: { id: (approval as any).runId } as any });
         if (run && String((run as any).status) === AgentRunStatus.AWAITING_APPROVAL) {
+          await m.query(`DELETE FROM agent_run_usage WHERE workspace_id = $1 AND run_id = $2`, [workspaceId, (run as any).id]);
+          await m.query(`DELETE FROM agent_run_evidence WHERE workspace_id = $1 AND run_id = $2`, [workspaceId, (run as any).id]);
+          await m.query(`DELETE FROM agent_run_messages WHERE workspace_id = $1 AND run_id = $2`, [workspaceId, (run as any).id]);
+          await m.query(`DELETE FROM agent_run_steps WHERE workspace_id = $1 AND run_id = $2`, [workspaceId, (run as any).id]);
           const evt = await m.getRepository(OutboxEvent).save({ workspaceId, eventType: 'agent.run_requested', aggregateType: 'agent_run', aggregateId: (run as any).id, payload: { workspaceId, runId: (run as any).id, agentDefinitionId: (run as any).agentDefinitionId, agentVersionId: (run as any).agentVersionId, requestedBy: actorId ?? null, resumedAfterApproval: true, approvalId } } as any);
-          await m.getRepository(AgentRun).update({ id: (run as any).id } as any, { status: AgentRunStatus.QUEUED, error: null, finishedAt: null } as any);
+          await m.getRepository(AgentRun).update({ id: (run as any).id } as any, { status: AgentRunStatus.QUEUED, error: null, output: null, startedAt: null, finishedAt: null } as any);
           await m.getRepository(AuditLog).insert({ workspaceId, actorId: actorId ?? null, action: 'agent_run.resumed_after_approval', resourceType: 'agent_run', resourceId: (run as any).id, metadata: { approvalId, eventId: (evt as any).id } as any } as any);
         }
       }
