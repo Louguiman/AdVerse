@@ -538,7 +538,20 @@ export class AgentRegistryService {
         }
       }
 
-      const decision = canExecuteToolNow({ enabled: true, requiresApproval: Boolean((tool as any).requiresApproval), riskLevel: String((tool as any).riskLevel ?? 'medium'), approved: false });
+      let approved = false;
+      let approvalId: string | null = (dto as any).approvalId ?? null;
+      if (approvalId) {
+        const approval = await m.getRepository(AgentApproval).findOne({ where: { id: approvalId } as any });
+        if (!approval) throw new NotFoundException('Approval not found');
+        if (String((approval as any).status) !== AgentApprovalStatus.APPROVED) throw new BadRequestException('Approval is not approved');
+        const expectedHash = this.hashApprovalPayload(((approval as any).payload ?? {}) as Record<string, unknown>);
+        if (expectedHash !== String((approval as any).payloadHash)) throw new BadRequestException('Approval payload hash mismatch');
+        const requestedHash = this.hashApprovalPayload({ toolKey, input: dto.input ?? {}, runId: dto.runId ?? null });
+        const approvalPayloadHash = this.hashApprovalPayload({ toolKey: (approval as any).resourceId ?? toolKey, input: (((approval as any).payload ?? {}) as any).input ?? {}, runId: (approval as any).runId ?? null });
+        if (requestedHash !== approvalPayloadHash && String((approval as any).actionType) === 'tool.execute') throw new BadRequestException('Approval payload does not match tool execution');
+        approved = true;
+      }
+      const decision = canExecuteToolNow({ enabled: true, requiresApproval: Boolean((tool as any).requiresApproval), riskLevel: String((tool as any).riskLevel ?? 'medium'), approved });
       if (!decision.allowed) {
         const denied = await callRepo.save({
           workspaceId, runId: dto.runId ?? null, toolDefinitionId: (tool as any).id, toolKey, status: 'denied', idempotencyKey,
@@ -556,10 +569,12 @@ export class AgentRegistryService {
         workspaceId, runId: dto.runId ?? null, toolDefinitionId: (tool as any).id, toolKey, status: 'succeeded', idempotencyKey,
         inputRedacted: { keys: Object.keys(dto.input ?? {}).slice(0, 20) },
         outputRedacted: output,
-        requestedBy: actorId ?? null, startedAt: new Date(), finishedAt: new Date(),
-        metadata: { riskLevel: (tool as any).riskLevel, requiresApproval: (tool as any).requiresApproval, approvalId: null },
+        requestedBy: actorId ?? null, approvedBy: approved ? actorId ?? null : null, approvalId,
+        startedAt: new Date(), finishedAt: new Date(),
+        metadata: { riskLevel: (tool as any).riskLevel, requiresApproval: (tool as any).requiresApproval, approvalId },
       } as any);
-      await m.getRepository(AuditLog).insert({ workspaceId, actorId: actorId ?? null, action: 'agent_tool.executed', resourceType: 'agent_tool_call', resourceId: (row as any).id, metadata: { toolKey } as any } as any);
+      if (approvalId) await m.getRepository(AgentApproval).update({ id: approvalId } as any, { toolCallId: (row as any).id } as any);
+      await m.getRepository(AuditLog).insert({ workspaceId, actorId: actorId ?? null, action: 'agent_tool.executed', resourceType: 'agent_tool_call', resourceId: (row as any).id, metadata: { toolKey, approvalId } as any } as any);
       return { deduped: false, toolCall: row };
     });
   }

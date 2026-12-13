@@ -314,6 +314,11 @@ async function main() {
     const approve = await req(base, `/api/v1/agents/approvals/${approvalBody.id}/approve`, { method:'POST', headers: authz, body: JSON.stringify({ reason:'ok', payloadHash: approvalBody.payloadHash }) });
     assert.equal(approve.status, 201);
     assert.equal((approve.body as { status: string }).status, 'approved');
+    const approvedExec = await req(base, `/api/v1/agents/tools/${gatedBody.key}/execute`, { method:'POST', headers: authz, body: JSON.stringify({ input:{ assetId:'x' }, approvalId: approvalBody.id }) });
+    assert.equal(approvedExec.status, 201);
+    const approvedExecBody = approvedExec.body as { toolCall: { status: string; approvalId: string | null } };
+    assert.equal(approvedExecBody.toolCall.status, 'succeeded');
+    assert.equal(approvedExecBody.toolCall.approvalId, approvalBody.id);
     const agent = await req(base, '/api/v1/agents', { method:'POST', headers: authz, body: JSON.stringify({ key:`trend-scout-${Date.now()}`, name:'Trend Scout', category:'discovery', objective:'Find IT opportunities', instructions:'Research and summarize IT market signals for the workspace.' }) });
     assert.equal(agent.status, 201);
     const agentBody = agent.body as { id: string; status: string };

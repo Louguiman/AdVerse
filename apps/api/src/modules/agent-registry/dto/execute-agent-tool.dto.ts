@@ -13,4 +13,9 @@ export class ExecuteAgentToolDto {
   @IsString()
   @MaxLength(80)
   runId?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  approvalId?: string;
 }
