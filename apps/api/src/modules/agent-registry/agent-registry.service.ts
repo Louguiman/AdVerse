@@ -741,16 +741,17 @@ export class AgentRegistryService {
   private async loadRunDetail(workspaceId: string, run: any) {
     return withWorkspaceContext(this.dataSource, { workspaceId }, async (m) => {
       const runId = (run as any).id;
-      const [steps, messages, evidence, usage] = await Promise.all([
+      const [steps, messages, evidence, usage, toolCalls] = await Promise.all([
         m.query(`SELECT id, step_index, type, name, status, input, output, error, started_at, finished_at, created_at FROM agent_run_steps WHERE workspace_id = $1 AND run_id = $2 ORDER BY step_index ASC, created_at ASC`, [workspaceId, runId]),
         m.query(`SELECT id, step_id, sequence, role, content, payload, created_at FROM agent_run_messages WHERE workspace_id = $1 AND run_id = $2 ORDER BY sequence ASC, created_at ASC`, [workspaceId, runId]),
         m.query(`SELECT id, step_id, evidence_type, ref_type, ref_id, payload, created_at FROM agent_run_evidence WHERE workspace_id = $1 AND run_id = $2 ORDER BY created_at ASC`, [workspaceId, runId]),
         m.query(`SELECT id, step_id, provider, model, input_tokens, output_tokens, cost_micros_usd, metadata, created_at FROM agent_run_usage WHERE workspace_id = $1 AND run_id = $2 ORDER BY created_at ASC`, [workspaceId, runId]),
+        m.query(`SELECT id, step_id, tool_key, status, idempotency_key, error_code, error_message, approval_id, requested_by, started_at, finished_at, created_at FROM agent_tool_calls WHERE workspace_id = $1 AND run_id = $2 ORDER BY created_at ASC`, [workspaceId, runId]),
       ]);
       const totalCostMicrosUsd = (usage as Array<{ cost_micros_usd?: string | number }>).reduce((acc, r) => acc + BigInt(String(r.cost_micros_usd ?? '0')), 0n).toString();
       const totalInputTokens = (usage as Array<{ input_tokens?: number }>).reduce((acc, r) => acc + Number(r.input_tokens ?? 0), 0);
       const totalOutputTokens = (usage as Array<{ output_tokens?: number }>).reduce((acc, r) => acc + Number(r.output_tokens ?? 0), 0);
-      return { ...run, steps, messages, evidence, usage, totals: { costMicrosUsd: totalCostMicrosUsd, inputTokens: totalInputTokens, outputTokens: totalOutputTokens } };
+      return { ...run, steps, messages, evidence, usage, toolCalls, totals: { costMicrosUsd: totalCostMicrosUsd, inputTokens: totalInputTokens, outputTokens: totalOutputTokens } };
     });
   }
 
