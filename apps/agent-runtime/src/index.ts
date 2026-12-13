@@ -1,5 +1,6 @@
 import { AIGateway, InMemoryBudgetGuard, createAdaptersFromEnv, DEFAULT_REGISTRY } from '@adverse/ai-gateway';
-import { AgentRun, AgentRunStatus, AgentRunStepStatus, AgentMessageRole, AgentVersion, AgentDefinition, AgentModelPolicy, AgentRunStep, AgentRunMessage, AgentRunUsage, AgentRunEvidence, AgentToolDefinition, AgentToolCall, AuditLog, OutboxEvent, withWorkspaceContext } from '@adverse/database';
+import { createHash } from 'node:crypto';
+import { AgentRun, AgentRunStatus, AgentRunStepStatus, AgentMessageRole, AgentVersion, AgentDefinition, AgentModelPolicy, AgentRunStep, AgentRunMessage, AgentRunUsage, AgentRunEvidence, AgentToolDefinition, AgentToolCall, AgentApproval, AgentApprovalEvent, AgentApprovalStatus, AuditLog, OutboxEvent, withWorkspaceContext } from '@adverse/database';
 import { canExecuteToolNow } from '@adverse/agent-policy';
 import { validateJsonSchema } from '@adverse/ai-gateway';
 export type RunDataSource = any;
@@ -140,8 +141,18 @@ async function maybeExecuteDeclaredTool(m: any, args: { workspaceId: string; run
   const decision = canExecuteToolNow({ enabled: true, requiresApproval: Boolean((tool as any).requiresApproval), riskLevel: String((tool as any).riskLevel ?? 'medium'), approved: false });
   if (!decision.allowed) {
     const call = await m.getRepository(AgentToolCall).save({ workspaceId: args.workspaceId, runId: args.runId, stepId: args.stepId, toolDefinitionId: (tool as any).id, toolKey, status: 'denied', idempotencyKey: `${args.runId}:${toolKey}:approval`, inputRedacted: { keys: [] }, errorCode: decision.reason ?? 'DENIED', errorMessage: decision.reason ?? 'denied', requestedBy: (args.run as any).requestedBy ?? null, finishedAt: new Date(), metadata: { source: 'agent_runtime' } } as any);
-    await m.getRepository(AuditLog).insert({ workspaceId: args.workspaceId, actorId: (args.run as any).requestedBy ?? null, action: 'agent_tool.denied', resourceType: 'agent_tool_call', resourceId: (call as any).id, metadata: { toolKey, runId: args.runId, reason: decision.reason } as any } as any);
-    return [{ toolKey, status: 'denied', error: decision.reason, toolCallId: (call as any).id }];
+    let approvalId: string | null = null;
+    if (decision.reason === 'APPROVAL_REQUIRED') {
+      const payload = { toolKey, input, runId: args.runId };
+      const normalize = (v: any): any => Array.isArray(v) ? v.map(normalize) : (v && typeof v === 'object' ? Object.keys(v).sort().reduce((acc: any, k) => { acc[k] = normalize(v[k]); return acc; }, {}) : v);
+      const payloadHash = createHash('sha256').update(JSON.stringify(normalize(payload))).digest('hex');
+      const approval = await m.getRepository(AgentApproval).save({ workspaceId: args.workspaceId, runId: args.runId, toolCallId: (call as any).id, actionType: 'tool.execute', resourceType: 'agent_tool', resourceId: toolKey, status: AgentApprovalStatus.PENDING, riskLevel: String((tool as any).riskLevel ?? 'high'), payload, payloadHash, reason: 'Tool execution requires approval', requestedBy: (args.run as any).requestedBy ?? null, metadata: { toolCallId: (call as any).id, source: 'agent_runtime' } } as any);
+      approvalId = (approval as any).id;
+      await m.getRepository(AgentApprovalEvent).save({ workspaceId: args.workspaceId, approvalId, eventType: 'requested', actorId: (args.run as any).requestedBy ?? null, payload: { toolKey, toolCallId: (call as any).id } } as any);
+      await m.getRepository(OutboxEvent).insert({ workspaceId: args.workspaceId, eventType: 'agent.approval_requested', aggregateType: 'agent_approval', aggregateId: approvalId, payload: { approvalId, actionType: 'tool.execute', toolKey, toolCallId: (call as any).id, runId: args.runId } as any } as any);
+    }
+    await m.getRepository(AuditLog).insert({ workspaceId: args.workspaceId, actorId: (args.run as any).requestedBy ?? null, action: 'agent_tool.denied', resourceType: 'agent_tool_call', resourceId: (call as any).id, metadata: { toolKey, runId: args.runId, reason: decision.reason, approvalId } as any } as any);
+    return [{ toolKey, status: 'denied', error: decision.reason, toolCallId: (call as any).id, approvalId }];
   }
   const output = toolKey === 'workspace.summary'
     ? { ok: true, tool: toolKey, summary: { assets: Number((await m.query(`SELECT COUNT(*)::int AS count FROM assets WHERE workspace_id = $1 AND deleted_at IS NULL`, [args.workspaceId]))[0]?.count ?? 0), opportunities: Number((await m.query(`SELECT COUNT(*)::int AS count FROM opportunities WHERE workspace_id = $1 AND deleted_at IS NULL`, [args.workspaceId]))[0]?.count ?? 0) } }
