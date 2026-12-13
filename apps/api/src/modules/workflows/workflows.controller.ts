@@ -16,6 +16,10 @@ import { CreateWorkflowRunDto } from './dto/create-workflow-run.dto';
 export class WorkflowsController {
   constructor(private readonly workflows: WorkflowsService) {}
 
+  @Get('workflow-graphs')
+  @RequirePermissions(PERMISSIONS.AGENTS_READ)
+  listGraphs() { return this.workflows.listGraphs(); }
+
   @Get('workflow-definitions')
   @RequirePermissions(PERMISSIONS.AGENTS_READ)
   listDefinitions(@WorkspaceId() ws: string) { return this.workflows.listDefinitions(ws); }

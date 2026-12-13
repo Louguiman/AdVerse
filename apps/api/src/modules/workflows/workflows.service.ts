@@ -18,6 +18,14 @@ export class WorkflowsService {
     });
   }
 
+  listGraphs() {
+    return [
+      { key: 'opportunity-discovery', nodes: ['start', 'collect_signals', 'cluster_keywords', 'score_opportunities', 'human_review', 'complete'] },
+      { key: 'content-research', nodes: ['start', 'gather_sources', 'draft_brief', 'complete'] },
+      { key: 'content-quality', nodes: ['start', 'quality_checks', 'recommendations', 'complete'] },
+    ];
+  }
+
   async createDefinition(workspaceId: string, dto: { key: string; name: string; description?: string; graphKey: string; config?: Record<string, unknown> }, actorId?: string) {
     return withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (m) => {
       const repo = m.getRepository(WorkflowDefinition);
