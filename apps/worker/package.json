@@ -14,6 +14,7 @@
     "test:outbox": "ts-node --transpile-only src/outbox-failures.spec.ts"
   },
   "dependencies": {
+    "@adverse/agent-graph": "workspace:*",
     "@adverse/agent-runtime": "workspace:*",
     "@adverse/ai-gateway": "workspace:*",
     "@adverse/database": "workspace:*",

@@ -17,6 +17,8 @@
       "@adverse/ai-gateway/*": ["../../packages/ai-gateway/src/*"],
       "@adverse/agent-policy": ["../../packages/agent-policy/src/index.ts"],
       "@adverse/agent-policy/*": ["../../packages/agent-policy/src/*"],
+      "@adverse/agent-graph": ["../../packages/agent-graph/src/index.ts"],
+      "@adverse/agent-graph/*": ["../../packages/agent-graph/src/*"],
       "@adverse/agent-runtime": ["../../apps/agent-runtime/src/index.ts"],
       "@adverse/agent-runtime/*": ["../../apps/agent-runtime/src/*"]
     },

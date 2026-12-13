@@ -164,6 +164,9 @@ importers:
 
   apps/worker:
     dependencies:
+      '@adverse/agent-graph':
+        specifier: workspace:*
+        version: link:../../packages/agent-graph
       '@adverse/agent-runtime':
         specifier: workspace:*
         version: link:../agent-runtime
@@ -216,6 +219,12 @@ importers:
       '@types/node':
         specifier: ^22.10.2
         version: 22.20.8
+      typescript:
+        specifier: ^5.7.2
+        version: 5.9.3
+
+  packages/agent-graph:
+    devDependencies:
       typescript:
         specifier: ^5.7.2
         version: 5.9.3
