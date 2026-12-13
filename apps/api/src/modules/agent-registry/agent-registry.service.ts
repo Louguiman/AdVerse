@@ -631,6 +631,11 @@ export class AgentRegistryService {
       const rows = await m.query(`SELECT id, title, status, score, created_at FROM opportunities WHERE workspace_id = $1 AND deleted_at IS NULL ORDER BY created_at DESC LIMIT $2`, [workspaceId, limit]);
       return { ok: true, tool: toolKey, items: rows };
     }
+    if (toolKey === 'workflow.list') {
+      const limit = Math.min(Math.max(Number(input.limit ?? 10), 1), 50);
+      const rows = await m.query(`SELECT id, definition_id, status, current_node, created_at FROM workflow_runs WHERE workspace_id = $1 AND deleted_at IS NULL ORDER BY created_at DESC LIMIT $2`, [workspaceId, limit]);
+      return { ok: true, tool: toolKey, items: rows };
+    }
     return { ok: true, mode: 'noop', tool: toolKey };
   }
 
