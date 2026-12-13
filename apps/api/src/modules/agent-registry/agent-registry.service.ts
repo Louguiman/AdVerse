@@ -481,6 +481,12 @@ export class AgentRegistryService {
         const existing = await runRepo.findOne({ where: { workspaceId, idempotencyKey: idem } as any });
         if (existing) return { accepted: true, deduped: true, runId: (existing as any).id, status: (existing as any).status };
       }
+      const maxConcurrent = Number(process.env.AGENT_RUN_MAX_CONCURRENT ?? 5);
+      const activeCount = await runRepo.count({ where: [
+        { workspaceId, agentDefinitionId: agentId, status: AgentRunStatus.QUEUED } as any,
+        { workspaceId, agentDefinitionId: agentId, status: AgentRunStatus.RUNNING } as any,
+      ] });
+      if (activeCount >= maxConcurrent) throw new BadRequestException(`Agent run concurrency limit reached (${maxConcurrent})`);
       const run = await runRepo.save({
         workspaceId,
         agentDefinitionId: agentId,
