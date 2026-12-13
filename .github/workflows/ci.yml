@@ -52,6 +52,7 @@ jobs:
           pnpm --filter @adverse/agent-domain build
           pnpm --filter @adverse/agent-policy build
           pnpm --filter @adverse/ai-gateway build
+          pnpm --filter @adverse/agent-runtime build
       - name: Typecheck
         run: |
           pnpm --filter @adverse/database typecheck
@@ -59,6 +60,7 @@ jobs:
           pnpm --filter @adverse/agent-domain typecheck
           pnpm --filter @adverse/agent-policy typecheck
           pnpm --filter @adverse/ai-gateway typecheck
+          pnpm --filter @adverse/agent-runtime typecheck
           pnpm --filter @adverse/api typecheck
           pnpm --filter @adverse/worker typecheck
           pnpm --filter @adverse/publisher typecheck
