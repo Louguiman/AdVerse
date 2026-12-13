@@ -52,7 +52,7 @@ export class WorkflowsService {
       const run = await repo.findOne({ where: { id: runId } as any });
       if (!run) throw new NotFoundException('Workflow run not found');
       const status = String((run as any).status);
-      if (!['failed', 'cancelled', 'awaiting_approval'].includes(status)) throw new BadRequestException(`Workflow run cannot be resumed from status ${status}`);
+      if (!['failed', 'cancelled', 'awaiting_approval', 'waiting'].includes(status)) throw new BadRequestException(`Workflow run cannot be resumed from status ${status}`);
       await repo.update({ id: runId } as any, { status: 'queued', error: null, finishedAt: null } as any);
       const def = await m.getRepository(WorkflowDefinition).findOne({ where: { id: (run as any).definitionId } as any });
       const evt = await m.getRepository(OutboxEvent).save({ workspaceId, eventType: 'workflow.run_requested', aggregateType: 'workflow_run', aggregateId: runId, payload: { workspaceId, workflowRunId: runId, definitionId: (run as any).definitionId, graphKey: (def as any)?.graphKey ?? null, resumed: true } } as any);
