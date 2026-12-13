@@ -16,6 +16,7 @@ import { WorkspaceModule } from './modules/workspace/workspace.module';
 import { AssetFactoryModule } from './modules/asset-factory/asset-factory.module';
 import { PublicSiteModule } from './modules/public-site/public-site.module';
 import { AgentRegistryModule } from './modules/agent-registry/agent-registry.module';
+import { WorkflowsModule } from './modules/workflows/workflows.module';
 import { getApiEnv } from './config/env';
 
 @Module({
@@ -44,6 +45,7 @@ import { getApiEnv } from './config/env';
     AssetFactoryModule,
     PublicSiteModule,
     AgentRegistryModule,
+    WorkflowsModule,
   ],
 })
 export class AppModule {}

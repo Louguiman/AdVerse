@@ -5,6 +5,7 @@ import IORedis from 'ioredis';
 import { AppDataSource } from '@adverse/database';
 import { handleCollectSignals, handleCompetitorAnalysis, handleEvaluateOpportunity, handleKeywordEnrichment, handleMarketEstimation } from './intelligence/jobs';
 import { handleAgentRunRequested } from './agent-runs';
+import { handleWorkflowRunRequested } from './workflows';
 import { clearOutboxError, recordOutboxFailure } from './outbox-failures';
 
 type OutboxRow = {
@@ -26,6 +27,7 @@ const QUEUES = {
   marketEstimation: 'market-estimation',
   opportunityScoring: 'opportunity-scoring',
   agentRuns: 'agent-runs',
+  workflowRuns: 'workflow-runs',
 } as const;
 
 function queueForEvent(eventType: string): string {
@@ -35,6 +37,7 @@ function queueForEvent(eventType: string): string {
   if (eventType === 'market.estimate_requested') return QUEUES.marketEstimation;
   if (eventType === 'opportunity.evaluate_requested') return QUEUES.opportunityScoring;
   if (eventType === 'agent.run_requested') return QUEUES.agentRuns;
+  if (eventType === 'workflow.run_requested') return QUEUES.workflowRuns;
   return QUEUES.events;
 }
 
@@ -118,6 +121,15 @@ async function main() {
       if (!ws) throw new Error('workspaceId required');
       const res = await handleAgentRunRequested({ workspaceId: ws, runId: p.runId ?? aggregateId, idempotencyKey: p.idempotencyKey ?? data.eventId });
       console.log('[agent.run]', res);
+      return res;
+    }
+
+    if (eventType === 'workflow.run_requested') {
+      const p = (data.payload ?? {}) as any;
+      const ws = p.workspaceId ?? workspaceId;
+      if (!ws) throw new Error('workspaceId required');
+      const res = await handleWorkflowRunRequested({ workspaceId: ws, workflowRunId: p.workflowRunId ?? aggregateId });
+      console.log('[workflow.run]', res);
       return res;
     }
 

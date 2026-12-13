@@ -46,6 +46,9 @@ export * from './agent/agent-run-usage.entity';
 export * from './agent/agent-tool-call.entity';
 export * from './agent/agent-approval.entity';
 export * from './agent/agent-approval-event.entity';
+export * from './agent/workflow-definition.entity';
+export * from './agent/workflow-run.entity';
+export * from './agent/workflow-checkpoint.entity';
 
 
 

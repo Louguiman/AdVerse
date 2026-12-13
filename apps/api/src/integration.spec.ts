@@ -393,6 +393,17 @@ async function main() {
     assert.equal(runGlobalCancel.status, 201);
     const runGlobalRetry = await req(base, `/api/v1/agent-runs/${agentRunBody.runId}/retry`, { method:'POST', headers: authz });
     assert.equal(runGlobalRetry.status, 201);
+    const wfDef = await req(base, '/api/v1/workflow-definitions', { method:'POST', headers: authz, body: JSON.stringify({ key:`opp-discovery-${Date.now()}`, name:'Opportunity Discovery', graphKey:'opportunity-discovery', config:{ maxSteps: 5 } }) });
+    assert.equal(wfDef.status, 201);
+    const wfDefBody = wfDef.body as { id: string };
+    const wfRun = await req(base, `/api/v1/workflow-definitions/${wfDefBody.id}/runs`, { method:'POST', headers: authz, body: JSON.stringify({ input:{ market:'AI tools' } }) });
+    assert.equal(wfRun.status, 202);
+    const wfRunBody = wfRun.body as { runId: string; status: string };
+    assert.equal(wfRunBody.status, 'queued');
+    const wfRunGet = await req(base, `/api/v1/workflow-runs/${wfRunBody.runId}`, { headers: authz });
+    assert.equal(wfRunGet.status, 200);
+    const wfRunGetBody = wfRunGet.body as { checkpoints: unknown[] };
+    assert.ok(Array.isArray(wfRunGetBody.checkpoints));
     const cancelRun = await req(base, `/api/v1/agents/${agentBody.id}/runs/${agentRunBody.runId}/cancel`, { method:'POST', headers: authz });
     assert.equal(cancelRun.status, 201);
     assert.equal((cancelRun.body as {cancelled:boolean;status:string}).cancelled, true);

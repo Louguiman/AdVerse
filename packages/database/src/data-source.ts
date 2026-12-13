@@ -49,6 +49,9 @@ import { AgentRunUsage } from './entities/agent/agent-run-usage.entity';
 import { AgentToolCall } from './entities/agent/agent-tool-call.entity';
 import { AgentApproval } from './entities/agent/agent-approval.entity';
 import { AgentApprovalEvent } from './entities/agent/agent-approval-event.entity';
+import { WorkflowDefinition } from './entities/agent/workflow-definition.entity';
+import { WorkflowRun } from './entities/agent/workflow-run.entity';
+import { WorkflowCheckpoint } from './entities/agent/workflow-checkpoint.entity';
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) {
@@ -106,6 +109,9 @@ export const AppDataSource = new DataSource({
     AgentToolCall,
     AgentApproval,
     AgentApprovalEvent,
+    WorkflowDefinition,
+    WorkflowRun,
+    WorkflowCheckpoint,
   ],
   migrations: ['src/migrations/*.ts'],
   migrationsTableName: 'typeorm_migrations',
