@@ -404,6 +404,11 @@ async function main() {
     assert.equal(wfRunGet.status, 200);
     const wfRunGetBody = wfRunGet.body as { checkpoints: unknown[] };
     assert.ok(Array.isArray(wfRunGetBody.checkpoints));
+    const wfCancel = await req(base, `/api/v1/workflow-runs/${wfRunBody.runId}/cancel`, { method:'POST', headers: authz });
+    assert.equal(wfCancel.status, 201);
+    const wfResume = await req(base, `/api/v1/workflow-runs/${wfRunBody.runId}/resume`, { method:'POST', headers: authz });
+    assert.equal(wfResume.status, 201);
+    assert.equal((wfResume.body as {status:string}).status, 'queued');
     const cancelRun = await req(base, `/api/v1/agents/${agentBody.id}/runs/${agentRunBody.runId}/cancel`, { method:'POST', headers: authz });
     assert.equal(cancelRun.status, 201);
     assert.equal((cancelRun.body as {cancelled:boolean;status:string}).cancelled, true);

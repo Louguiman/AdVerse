@@ -40,4 +40,12 @@ export class WorkflowsController {
   @Get('workflow-runs/:runId')
   @RequirePermissions(PERMISSIONS.AGENTS_READ)
   getRun(@WorkspaceId() ws: string, @Param('runId') runId: string) { return this.workflows.getRun(ws, runId); }
+
+  @Post('workflow-runs/:runId/cancel')
+  @RequirePermissions(PERMISSIONS.AGENTS_MANAGE)
+  cancelRun(@WorkspaceId() ws: string, @Param('runId') runId: string, @CurrentUser() user: AuthUser) { return this.workflows.cancelRun(ws, runId, user.userId); }
+
+  @Post('workflow-runs/:runId/resume')
+  @RequirePermissions(PERMISSIONS.AGENTS_MANAGE)
+  resumeRun(@WorkspaceId() ws: string, @Param('runId') runId: string, @CurrentUser() user: AuthUser) { return this.workflows.resumeRun(ws, runId, user.userId); }
 }

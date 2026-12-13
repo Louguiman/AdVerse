@@ -1,5 +1,15 @@
 import { AppDataSource, AuditLog, OutboxEvent, WorkflowCheckpoint, WorkflowDefinition, WorkflowRun, withWorkspaceContext } from '@adverse/database';
 
+const GRAPH_NODES: Record<string, string[]> = {
+  'opportunity-discovery': ['start', 'collect_signals', 'cluster_keywords', 'score_opportunities', 'complete'],
+  'content-research': ['start', 'gather_sources', 'draft_brief', 'complete'],
+  'content-quality': ['start', 'quality_checks', 'recommendations', 'complete'],
+};
+
+function nodesForGraph(graphKey: string): string[] {
+  return GRAPH_NODES[graphKey] ?? ['start', 'execute', 'complete'];
+}
+
 export async function handleWorkflowRunRequested(params: { workspaceId: string; workflowRunId: string }) {
   const { workspaceId, workflowRunId } = params;
   return withWorkspaceContext(AppDataSource, { workspaceId }, async (m) => {
@@ -16,15 +26,25 @@ export async function handleWorkflowRunRequested(params: { workspaceId: string; 
     const seqRows = await m.query(`SELECT COALESCE(MAX(sequence), -1) AS max_seq FROM workflow_checkpoints WHERE workspace_id = $1 AND run_id = $2`, [workspaceId, workflowRunId]);
     const nextSeq = Number(seqRows?.[0]?.max_seq ?? -1) + 1;
     try {
-      await m.getRepository(WorkflowCheckpoint).save({ workspaceId, runId: workflowRunId, sequence: nextSeq, nodeKey: 'execute', state: { refs: { definitionId: (def as any).id, runId: workflowRunId } }, metadata: { graphKey: (def as any).graphKey } } as any);
-
-      // Minimal deterministic v1 graph: validate input refs and complete. (LangGraph checkpointer integration comes next.)
-      const output = { ok: true, graphKey: (def as any).graphKey, node: 'complete', refs: { definitionId: (def as any).id } };
-      await m.getRepository(WorkflowCheckpoint).save({ workspaceId, runId: workflowRunId, sequence: nextSeq + 1, nodeKey: 'complete', state: { outputRef: { runId: workflowRunId } }, metadata: { completed: true } } as any);
-      await runRepo.update({ id: workflowRunId } as any, { status: 'succeeded', currentNode: 'complete', output, finishedAt: new Date(), error: null } as any);
-      await m.getRepository(AuditLog).insert({ workspaceId, actorId: (run as any).requestedBy ?? null, action: 'workflow_run.succeeded', resourceType: 'workflow_run', resourceId: workflowRunId, metadata: { graphKey: (def as any).graphKey } as any } as any);
-      await m.getRepository(OutboxEvent).insert({ workspaceId, eventType: 'workflow.run_succeeded', aggregateType: 'workflow_run', aggregateId: workflowRunId, payload: { workspaceId, workflowRunId, definitionId: (run as any).definitionId } as any } as any);
-      return { workflowRunId, status: 'succeeded' };
+      const graphKey = String((def as any).graphKey ?? 'default');
+      const nodes = nodesForGraph(graphKey);
+      const existing = await m.query(`SELECT node_key FROM workflow_checkpoints WHERE workspace_id = $1 AND run_id = $2 ORDER BY sequence ASC`, [workspaceId, workflowRunId]);
+      const done = new Set((existing as Array<{ node_key: string | null }>).map((r) => r.node_key).filter(Boolean));
+      let seq = nextSeq;
+      let lastNode = (run as any).currentNode ?? 'start';
+      for (const node of nodes) {
+        if (done.has(node)) continue;
+        const fresh = await runRepo.findOne({ where: { id: workflowRunId } as any });
+        if (fresh && String((fresh as any).status) === 'cancelled') return { workflowRunId, status: 'cancelled', skipped: true };
+        await runRepo.update({ id: workflowRunId } as any, { currentNode: node } as any);
+        await m.getRepository(WorkflowCheckpoint).save({ workspaceId, runId: workflowRunId, sequence: seq++, nodeKey: node, state: { refs: { definitionId: (def as any).id, runId: workflowRunId }, node }, metadata: { graphKey, completed: node === 'complete' } } as any);
+        lastNode = node;
+      }
+      const output = { ok: true, graphKey, node: lastNode, refs: { definitionId: (def as any).id } };
+      await runRepo.update({ id: workflowRunId } as any, { status: 'succeeded', currentNode: lastNode, output, finishedAt: new Date(), error: null } as any);
+      await m.getRepository(AuditLog).insert({ workspaceId, actorId: (run as any).requestedBy ?? null, action: 'workflow_run.succeeded', resourceType: 'workflow_run', resourceId: workflowRunId, metadata: { graphKey } as any } as any);
+      await m.getRepository(OutboxEvent).insert({ workspaceId, eventType: 'workflow.run_succeeded', aggregateType: 'workflow_run', aggregateId: workflowRunId, payload: { workspaceId, workflowRunId, definitionId: (run as any).definitionId, graphKey } as any } as any);
+      return { workflowRunId, status: 'succeeded', graphKey };
     } catch (e: any) {
       const err = e?.message ?? String(e);
       await runRepo.update({ id: workflowRunId } as any, { status: 'failed', error: err, finishedAt: new Date() } as any);
