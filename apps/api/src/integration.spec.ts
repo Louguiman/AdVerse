@@ -290,9 +290,9 @@ async function main() {
     const validated = await req(base, `/api/v1/agents/${agentBody.id}/versions/${version1Body.id}/validate`, { method:'POST', headers: authz });
     assert.equal(validated.status, 201);
     assert.equal((validated.body as { status: string }).status, 'validated');
-    const activated = await req(base, `/api/v1/agents/${agentBody.id}/versions/${version1Body.id}/activate`, { method:'POST', headers: authz });
-    assert.equal(activated.status, 201);
-    assert.equal((activated.body as { status: string }).status, 'active');
+    // regression gate: validated versions need a passing evaluation before activation
+    const activateNoEval = await req(base, `/api/v1/agents/${agentBody.id}/versions/${version1Body.id}/activate`, { method:'POST', headers: authz });
+    assert.equal(activateNoEval.status, 400);
     const evaluation = await req(base, `/api/v1/agents/${agentBody.id}/versions/${version1Body.id}/evaluations`, { method:'POST', headers: authz, body: JSON.stringify({ datasetKey:'discovery-smoke' }) });
     assert.equal(evaluation.status, 201);
     const evaluationBody = evaluation.body as { id: string; status: string };
@@ -303,6 +303,9 @@ async function main() {
     assert.equal(evaluationResultBody.status, 'passed');
     assert.equal(evaluationResultBody.passed, true);
     assert.equal(evaluationResultBody.score, '0.92');
+    const activated = await req(base, `/api/v1/agents/${agentBody.id}/versions/${version1Body.id}/activate`, { method:'POST', headers: authz });
+    assert.equal(activated.status, 201);
+    assert.equal((activated.body as { status: string }).status, 'active');
     // new version supersedes the active one
     const version2 = await req(base, `/api/v1/agents/${agentBody.id}/versions`, { method:'POST', headers: authz, body: JSON.stringify({ modelPolicyId: policyBody.id, changelog:'v2' }) });
     assert.equal(version2.status, 201);
@@ -312,6 +315,13 @@ async function main() {
     assert.equal(promptV2.status, 201);
     const validateV2 = await req(base, `/api/v1/agents/${agentBody.id}/versions/${version2Body.id}/validate`, { method:'POST', headers: authz });
     assert.equal(validateV2.status, 201);
+    const activateV2NoEval = await req(base, `/api/v1/agents/${agentBody.id}/versions/${version2Body.id}/activate`, { method:'POST', headers: authz });
+    assert.equal(activateV2NoEval.status, 400);
+    const evaluationV2 = await req(base, `/api/v1/agents/${agentBody.id}/versions/${version2Body.id}/evaluations`, { method:'POST', headers: authz, body: JSON.stringify({ datasetKey:'discovery-smoke-v2' }) });
+    assert.equal(evaluationV2.status, 201);
+    const evaluationV2Body = evaluationV2.body as { id: string };
+    const evaluationV2Result = await req(base, `/api/v1/agents/${agentBody.id}/versions/${version2Body.id}/evaluations/${evaluationV2Body.id}/result`, { method:'POST', headers: authz, body: JSON.stringify({ status:'passed', score:0.95 }) });
+    assert.equal(evaluationV2Result.status, 201);
     const activateV2 = await req(base, `/api/v1/agents/${agentBody.id}/versions/${version2Body.id}/activate`, { method:'POST', headers: authz });
     assert.equal(activateV2.status, 201);
     const versions = await req(base, `/api/v1/agents/${agentBody.id}/versions`, { headers: authz });

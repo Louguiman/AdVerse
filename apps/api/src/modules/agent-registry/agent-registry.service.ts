@@ -15,13 +15,24 @@ import {
   OutboxEvent,
   withWorkspaceContext,
 } from '@adverse/database';
-import { canTransitionAgentVersion, isAgentVersionActivatable } from '@adverse/agent-contracts';
+import { evaluateVersionValidation } from '@adverse/agent-domain';
+import { evaluateActivationPolicy, type ActivationPolicyConfig } from '@adverse/agent-policy';
 import { CreateAgentDefinitionDto } from './dto/create-agent-definition.dto';
 import { CreateAgentVersionDto } from './dto/create-agent-version.dto';
 import { CreateAgentPromptDto } from './dto/create-agent-prompt.dto';
 import { CreateAgentEvaluationDto, RecordAgentEvaluationResultDto } from './dto/create-agent-evaluation.dto';
 import { CreateAgentToolDto } from './dto/create-agent-tool.dto';
 import { CreateAgentModelPolicyDto } from './dto/create-agent-model-policy.dto';
+
+function activationPolicyConfig(): ActivationPolicyConfig {
+  const flag = (process.env.AGENT_ACTIVATION_REQUIRE_EVALUATION ?? 'true').trim().toLowerCase();
+  const rawMinimum = process.env.AGENT_ACTIVATION_MIN_SCORE?.trim();
+  const parsedMinimum = rawMinimum ? Number.parseFloat(rawMinimum) : undefined;
+  return {
+    requirePassingEvaluation: !['false', '0', 'off', 'no'].includes(flag),
+    minimumScore: parsedMinimum !== undefined && Number.isFinite(parsedMinimum) ? parsedMinimum : undefined,
+  };
+}
 
 @Injectable()
 export class AgentRegistryService {
@@ -155,14 +166,15 @@ export class AgentRegistryService {
     return withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (m) => {
       const version = await this.requireVersion(m, workspaceId, definitionId, versionId);
       if (version.status === AgentVersionStatus.VALIDATED) return version;
-      if (!canTransitionAgentVersion(version.status, AgentVersionStatus.VALIDATED)) {
-        throw new BadRequestException(`Cannot validate a version in status "${version.status}"`);
-      }
       const promptCount = await m.getRepository(AgentPrompt).count({
         where: { workspaceId, agentVersionId: versionId, status: AgentPromptStatus.ACTIVE } as any,
       });
-      if (promptCount === 0) {
-        throw new BadRequestException('At least one active prompt is required before validation');
+      const decision = evaluateVersionValidation({
+        versionStatus: version.status,
+        activePromptCount: promptCount,
+      });
+      if (!decision.allowed) {
+        throw new BadRequestException(decision.reasons.join('; '));
       }
       version.status = AgentVersionStatus.VALIDATED;
       version.validatedAt = new Date();
@@ -180,8 +192,26 @@ export class AgentRegistryService {
     return withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (m) => {
       const definition = await this.requireDefinition(m, workspaceId, definitionId);
       const version = await this.requireVersion(m, workspaceId, definitionId, versionId);
-      if (!isAgentVersionActivatable(version.status) || !canTransitionAgentVersion(version.status, AgentVersionStatus.ACTIVE)) {
-        throw new BadRequestException('Only validated agent versions can be activated');
+      const [activePromptCount, evaluations] = await Promise.all([
+        m.getRepository(AgentPrompt).count({
+          where: { workspaceId, agentVersionId: versionId, status: AgentPromptStatus.ACTIVE } as any,
+        }),
+        m.getRepository(AgentEvaluation).find({
+          where: { workspaceId, agentVersionId: versionId } as any,
+        }),
+      ]);
+      const decision = evaluateActivationPolicy({
+        versionStatus: version.status,
+        activePromptCount,
+        evaluations: evaluations.map((evaluation) => ({
+          status: evaluation.status,
+          score: evaluation.score,
+          passed: evaluation.passed,
+        })),
+        policy: activationPolicyConfig(),
+      });
+      if (!decision.allowed) {
+        throw new BadRequestException(decision.reasons.join('; '));
       }
       await m.getRepository(AgentVersion).update(
         { workspaceId, agentDefinitionId: definitionId, status: AgentVersionStatus.ACTIVE } as any,

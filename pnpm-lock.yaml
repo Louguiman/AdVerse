@@ -29,6 +29,12 @@ importers:
       '@adverse/agent-contracts':
         specifier: workspace:*
         version: link:../../packages/agent-contracts
+      '@adverse/agent-domain':
+        specifier: workspace:*
+        version: link:../../packages/agent-domain
+      '@adverse/agent-policy':
+        specifier: workspace:*
+        version: link:../../packages/agent-policy
       '@adverse/database':
         specifier: workspace:*
         version: link:../../packages/database
@@ -178,6 +184,29 @@ importers:
         version: 5.9.3
 
   packages/agent-contracts:
+    devDependencies:
+      typescript:
+        specifier: ^5.7.2
+        version: 5.9.3
+
+  packages/agent-domain:
+    dependencies:
+      '@adverse/agent-contracts':
+        specifier: workspace:*
+        version: link:../agent-contracts
+    devDependencies:
+      typescript:
+        specifier: ^5.7.2
+        version: 5.9.3
+
+  packages/agent-policy:
+    dependencies:
+      '@adverse/agent-contracts':
+        specifier: workspace:*
+        version: link:../agent-contracts
+      '@adverse/agent-domain':
+        specifier: workspace:*
+        version: link:../agent-domain
     devDependencies:
       typescript:
         specifier: ^5.7.2

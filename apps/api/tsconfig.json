@@ -14,7 +14,11 @@
       "@adverse/database": ["../../packages/database/src/index.ts"],
       "@adverse/database/*": ["../../packages/database/src/*"],
       "@adverse/agent-contracts": ["../../packages/agent-contracts/src/index.ts"],
-      "@adverse/agent-contracts/*": ["../../packages/agent-contracts/src/*"]
+      "@adverse/agent-contracts/*": ["../../packages/agent-contracts/src/*"],
+      "@adverse/agent-domain": ["../../packages/agent-domain/src/index.ts"],
+      "@adverse/agent-domain/*": ["../../packages/agent-domain/src/*"],
+      "@adverse/agent-policy": ["../../packages/agent-policy/src/index.ts"],
+      "@adverse/agent-policy/*": ["../../packages/agent-policy/src/*"]
     },
     "types": ["node"]
   },

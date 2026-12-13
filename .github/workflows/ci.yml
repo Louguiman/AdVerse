@@ -49,10 +49,14 @@ jobs:
         run: |
           pnpm --filter @adverse/database build
           pnpm --filter @adverse/agent-contracts build
+          pnpm --filter @adverse/agent-domain build
+          pnpm --filter @adverse/agent-policy build
       - name: Typecheck
         run: |
           pnpm --filter @adverse/database typecheck
           pnpm --filter @adverse/agent-contracts typecheck
+          pnpm --filter @adverse/agent-domain typecheck
+          pnpm --filter @adverse/agent-policy typecheck
           pnpm --filter @adverse/api typecheck
           pnpm --filter @adverse/worker typecheck
           pnpm --filter @adverse/publisher typecheck
