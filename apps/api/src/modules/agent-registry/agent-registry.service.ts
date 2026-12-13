@@ -540,6 +540,19 @@ export class AgentRegistryService {
       await m.getRepository(AgentApprovalEvent).save({ workspaceId, approvalId, eventType: decision, actorId: actorId ?? null, payload: { reason: dto.reason ?? null, payloadHash: expectedHash } } as any);
       await m.getRepository(AuditLog).insert({ workspaceId, actorId: actorId ?? null, action: `agent_approval.${decision}`, resourceType: 'agent_approval', resourceId: approvalId, metadata: { payloadHash: expectedHash } as any } as any);
       await m.getRepository(OutboxEvent).insert({ workspaceId, eventType: decision === 'approved' ? 'agent.approval_approved' : 'agent.approval_rejected', aggregateType: 'agent_approval', aggregateId: approvalId, payload: { approvalId, actionType: (row as any).actionType, payloadHash: expectedHash } as any } as any);
+      // Resume waiting workflow when a workflow human-review approval is decided.
+      if (String((row as any).actionType) === 'workflow.human_review' && (row as any).resourceType === 'workflow_run' && (row as any).resourceId) {
+        const wfId = String((row as any).resourceId);
+        const wf = await m.query(`SELECT id, status FROM workflow_runs WHERE workspace_id = $1 AND id = $2 LIMIT 1`, [workspaceId, wfId]).then((r: any[]) => r[0] ?? null);
+        if (wf && String(wf.status) === 'waiting') {
+          if (decision === 'approved') {
+            await m.query(`UPDATE workflow_runs SET status='queued', error=NULL, finished_at=NULL, updated_at=now() WHERE workspace_id=$1 AND id=$2`, [workspaceId, wfId]);
+            await m.getRepository(OutboxEvent).insert({ workspaceId, eventType: 'workflow.run_requested', aggregateType: 'workflow_run', aggregateId: wfId, payload: { workspaceId, workflowRunId: wfId, resumedAfterApprovalId: approvalId } as any } as any);
+          } else {
+            await m.query(`UPDATE workflow_runs SET status='failed', error=$3, finished_at=now(), updated_at=now() WHERE workspace_id=$1 AND id=$2`, [workspaceId, wfId, `workflow human review rejected: ${approvalId}`]);
+          }
+        }
+      }
       return { ...row, status, decidedBy: actorId ?? null, decidedAt: new Date(), decisionReason: dto.reason ?? null };
     });
   }
