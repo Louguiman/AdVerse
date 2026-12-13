@@ -397,9 +397,14 @@ async function main() {
     assert.equal(runGlobalCancel.status, 201);
     const runGlobalRetry = await req(base, `/api/v1/agent-runs/${agentRunBody.runId}/retry`, { method:'POST', headers: authz });
     assert.equal(runGlobalRetry.status, 201);
+    const wfGraphs = await req(base, '/api/v1/workflow-graphs', { headers: authz });
+    assert.equal(wfGraphs.status, 200);
+    assert.ok(Array.isArray(wfGraphs.body));
     const wfDef = await req(base, '/api/v1/workflow-definitions', { method:'POST', headers: authz, body: JSON.stringify({ key:`opp-discovery-${Date.now()}`, name:'Opportunity Discovery', graphKey:'opportunity-discovery', config:{ maxSteps: 5 } }) });
     assert.equal(wfDef.status, 201);
     const wfDefBody = wfDef.body as { id: string };
+    const wfDefGet = await req(base, `/api/v1/workflow-definitions/${wfDefBody.id}`, { headers: authz });
+    assert.equal(wfDefGet.status, 200);
     const wfRun = await req(base, `/api/v1/workflow-definitions/${wfDefBody.id}/runs`, { method:'POST', headers: authz, body: JSON.stringify({ input:{ market:'AI tools' } }) });
     assert.equal(wfRun.status, 202);
     const wfRunBody = wfRun.body as { runId: string; status: string };
