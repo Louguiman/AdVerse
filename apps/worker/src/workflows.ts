@@ -19,6 +19,11 @@ export async function handleWorkflowRunRequested(params: { workspaceId: string; 
     try {
       const graphKey = String((def as any).graphKey ?? 'default');
       const graph = createBuiltinGraph(graphKey);
+      const config = ((def as any).config ?? {}) as Record<string, unknown>;
+      const maxNodes = Math.max(1, Number(config.maxNodes ?? 25));
+      const deadlineAtRaw = (config.deadlineAt ?? (run as any)?.metadata?.deadlineAt) as string | undefined;
+      const deadlineAt = deadlineAtRaw ? new Date(String(deadlineAtRaw)).getTime() : null;
+      if (deadlineAt && Date.now() > deadlineAt) throw new Error('Workflow deadline exceeded');
       const existing = await m.query(`SELECT node_key, state, metadata FROM workflow_checkpoints WHERE workspace_id = $1 AND run_id = $2 ORDER BY sequence ASC`, [workspaceId, workflowRunId]);
       const done = new Set<string>();
       for (const r of existing as Array<{ node_key: string | null; metadata?: any }>) {
@@ -33,6 +38,8 @@ export async function handleWorkflowRunRequested(params: { workspaceId: string; 
         if (r?.state && typeof r.state === 'object') state = { ...state, ...(r.state as Record<string, unknown>) };
       }
       for (const node of graph.nextNodes(done)) {
+        if (seq - nextSeq >= maxNodes) throw new Error('Workflow max node limit exceeded');
+        if (deadlineAt && Date.now() > deadlineAt) throw new Error('Workflow deadline exceeded');
         const fresh = await runRepo.findOne({ where: { id: workflowRunId } as any });
         if (fresh && String((fresh as any).status) === 'cancelled') return { workflowRunId, status: 'cancelled', skipped: true };
         await runRepo.update({ id: workflowRunId } as any, { currentNode: node } as any);
