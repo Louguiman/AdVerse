@@ -539,7 +539,10 @@ export class AgentRegistryService {
         m.query(`SELECT id, step_id, evidence_type, ref_type, ref_id, payload, created_at FROM agent_run_evidence WHERE workspace_id = $1 AND run_id = $2 ORDER BY created_at ASC`, [workspaceId, runId]),
         m.query(`SELECT id, step_id, provider, model, input_tokens, output_tokens, cost_micros_usd, metadata, created_at FROM agent_run_usage WHERE workspace_id = $1 AND run_id = $2 ORDER BY created_at ASC`, [workspaceId, runId]),
       ]);
-      return { ...run, steps, messages, evidence, usage };
+      const totalCostMicrosUsd = (usage as Array<{ cost_micros_usd?: string | number }>).reduce((acc, r) => acc + BigInt(String(r.cost_micros_usd ?? '0')), 0n).toString();
+      const totalInputTokens = (usage as Array<{ input_tokens?: number }>).reduce((acc, r) => acc + Number(r.input_tokens ?? 0), 0);
+      const totalOutputTokens = (usage as Array<{ output_tokens?: number }>).reduce((acc, r) => acc + Number(r.output_tokens ?? 0), 0);
+      return { ...run, steps, messages, evidence, usage, totals: { costMicrosUsd: totalCostMicrosUsd, inputTokens: totalInputTokens, outputTokens: totalOutputTokens } };
     });
   }
 
