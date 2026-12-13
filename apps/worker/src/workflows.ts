@@ -1,4 +1,5 @@
-import { AppDataSource, AuditLog, OutboxEvent, WorkflowCheckpoint, WorkflowDefinition, WorkflowRun, AgentDefinition, AgentRun, AgentRunStatus, withWorkspaceContext } from '@adverse/database';
+import { createHash } from 'node:crypto';
+import { AppDataSource, AuditLog, OutboxEvent, WorkflowCheckpoint, WorkflowDefinition, WorkflowRun, AgentDefinition, AgentRun, AgentRunStatus, AgentApproval, AgentApprovalEvent, AgentApprovalStatus, withWorkspaceContext } from '@adverse/database';
 import { createBuiltinGraph } from '@adverse/agent-graph';
 
 export async function handleWorkflowRunRequested(params: { workspaceId: string; workflowRunId: string }) {
@@ -79,6 +80,32 @@ export async function handleWorkflowRunRequested(params: { workspaceId: string; 
               await runRepo.update({ id: workflowRunId } as any, { status: 'waiting', currentNode: node, output: { waitingFor: 'agent_run', agentRunId: (agentRun as any).id } } as any);
               return { workflowRunId, status: 'waiting', agentRunId: (agentRun as any).id };
             }
+          }
+        }
+
+        if (node === 'human_review') {
+          const existingApprovalId = (state as any).humanReviewApprovalId as string | undefined;
+          if (existingApprovalId) {
+            const approval = await m.getRepository(AgentApproval).findOne({ where: { id: existingApprovalId, workspaceId } as any });
+            const ast = String((approval as any)?.status ?? '');
+            if (ast === AgentApprovalStatus.APPROVED) {
+              state = { ...state, humanReviewStatus: ast };
+            } else if (ast === AgentApprovalStatus.REJECTED || ast === AgentApprovalStatus.CANCELLED || ast === AgentApprovalStatus.EXPIRED) {
+              throw new Error(`Human review ${existingApprovalId} ended with ${ast}`);
+            } else {
+              await runRepo.update({ id: workflowRunId } as any, { status: 'waiting', currentNode: node, output: { waitingFor: 'approval', approvalId: existingApprovalId, approvalStatus: ast } } as any);
+              return { workflowRunId, status: 'waiting', approvalId: existingApprovalId };
+            }
+          } else {
+            const payload = { workflowRunId, node, graphKey };
+            const payloadHash = createHash('sha256').update(JSON.stringify(payload)).digest('hex');
+            const approval = await m.getRepository(AgentApproval).save({ workspaceId, runId: null, toolCallId: null, actionType: 'workflow.human_review', resourceType: 'workflow_run', resourceId: workflowRunId, status: AgentApprovalStatus.PENDING, riskLevel: 'medium', payload, payloadHash, reason: 'Human review required before workflow completion', requestedBy: (run as any)?.requestedBy ?? null, metadata: { graphKey, node } } as any);
+            await m.getRepository(AgentApprovalEvent).save({ workspaceId, approvalId: (approval as any).id, eventType: 'requested', actorId: (run as any)?.requestedBy ?? null, payload: { workflowRunId, node } } as any);
+            await m.getRepository(OutboxEvent).insert({ workspaceId, eventType: 'agent.approval_requested', aggregateType: 'agent_approval', aggregateId: (approval as any).id, payload: { approvalId: (approval as any).id, actionType: 'workflow.human_review', workflowRunId } } as any);
+            state = { ...state, humanReviewApprovalId: (approval as any).id };
+            await m.getRepository(WorkflowCheckpoint).save({ workspaceId, runId: workflowRunId, sequence: seq++, nodeKey: node, state: { ...state, node }, metadata: { graphKey, waitingFor: 'approval', approvalId: (approval as any).id } } as any);
+            await runRepo.update({ id: workflowRunId } as any, { status: 'waiting', currentNode: node, output: { waitingFor: 'approval', approvalId: (approval as any).id } } as any);
+            return { workflowRunId, status: 'waiting', approvalId: (approval as any).id };
           }
         }
 
