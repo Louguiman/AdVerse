@@ -68,6 +68,8 @@ jobs:
         run: pnpm --filter @adverse/api test:integration
       - name: Publisher build
         run: pnpm --filter @adverse/publisher build
+      - name: Publisher e2e
+        run: pnpm --filter @adverse/publisher test:e2e
       - name: Dependency audit (high+)
         run: pnpm audit --audit-level=high
         continue-on-error: true
