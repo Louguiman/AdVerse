@@ -128,6 +128,12 @@ export class AgentRegistryController {
     return this.registry.getDefinition(workspaceId, agentId);
   }
 
+  @Post(':agentId/archive')
+  @RequirePermissions(PERMISSIONS.AGENTS_MANAGE)
+  archiveDefinition(@WorkspaceId() workspaceId: string, @Param('agentId') agentId: string, @CurrentUser() user: AuthUser) {
+    return this.registry.setDefinitionStatus(workspaceId, agentId, 'archived' as any, user.userId);
+  }
+
   @Get(':agentId/versions')
   @RequirePermissions(PERMISSIONS.AGENTS_READ)
   listVersions(@WorkspaceId() workspaceId: string, @Param('agentId') agentId: string) {

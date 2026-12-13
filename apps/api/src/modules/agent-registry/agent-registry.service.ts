@@ -726,10 +726,23 @@ export class AgentRegistryService {
   }
 
 
+  async setDefinitionStatus(workspaceId: string, agentId: string, status: AgentDefinitionStatus, actorId?: string) {
+    return withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (m) => {
+      const repo = m.getRepository(AgentDefinition);
+      const agent = await repo.findOne({ where: { id: agentId } as any });
+      if (!agent) throw new NotFoundException('Agent definition not found');
+      (agent as any).status = status;
+      await repo.save(agent);
+      await m.getRepository(AuditLog).insert({ workspaceId, actorId: actorId ?? null, action: 'agent_definition.status_changed', resourceType: 'agent_definition', resourceId: agentId, metadata: { status } as any } as any);
+      return agent;
+    });
+  }
+
   async createRun(workspaceId: string, agentId: string, dto: { agentVersionId?: string; goal?: string; input?: Record<string, unknown>; idempotencyKey?: string }, actorId?: string) {
     return withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (m) => {
       const agent = await m.getRepository(AgentDefinition).findOne({ where: { id: agentId } as any });
       if (!agent) throw new NotFoundException('Agent definition not found');
+      if (String((agent as any).status) === AgentDefinitionStatus.ARCHIVED) throw new BadRequestException('Agent definition is archived');
       const versionId = dto.agentVersionId ?? ((agent as any).currentVersionId as string | null);
       if (!versionId) throw new BadRequestException('Agent has no active/current version');
       const version = await m.getRepository(AgentVersion).findOne({ where: { id: versionId, agentDefinitionId: agentId } as any });
