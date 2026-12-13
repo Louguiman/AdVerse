@@ -14,6 +14,7 @@
 - **Overall completion (rough):** 24% (foundation + OI MVP + Asset Factory + Publisher MVP + Agent Registry complete)
 
 ## Latest Update (2026-12-13)
+- [x] P0.5 Permission-negative coverage: integration spec now verifies analyst (read-only) is allowed `agents.read` routes but denied `workspace.read` and manage routes (`portfolios/assets/agents/tools/model-policies`), plus agent registry cross-workspace 404.
 - [x] P4.1 Agent Registry (first slice): migration `1730000009000-CreateAgentRegistry.ts` + `1730000009500-GrantAgentRegistryPermissions.ts` (enums, `agent_definitions/versions/prompts/tool_definitions/model_policies/evaluations`, composite workspace FKs, RLS); `@adverse/agent-contracts` (status machines + contracts); `agent-registry` API (list/get definitions, version create, prompt upsert, validate, activate validated-only, evaluations + result recording, tools, model policies) behind `AGENT_REGISTRY_ENABLED` flag; audit + `agent.version_activated` outbox event.
 - [x] P0.1/P0.2: env validation, request-id + request logging, structured HTTP error filter, health/readiness. CI includes Postgres/Redis, migration smoke, typecheck, worker provider spec, integration, publisher build, audit+secret scan.
 - [x] P1 Asset Factory MVP: migration `1730000007000-CreateAssetFactory.ts` applied; `asset-factory` module (themes/config versions/pages/publish/rollback) + domain verify + public resolve endpoint (`/api/v1/public/site/resolve?host=`) with cache headers.
@@ -26,7 +27,7 @@
 
 | Phase | Name | Priority | Status | Progress |
 |---|---|---:|---|---:|
-| P0 | Foundation Hardening | P0 | [~] | 50% (env/health/logging/errors + CI draft) |
+| P0 | Foundation Hardening | P0 | [~] | 60% (env/health/logging/errors + CI draft + permission-negative tests) |
 | P1 | Asset Factory | P0 | [~] | 70% (schema+API+verify+rollback+isolation test) |
 | P2 | Publisher Runtime | P0 | [~] | 55% (resolver + Next runtime + SEO routes) |
 | P3 | OI Hardening | P1 | [~] | 62% (MVP + provider boundary + DLQ/replay start) |
@@ -66,13 +67,12 @@
 ## Next Actions (ordered)
 
 1. [ ] P0.1 Validate CI workflow on GitHub runner; fix any CI-only issues.
-2. [ ] P0.5 Add workspace-guard/permission negative tests across modules (including agent registry).
-3. [ ] P3.1/P3.4 Finish provider contract + DLQ/replay/idempotency/cross-workspace tests.
-4. [ ] P1.7 Expand Asset Factory tests (config validation, publish without verified domain gate decision, rollback audit assertions).
-5. [ ] P2.6 Add publisher e2e (resolved render + unknown host 404) and deployment env docs.
-6. [ ] P4.1b Extract `agent-domain`/`agent-policy` packages; add prompt/eval runner + regression gate before activation.
-7. [ ] P4.2 Implement AI Gateway package (mock + one real adapter) with budget/routing guards.
-8. [ ] P4.5/P4.6 Deliver Agent Runtime E2E acceptance workflow before Monetization MVP.
+2. [ ] P3.1/P3.4 Finish provider contract + DLQ/replay/idempotency/cross-workspace tests.
+3. [ ] P1.7 Expand Asset Factory tests (config validation, publish without verified domain gate decision, rollback audit assertions).
+4. [ ] P2.6 Add publisher e2e (resolved render + unknown host 404) and deployment env docs.
+5. [ ] P4.1b Extract `agent-domain`/`agent-policy` packages; add prompt/eval runner + regression gate before activation.
+6. [ ] P4.2 Implement AI Gateway package (mock + one real adapter) with budget/routing guards.
+7. [ ] P4.5/P4.6 Deliver Agent Runtime E2E acceptance workflow before Monetization MVP.
 
 ## Decision Log
 

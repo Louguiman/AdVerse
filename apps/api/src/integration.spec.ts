@@ -335,6 +335,40 @@ async function main() {
     const crossAgentVersion = await req(base, `/api/v1/agents/${agentBody.id}/versions`, { method:'POST', headers: { authorization: `Bearer ${switched2Body.accessToken}` }, body: JSON.stringify({}) });
     assert.equal(crossAgentVersion.status, 404);
 
+    // permission-negative checks (analyst role is read-only)
+    const ws3Id = randomUUID();
+    const user3Id = randomUUID();
+    const email3 = `it3-${Date.now()}@example.com`;
+    await appDs.query(`INSERT INTO workspaces (id,name,slug,type) VALUES ($1,$2,$3,'internal')`, [ws3Id, 'WS3', `ws3-${Date.now()}`]);
+    await appDs.transaction(async (m) => {
+      await m.query(`SELECT set_config('app.workspace_id',$1,true)`, [ws3Id]);
+      await seedWorkspaceRoles(m, ws3Id);
+    });
+    await appDs.query(`INSERT INTO users (id,email,full_name,status,email_verified_at) VALUES ($1,$2,$3,'active',now())`, [user3Id, email3, 'IT3']);
+    await appDs.query(`INSERT INTO auth_identities (user_id,provider,provider_subject,password_hash) VALUES ($1,'password',$2,$3)`, [user3Id, email3, hashPassword(password2)]);
+    const analystRole = await appDs.query(`SELECT id FROM workspace_roles WHERE workspace_id=$1 AND key='analyst' LIMIT 1`, [ws3Id]);
+    await appDs.query(`INSERT INTO workspace_members (workspace_id,user_id,role_id,status) VALUES ($1,$2,$3,'active')`, [ws3Id, user3Id, analystRole[0].id]);
+    const login3 = await req(base, '/api/v1/auth/login', { method:'POST', body: JSON.stringify({ email: email3, password: password2 }) });
+    assert.equal(login3.status, 201);
+    const switched3 = await req(base, '/api/v1/auth/switch-workspace', { method:'POST', headers: { authorization: `Bearer ${(login3.body as { accessToken: string }).accessToken}` }, body: JSON.stringify({ workspaceId: ws3Id }) });
+    assert.equal(switched3.status, 201);
+    const analystAuthz = { authorization: `Bearer ${(switched3.body as { accessToken: string }).accessToken}` };
+    // read allowed for agent registry (agents.read)
+    assert.equal((await req(base, '/api/v1/agents', { headers: analystAuthz })).status, 200);
+    assert.equal((await req(base, '/api/v1/agent-tools', { headers: analystAuthz })).status, 200);
+    assert.equal((await req(base, '/api/v1/agent-model-policies', { headers: analystAuthz })).status, 200);
+    // workspace-level reads still denied (analyst lacks workspace.read)
+    assert.equal((await req(base, '/api/v1/portfolios', { headers: analystAuthz })).status, 403);
+    assert.equal((await req(base, '/api/v1/assets', { headers: analystAuthz })).status, 403);
+    // manage denied
+    assert.equal((await req(base, '/api/v1/portfolios', { method:'POST', headers: analystAuthz, body: JSON.stringify({ name:'Nope', slug:`nope-${Date.now()}` }) })).status, 403);
+    assert.equal((await req(base, '/api/v1/assets', { method:'POST', headers: analystAuthz, body: JSON.stringify({ portfolioId: portfolioBody.id, name:'Nope', slug:`nope-asset-${Date.now()}`, type:'blog' }) })).status, 403);
+    assert.equal((await req(base, '/api/v1/agents', { method:'POST', headers: analystAuthz, body: JSON.stringify({ key:`nope-agent-${Date.now()}`, name:'Nope' }) })).status, 403);
+    assert.equal((await req(base, '/api/v1/agent-tools', { method:'POST', headers: analystAuthz, body: JSON.stringify({ key:`nope-tool-${Date.now()}`, name:'Nope' }) })).status, 403);
+    assert.equal((await req(base, '/api/v1/agent-model-policies', { method:'POST', headers: analystAuthz, body: JSON.stringify({ key:`nope-policy-${Date.now()}`, name:'Nope', provider:'mock', model:'mock-v1' }) })).status, 403);
+    // registry is workspace-scoped for the analyst too
+    assert.equal((await req(base, `/api/v1/agents/${agentBody.id}`, { headers: analystAuthz })).status, 404);
+
     // guard: missing workspace context
     const noWs = await req(base, '/api/v1/portfolios', { headers: { authorization: `Bearer ${refreshBody.accessToken}` } });
     assert.equal(noWs.status, 403);
