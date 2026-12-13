@@ -1,5 +1,5 @@
 import { AIGateway, InMemoryBudgetGuard, createAdaptersFromEnv, DEFAULT_REGISTRY } from '@adverse/ai-gateway';
-import { AgentRun, AgentRunStatus, AgentRunStepStatus, AgentMessageRole, AgentVersion, AgentDefinition, AgentModelPolicy, AgentRunStep, AgentRunMessage, AgentRunUsage, AgentRunEvidence, withWorkspaceContext } from '@adverse/database';
+import { AgentRun, AgentRunStatus, AgentRunStepStatus, AgentMessageRole, AgentVersion, AgentDefinition, AgentModelPolicy, AgentRunStep, AgentRunMessage, AgentRunUsage, AgentRunEvidence, AuditLog, OutboxEvent, withWorkspaceContext } from '@adverse/database';
 export type RunDataSource = any;
 
 function asText(input: unknown): string {
@@ -101,11 +101,15 @@ export async function executeAgentRun(params: RunAgentParams) {
       }
       await m.getRepository(AgentRunStep).update({ id: (step as any).id } as any, { status: AgentRunStepStatus.SUCCEEDED, output: { text: String(content) }, finishedAt: new Date() } as any);
       await runRepo.update({ id: runId } as any, { status: AgentRunStatus.SUCCEEDED, output: { text: String(content) }, finishedAt: new Date(), error: null } as any);
+      await m.getRepository(AuditLog).insert({ workspaceId, actorId: (run as any).requestedBy ?? null, action: 'agent_run.succeeded', resourceType: 'agent_run', resourceId: runId, metadata: { model: result.response.model, provider: result.response.provider } as any } as any);
+      await m.getRepository(OutboxEvent).insert({ workspaceId, eventType: 'agent.run_succeeded', aggregateType: 'agent_run', aggregateId: runId, payload: { workspaceId, runId, agentDefinitionId: (run as any).agentDefinitionId ?? null, agentVersionId: (run as any).agentVersionId, model: result.response.model, provider: result.response.provider } as any } as any);
       return { runId, status: 'succeeded' };
     } catch (e: any) {
       const err = e?.message ?? String(e);
       await m.getRepository(AgentRunStep).update({ id: (step as any).id } as any, { status: AgentRunStepStatus.FAILED, error: err, finishedAt: new Date() } as any);
       await runRepo.update({ id: runId } as any, { status: AgentRunStatus.FAILED, error: err, finishedAt: new Date() } as any);
+      await m.getRepository(AuditLog).insert({ workspaceId, actorId: (run as any).requestedBy ?? null, action: 'agent_run.failed', resourceType: 'agent_run', resourceId: runId, metadata: { error: err.slice(0, 500) } as any } as any);
+      await m.getRepository(OutboxEvent).insert({ workspaceId, eventType: 'agent.run_failed', aggregateType: 'agent_run', aggregateId: runId, payload: { workspaceId, runId, agentDefinitionId: (run as any).agentDefinitionId ?? null, agentVersionId: (run as any).agentVersionId, error: err.slice(0, 1000) } as any } as any);
       throw e;
     }
   });
