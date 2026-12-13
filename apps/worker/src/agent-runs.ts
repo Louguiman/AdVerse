@@ -27,6 +27,9 @@ export async function handleAgentRunRequested(params: { workspaceId: string; run
     const preferredModel = policy ? `${String((policy as any).provider ?? 'mock')}:${String((policy as any).model ?? 'mock-v1')}` : 'mock:mock-v1';
     const model = policy ? String((policy as any).model ?? 'mock-v1') : 'mock-v1';
 
+    const fresh = await runRepo.findOne({ where: { id: runId } as any });
+    if (fresh && ['cancelled', 'succeeded', 'failed'].includes(String((fresh as any).status))) return { runId, skipped: true, status: String((fresh as any).status) };
+
     await runRepo.update({ id: runId } as any, { status: AgentRunStatus.RUNNING, startedAt: new Date(), error: null } as any);
     const step = await m.getRepository(AgentRunStep).save({
       workspaceId,
@@ -82,6 +85,11 @@ export async function handleAgentRunRequested(params: { workspaceId: string; run
         refId: (version as any).id,
         payload: { provider: result.response.provider, model: result.response.model },
       } as any);
+      const latest = await runRepo.findOne({ where: { id: runId } as any });
+      if (latest && String((latest as any).status) === 'cancelled') {
+        await m.getRepository(AgentRunStep).update({ id: (step as any).id } as any, { status: AgentRunStepStatus.SKIPPED, output: { text: String(content), note: 'run cancelled before commit' }, finishedAt: new Date() } as any);
+        return { runId, status: 'cancelled' };
+      }
       await m.getRepository(AgentRunStep).update({ id: (step as any).id } as any, { status: AgentRunStepStatus.SUCCEEDED, output: { text: String(content) }, finishedAt: new Date() } as any);
       await runRepo.update({ id: runId } as any, { status: AgentRunStatus.SUCCEEDED, output: { text: String(content) }, finishedAt: new Date(), error: null } as any);
       return { runId, status: 'succeeded' };
