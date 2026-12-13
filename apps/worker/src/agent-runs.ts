@@ -1,5 +1,5 @@
 import { AIGateway, InMemoryBudgetGuard, createAdaptersFromEnv, DEFAULT_REGISTRY } from '@adverse/ai-gateway';
-import { AppDataSource, AgentRun, AgentRunStatus, AgentRunStepStatus, AgentMessageRole, AgentVersion, AgentDefinition, AgentRunStep, AgentRunMessage, AgentRunUsage, AgentRunEvidence, withWorkspaceContext } from '@adverse/database';
+import { AppDataSource, AgentRun, AgentRunStatus, AgentRunStepStatus, AgentMessageRole, AgentVersion, AgentDefinition, AgentModelPolicy, AgentRunStep, AgentRunMessage, AgentRunUsage, AgentRunEvidence, withWorkspaceContext } from '@adverse/database';
 
 function asText(input: unknown): string {
   if (typeof input === 'string') return input;
@@ -21,6 +21,11 @@ export async function handleAgentRunRequested(params: { workspaceId: string; run
     const version = await m.getRepository(AgentVersion).findOne({ where: { id: (run as any).agentVersionId } as any });
     if (!version) throw new Error(`Agent version not found for run ${runId}`);
     const def = (run as any).agentDefinitionId ? await m.getRepository(AgentDefinition).findOne({ where: { id: (run as any).agentDefinitionId } as any }) : null;
+    const policy = (version as any).modelPolicyId ? await m.getRepository(AgentModelPolicy).findOne({ where: { id: (version as any).modelPolicyId } as any }) : null;
+    const maxCostMicros = policy?.maxCostPerRun != null ? Math.round(Number((policy as any).maxCostPerRun) * 1_000_000) : Number(process.env.AGENT_RUN_MAX_COST_MICROS_USD ?? 50_000);
+    const maxOutputTokens = (policy as any)?.maxOutputTokens ?? undefined;
+    const preferredModel = policy ? `${String((policy as any).provider ?? 'mock')}:${String((policy as any).model ?? 'mock-v1')}` : 'mock:mock-v1';
+    const model = policy ? String((policy as any).model ?? 'mock-v1') : 'mock-v1';
 
     await runRepo.update({ id: runId } as any, { status: AgentRunStatus.RUNNING, startedAt: new Date(), error: null } as any);
     const step = await m.getRepository(AgentRunStep).save({
@@ -42,17 +47,18 @@ export async function handleAgentRunRequested(params: { workspaceId: string; run
     await msgRepo.save({ workspaceId, runId, stepId: (step as any).id, sequence: seq++, role: AgentMessageRole.USER, content: user, payload: {} } as any);
 
     try {
-      const gateway = new AIGateway({ adapters: createAdaptersFromEnv(process.env), registry: DEFAULT_REGISTRY, budget: new InMemoryBudgetGuard(50_000n) });
+      const gateway = new AIGateway({ adapters: createAdaptersFromEnv(process.env), registry: DEFAULT_REGISTRY, budget: new InMemoryBudgetGuard(BigInt(Math.max(0, maxCostMicros))), timeoutMs: maxMs });
       const result = await gateway.execute(
         {
-          model: 'mock-v1',
+          model,
           messages: [
             { role: 'system', content: system },
             { role: 'user', content: user },
           ],
+          ...(maxOutputTokens ? { maxOutputTokens: Number(maxOutputTokens) } : {}),
           metadata: { workspaceId, runId, agentVersionId: String((version as any).id) },
         },
-        { task: String((run as any).goal ?? 'general'), preferredModels: ['mock:mock-v1'] },
+        { task: String((run as any).goal ?? 'general'), preferredModels: [preferredModel] },
       );
       const content = result.response.content;
       await msgRepo.save({ workspaceId, runId, stepId: (step as any).id, sequence: seq++, role: AgentMessageRole.ASSISTANT, content: String(content), payload: { provider: result.response.provider, model: result.response.model } } as any);
