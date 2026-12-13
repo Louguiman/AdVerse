@@ -843,6 +843,12 @@ export class AgentRegistryService {
       if (!run) throw new NotFoundException('Agent run not found');
       const status = String((run as any).status);
       if (!['failed', 'cancelled', 'awaiting_approval'].includes(status)) throw new BadRequestException(`Run cannot be retried from status ${status}`);
+      // clear previous run artifacts so step/message unique constraints don't block rerun
+      await m.query(`DELETE FROM agent_run_usage WHERE workspace_id = $1 AND run_id = $2`, [workspaceId, runId]);
+      await m.query(`DELETE FROM agent_run_evidence WHERE workspace_id = $1 AND run_id = $2`, [workspaceId, runId]);
+      await m.query(`DELETE FROM agent_run_messages WHERE workspace_id = $1 AND run_id = $2`, [workspaceId, runId]);
+      await m.query(`DELETE FROM agent_tool_calls WHERE workspace_id = $1 AND run_id = $2`, [workspaceId, runId]);
+      await m.query(`DELETE FROM agent_run_steps WHERE workspace_id = $1 AND run_id = $2`, [workspaceId, runId]);
       await repo.update({ id: runId } as any, { status: AgentRunStatus.QUEUED, error: null, output: null, startedAt: null, finishedAt: null } as any);
       const evt = await m.getRepository(OutboxEvent).save({
         workspaceId,
