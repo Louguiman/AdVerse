@@ -527,7 +527,13 @@ export class AgentRegistryService {
     return withWorkspaceContext(this.dataSource, { workspaceId }, async (m) => {
       const run = await m.getRepository(AgentRun).findOne({ where: { id: runId, agentDefinitionId: agentId } as any });
       if (!run) throw new NotFoundException('Agent run not found');
-      return run;
+      const [steps, messages, evidence, usage] = await Promise.all([
+        m.query(`SELECT id, step_index, type, name, status, input, output, error, started_at, finished_at, created_at FROM agent_run_steps WHERE workspace_id = $1 AND run_id = $2 ORDER BY step_index ASC, created_at ASC`, [workspaceId, runId]),
+        m.query(`SELECT id, step_id, sequence, role, content, payload, created_at FROM agent_run_messages WHERE workspace_id = $1 AND run_id = $2 ORDER BY sequence ASC, created_at ASC`, [workspaceId, runId]),
+        m.query(`SELECT id, step_id, evidence_type, ref_type, ref_id, payload, created_at FROM agent_run_evidence WHERE workspace_id = $1 AND run_id = $2 ORDER BY created_at ASC`, [workspaceId, runId]),
+        m.query(`SELECT id, step_id, provider, model, input_tokens, output_tokens, cost_micros_usd, metadata, created_at FROM agent_run_usage WHERE workspace_id = $1 AND run_id = $2 ORDER BY created_at ASC`, [workspaceId, runId]),
+      ]);
+      return { ...run, steps, messages, evidence, usage };
     });
   }
 

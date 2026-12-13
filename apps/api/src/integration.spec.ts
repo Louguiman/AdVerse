@@ -332,6 +332,11 @@ async function main() {
     assert.ok((runs.body as Array<{id:string}>).some((r)=>r.id===agentRunBody.runId));
     const run = await req(base, `/api/v1/agents/${agentBody.id}/runs/${agentRunBody.runId}`, { headers: authz });
     assert.equal(run.status, 200);
+    const runDetail = run.body as { steps: unknown[]; messages: unknown[]; evidence: unknown[]; usage: unknown[] };
+    assert.ok(Array.isArray(runDetail.steps));
+    assert.ok(Array.isArray(runDetail.messages));
+    assert.ok(Array.isArray(runDetail.evidence));
+    assert.ok(Array.isArray(runDetail.usage));
     const cancelRun = await req(base, `/api/v1/agents/${agentBody.id}/runs/${agentRunBody.runId}/cancel`, { method:'POST', headers: authz });
     assert.equal(cancelRun.status, 201);
     assert.equal((cancelRun.body as {cancelled:boolean;status:string}).cancelled, true);
