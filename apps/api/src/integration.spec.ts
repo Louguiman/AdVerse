@@ -345,6 +345,11 @@ async function main() {
     assert.ok(Array.isArray(runDetail.evidence));
     assert.ok(Array.isArray(runDetail.usage));
     assert.equal(typeof runDetail.totals.costMicrosUsd, 'string');
+    const runsList = await req(base, '/api/v1/agent-runs', { headers: authz });
+    assert.equal(runsList.status, 200);
+    assert.ok((runsList.body as Array<{id:string}>).some((r)=>r.id===agentRunBody.runId));
+    const runGlobal = await req(base, `/api/v1/agent-runs/${agentRunBody.runId}`, { headers: authz });
+    assert.equal(runGlobal.status, 200);
     const cancelRun = await req(base, `/api/v1/agents/${agentBody.id}/runs/${agentRunBody.runId}/cancel`, { method:'POST', headers: authz });
     assert.equal(cancelRun.status, 201);
     assert.equal((cancelRun.body as {cancelled:boolean;status:string}).cancelled, true);

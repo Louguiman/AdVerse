@@ -529,10 +529,9 @@ export class AgentRegistryService {
     });
   }
 
-  async getRun(workspaceId: string, agentId: string, runId: string) {
+  private async loadRunDetail(workspaceId: string, run: any) {
     return withWorkspaceContext(this.dataSource, { workspaceId }, async (m) => {
-      const run = await m.getRepository(AgentRun).findOne({ where: { id: runId, agentDefinitionId: agentId } as any });
-      if (!run) throw new NotFoundException('Agent run not found');
+      const runId = (run as any).id;
       const [steps, messages, evidence, usage] = await Promise.all([
         m.query(`SELECT id, step_index, type, name, status, input, output, error, started_at, finished_at, created_at FROM agent_run_steps WHERE workspace_id = $1 AND run_id = $2 ORDER BY step_index ASC, created_at ASC`, [workspaceId, runId]),
         m.query(`SELECT id, step_id, sequence, role, content, payload, created_at FROM agent_run_messages WHERE workspace_id = $1 AND run_id = $2 ORDER BY sequence ASC, created_at ASC`, [workspaceId, runId]),
@@ -543,6 +542,30 @@ export class AgentRegistryService {
       const totalInputTokens = (usage as Array<{ input_tokens?: number }>).reduce((acc, r) => acc + Number(r.input_tokens ?? 0), 0);
       const totalOutputTokens = (usage as Array<{ output_tokens?: number }>).reduce((acc, r) => acc + Number(r.output_tokens ?? 0), 0);
       return { ...run, steps, messages, evidence, usage, totals: { costMicrosUsd: totalCostMicrosUsd, inputTokens: totalInputTokens, outputTokens: totalOutputTokens } };
+    });
+  }
+
+  async getRun(workspaceId: string, agentId: string, runId: string) {
+    return withWorkspaceContext(this.dataSource, { workspaceId }, async (m) => {
+      const run = await m.getRepository(AgentRun).findOne({ where: { id: runId, agentDefinitionId: agentId } as any });
+      if (!run) throw new NotFoundException('Agent run not found');
+      return this.loadRunDetail(workspaceId, run);
+    });
+  }
+
+  async listWorkspaceRuns(workspaceId: string, agentDefinitionId?: string) {
+    return withWorkspaceContext(this.dataSource, { workspaceId }, async (m) => {
+      const where: any = {};
+      if (agentDefinitionId) where.agentDefinitionId = agentDefinitionId;
+      return m.getRepository(AgentRun).find({ where, order: { createdAt: 'DESC' } as any, take: 100 });
+    });
+  }
+
+  async getWorkspaceRun(workspaceId: string, runId: string) {
+    return withWorkspaceContext(this.dataSource, { workspaceId }, async (m) => {
+      const run = await m.getRepository(AgentRun).findOne({ where: { id: runId } as any });
+      if (!run) throw new NotFoundException('Agent run not found');
+      return this.loadRunDetail(workspaceId, run);
     });
   }
 
