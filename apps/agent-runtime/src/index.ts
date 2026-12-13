@@ -105,6 +105,14 @@ export async function executeAgentRun(params: RunAgentParams) {
         await m.getRepository(AgentRunStep).update({ id: (step as any).id } as any, { status: AgentRunStepStatus.SKIPPED, output: { text: String(content), toolCalls, note: 'run cancelled before commit' }, finishedAt: new Date() } as any);
         return { runId, status: 'cancelled' };
       }
+      const awaitingApproval = toolCalls.some((c: any) => c?.status === 'denied' && c?.error === 'APPROVAL_REQUIRED');
+      if (awaitingApproval) {
+        await m.getRepository(AgentRunStep).update({ id: (step as any).id } as any, { status: AgentRunStepStatus.SUCCEEDED, output: { text: String(content), toolCalls }, finishedAt: new Date() } as any);
+        await runRepo.update({ id: runId } as any, { status: AgentRunStatus.AWAITING_APPROVAL, output: { text: String(content), toolCalls, awaitingApproval: true }, finishedAt: null, error: null } as any);
+        await m.getRepository(AuditLog).insert({ workspaceId, actorId: (run as any).requestedBy ?? null, action: 'agent_run.awaiting_approval', resourceType: 'agent_run', resourceId: runId, metadata: { model: result.response.model, provider: result.response.provider, toolCalls: toolCalls.length } as any } as any);
+        await m.getRepository(OutboxEvent).insert({ workspaceId, eventType: 'agent.run_awaiting_approval', aggregateType: 'agent_run', aggregateId: runId, payload: { workspaceId, runId, agentDefinitionId: (run as any).agentDefinitionId ?? null, agentVersionId: (run as any).agentVersionId, toolCalls } as any } as any);
+        return { runId, status: 'awaiting_approval', toolCalls };
+      }
       await m.getRepository(AgentRunStep).update({ id: (step as any).id } as any, { status: AgentRunStepStatus.SUCCEEDED, output: { text: String(content), toolCalls }, finishedAt: new Date() } as any);
       await runRepo.update({ id: runId } as any, { status: AgentRunStatus.SUCCEEDED, output: { text: String(content), toolCalls }, finishedAt: new Date(), error: null } as any);
       await m.getRepository(AuditLog).insert({ workspaceId, actorId: (run as any).requestedBy ?? null, action: 'agent_run.succeeded', resourceType: 'agent_run', resourceId: runId, metadata: { model: result.response.model, provider: result.response.provider, toolCalls: toolCalls.length } as any } as any);
