@@ -25,6 +25,7 @@ const QUEUES = {
   competitorAnalysis: 'competitor-analysis',
   marketEstimation: 'market-estimation',
   opportunityScoring: 'opportunity-scoring',
+  agentRuns: 'agent-runs',
 } as const;
 
 function queueForEvent(eventType: string): string {
@@ -33,6 +34,7 @@ function queueForEvent(eventType: string): string {
   if (eventType === 'competitor.analyze_requested') return QUEUES.competitorAnalysis;
   if (eventType === 'market.estimate_requested') return QUEUES.marketEstimation;
   if (eventType === 'opportunity.evaluate_requested') return QUEUES.opportunityScoring;
+  if (eventType === 'agent.run_requested') return QUEUES.agentRuns;
   return QUEUES.events;
 }
 
