@@ -57,6 +57,7 @@ import { AgentMemoryVersion } from './entities/agent/agent-memory-version.entity
 import { AgentMemoryEmbedding } from './entities/agent/agent-memory-embedding.entity';
 import { AgentMemorySource } from './entities/agent/agent-memory-source.entity';
 import { AgentMemoryAccessLog } from './entities/agent/agent-memory-access-log.entity';
+import { AgentOpsPolicy } from './entities/agent/agent-ops-policy.entity';
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) {
@@ -122,6 +123,7 @@ export const AppDataSource = new DataSource({
     AgentMemoryEmbedding,
     AgentMemorySource,
     AgentMemoryAccessLog,
+    AgentOpsPolicy,
   ],
   migrations: ['src/migrations/*.ts'],
   migrationsTableName: 'typeorm_migrations',

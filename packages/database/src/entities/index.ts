@@ -54,6 +54,7 @@ export * from './agent/agent-memory-version.entity';
 export * from './agent/agent-memory-embedding.entity';
 export * from './agent/agent-memory-source.entity';
 export * from './agent/agent-memory-access-log.entity';
+export * from './agent/agent-ops-policy.entity';
 
 
 
