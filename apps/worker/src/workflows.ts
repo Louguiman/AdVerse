@@ -30,9 +30,11 @@ export async function handleWorkflowRunRequested(params: { workspaceId: string; 
       const existing = await m.query(`SELECT node_key, state, metadata FROM workflow_checkpoints WHERE workspace_id = $1 AND run_id = $2 ORDER BY sequence ASC`, [workspaceId, workflowRunId]);
       const graphNodes = (configNodes && configNodes.length > 0 ? configNodes : graph.definition.nodes) as string[];
       const waitingNodes = new Set(['collect_signals', 'human_review']);
-      const buildState = (rows: Array<{ state?: any }>) => {
+      const buildState = (rows: Array<{ state?: any; node_key?: string | null; metadata?: any }>) => {
         let s: Record<string, unknown> = { refs: { definitionId: (def as any).id, runId: workflowRunId } };
         for (const row of rows) {
+          if (row?.metadata?.saver === 'langgraph') continue;
+          if (typeof row?.node_key === 'string' && row.node_key.startsWith('langgraph:')) continue;
           if (row?.state && typeof row.state === 'object') s = { ...s, ...(row.state as Record<string, unknown>) };
         }
         return s;
@@ -63,10 +65,30 @@ export async function handleWorkflowRunRequested(params: { workspaceId: string; 
         return { workflowRunId, status: 'succeeded', graphKey, runtime: 'langgraph' };
       }
       const done = new Set<string>();
-      for (const r of existing as Array<{ node_key: string | null; metadata?: any }>) {
+      for (const r of existing as Array<{ node_key: string | null; metadata?: any; state?: any }>) {
         if (!r?.node_key) continue;
-        if (r?.metadata?.waitingFor) { done.delete(r.node_key); continue; }
-        if (r?.metadata?.completed === true || (!r.node_key.startsWith('langgraph:') && r.node_key !== 'start')) done.add(r.node_key);
+        if (r?.node_key.startsWith('langgraph:')) continue;
+        if (r?.metadata?.waitingFor) {
+          if (r.node_key === 'human_review') {
+            const approvalId = r?.state?.humanReviewApprovalId;
+            if (approvalId) {
+              const approval = await m.getRepository(AgentApproval).findOne({ where: { id: String(approvalId), workspaceId } as any });
+              const ast = String((approval as any)?.status ?? '');
+              if (ast === AgentApprovalStatus.APPROVED) { done.add(r.node_key); continue; }
+            }
+          }
+          if (r.node_key === 'collect_signals') {
+            const agentRunId = r?.state?.agentRunId;
+            if (agentRunId) {
+              const ar = await m.getRepository(AgentRun).findOne({ where: { id: String(agentRunId) } as any });
+              const st = String((ar as any)?.status ?? '');
+              if (st === 'succeeded') { done.add(r.node_key); continue; }
+            }
+          }
+          done.delete(r.node_key);
+          continue;
+        }
+        if (r?.metadata?.completed === true || r.node_key !== 'start') done.add(r.node_key);
       }
       let seq = nextSeq;
       let lastNode = (run as any).currentNode ?? 'start';

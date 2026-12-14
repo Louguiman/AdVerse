@@ -16,6 +16,9 @@ async function main() {
   const runId = randomUUID();
   const runId2 = randomUUID();
   const graph = createBuiltinGraph('content-research');
+  const discoveryDefId = randomUUID();
+  const discoveryRunId = randomUUID();
+  const discoveryGraph = createBuiltinGraph('opportunity-discovery');
 
   await withWorkspaceContext(AppDataSource, { workspaceId }, async (m) => {
     await m.query(
@@ -27,12 +30,20 @@ async function main() {
       [definitionId, workspaceId, `lg-spec-${definitionId.slice(0, 8)}`, 'LangGraph Spec', graph.definition.key],
     );
     await m.query(
+      `INSERT INTO workflow_definitions (id,workspace_id,key,name,graph_key) VALUES ($1,$2,$3,$4,$5)`,
+      [discoveryDefId, workspaceId, `lg-discovery-${discoveryDefId.slice(0, 8)}`, 'Discovery Spec', discoveryGraph.definition.key],
+    );
+    await m.query(
       `INSERT INTO workflow_runs (id,workspace_id,definition_id,status) VALUES ($1,$2,$3,'queued')`,
       [runId, workspaceId, definitionId],
     );
     await m.query(
       `INSERT INTO workflow_runs (id,workspace_id,definition_id,status) VALUES ($1,$2,$3,'queued')`,
       [runId2, workspaceId, definitionId],
+    );
+    await m.query(
+      `INSERT INTO workflow_runs (id,workspace_id,definition_id,status,input) VALUES ($1,$2,$3,'queued',$4::jsonb)`,
+      [discoveryRunId, workspaceId, discoveryDefId, JSON.stringify({ market: 'ai tools' })],
     );
   });
 
@@ -69,6 +80,38 @@ async function main() {
     );
     assert.equal(handledRows[0].status, 'succeeded');
     assert.equal(handledRows[0].output.langGraph, true);
+
+    const waiting = await handleWorkflowRunRequested({ workspaceId, workflowRunId: discoveryRunId });
+    assert.equal(waiting.status, 'waiting');
+    assert.equal((waiting as any).approvalId !== undefined || (waiting as any).waitingFor === undefined, true);
+    const waitingRows = await AppDataSource.query(
+      `SELECT status, output, current_node FROM workflow_runs WHERE workspace_id = $1 AND id = $2`,
+      [workspaceId, discoveryRunId],
+    );
+    assert.equal(waitingRows[0].status, 'waiting');
+    assert.equal(waitingRows[0].current_node, 'human_review');
+    assert.equal(waitingRows[0].output.waitingFor, 'approval');
+    assert.ok(waitingRows[0].output.approvalId);
+
+    await withWorkspaceContext(AppDataSource, { workspaceId }, async (m) => {
+      await m.query(
+        `UPDATE agent_approvals SET status='approved', decided_by=$3, decision_reason='ok', decided_at=now() WHERE workspace_id=$1 AND id=$2`,
+        [workspaceId, waitingRows[0].output.approvalId, null],
+      );
+      await m.query(
+        `UPDATE workflow_runs SET status='queued', updated_at=now() WHERE workspace_id=$1 AND id=$2`,
+        [workspaceId, discoveryRunId],
+      );
+    });
+
+    const resumed = await handleWorkflowRunRequested({ workspaceId, workflowRunId: discoveryRunId });
+    assert.equal(resumed.status, 'succeeded');
+    const resumedRows = await AppDataSource.query(
+      `SELECT status, output FROM workflow_runs WHERE workspace_id = $1 AND id = $2`,
+      [workspaceId, discoveryRunId],
+    );
+    assert.equal(resumedRows[0].status, 'succeeded');
+    assert.equal(resumedRows[0].output.langGraph, true);
 
     console.log('langgraph runtime spec: OK');
   } finally {
