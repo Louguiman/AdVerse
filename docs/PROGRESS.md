@@ -36,7 +36,7 @@
 | P1 | Asset Factory | P0 | [~] | 80% (schema+API+verify+rollback+isolation+config/publish-gate/audit tests) |
 | P2 | Publisher Runtime | P0 | [~] | 75% (resolver + Next runtime + SEO routes + e2e + deploy docs) |
 | P3 | OI Hardening | P1 | [~] | 78% (MVP + provider boundary + DLQ/replay + stuck-outbox reconciler) |
-| P4 | Agent Runtime & Orchestration | P1 | [~] | 50% (registry/gateway/runs/tools/approvals/workflows/memory/budget-kill-switches; LangGraph and control-center pending) |
+| P4 | Agent Runtime & Orchestration | P1 | [~] | 58% (registry/gateway/runs/tools/approvals/workflows/memory/budget-kill-switches + LangGraph/Postgres checkpointer for non-interrupt graphs; interrupt workflows and control-center pending) |
 | P5 | Monetization & Revenue Engine | P1 | [ ] | 0% |
 | P6 | Analytics & Portfolio Intelligence | P2 | [ ] | 0% |
 | P7 | External Publisher Platform / SaaS | P2 | [ ] | 0% |
@@ -89,6 +89,7 @@
 
 ## Recent Progress
 
+- 2026-04-27: P4.5 LangGraph workflows: added `@langchain/langgraph` integration in the worker with a workspace-scoped `BaseCheckpointSaver` backed by `workflow_checkpoints`, compiled state graphs with refs-only state and cancel/deadline/node guards, and routed non-interrupt graphs through LangGraph while approval/agent-run graphs remain on the deterministic resume-safe runner (`0749dfd`).
 - 2026-04-27: P3.4 stuck-outbox reconciler: added `processed_at` migration/entity, worker routes extracted, completed jobs mark outbox processed, stale queued events are checked against BullMQ and requeued (missing job) or finalized (completed/exhausted failures), periodic worker loop + `reconcile:outbox` CLI, and spec covers requeue/complete paths (`9dad2b9`, `94ae37d`).
 - 2026-04-27: P4.8 budgets/kill switches: added/applied `1730000015000-CreateAgentOpsPolicies.ts` and workspace-scoped `agent_ops_policies`; API exposes policy get/upsert and daily usage endpoints, creates reject blocked runs (workspace/agent/provider kill switch and daily/provider/run budgets), and `apps/agent-runtime` re-checks policy before execution, uses decimal-safe budget conversion, and records `agent_run.blocked` + outbox; integration covers workspace/agent/budget blocks and usage (`7af5653`, `2d6b347`).
 - 2026-04-27: P4.7 memory/evidence foundation: added/applied `1730000014000-CreateAgentMemory.ts` with `agent_memory_items/versions/embeddings/sources/access_logs` (workspace RLS, pgvector, provenance/confidence/freshness/expiry); API exposes workspace-scoped ingest/list/detail/version/status/query/access-log endpoints, filters asset/sensitivity/status/expiry before semantic rank, excludes instruction rows from retrieval, records conflicts and access decisions, and integration covers versioning, retrieval filtering, instruction exclusion, and archival (`b07d1cd`, `78939c6`).
