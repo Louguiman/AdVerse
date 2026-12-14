@@ -36,7 +36,7 @@
 | P1 | Asset Factory | P0 | [~] | 80% (schema+API+verify+rollback+isolation+config/publish-gate/audit tests) |
 | P2 | Publisher Runtime | P0 | [~] | 75% (resolver + Next runtime + SEO routes + e2e + deploy docs) |
 | P3 | OI Hardening | P1 | [~] | 72% (MVP + provider boundary + DLQ/replay tests) |
-| P4 | Agent Runtime & Orchestration | P1 | [~] | 30% (registry/contracts/domain/policy + AI Gateway package; runtime/eval wiring pending) |
+| P4 | Agent Runtime & Orchestration | P1 | [~] | 45% (registry/gateway/runs/tools/approvals/workflows + memory foundation; LangGraph and control-center pending) |
 | P5 | Monetization & Revenue Engine | P1 | [ ] | 0% |
 | P6 | Analytics & Portfolio Intelligence | P2 | [ ] | 0% |
 | P7 | External Publisher Platform / SaaS | P2 | [ ] | 0% |
@@ -89,6 +89,7 @@
 
 ## Recent Progress
 
+- 2026-04-27: P4.7 memory/evidence foundation: added/applied `1730000014000-CreateAgentMemory.ts` with `agent_memory_items/versions/embeddings/sources/access_logs` (workspace RLS, pgvector, provenance/confidence/freshness/expiry); API exposes workspace-scoped ingest/list/detail/version/status/query/access-log endpoints, filters asset/sensitivity/status/expiry before semantic rank, excludes instruction rows from retrieval, records conflicts and access decisions, and integration covers versioning, retrieval filtering, instruction exclusion, and archival (`b07d1cd`, `78939c6`).
 - 2026-04-27: P3.4 job control hardening: API intelligence jobs gained retry/cancel endpoints (workspace/RBAC; retry requeues outbox, cancelled retryable); worker publishBatch skips dead-lettered outbox rows; integration spec covers cancel+retry (`9ab5461`).
 - 2026-04-27: P3.4 DLQ ops: added workspace-scoped dead-letter list/replay API (`GET/POST /api/v1/intelligence/dead-letters(/replay)`) with audit; integration spec covers list+replay (`16dec9f`, `d6b16c4`, `49683b1`).
 - 2026-04-27: P4.4 tool registry/authz foundation: added `agent_tool_calls` (+approval_id migration, workspace RLS/idempotency) and `POST /api/v1/agents/tools/:toolKey/execute` with workspace authz, tool-status/run checks, JSON-schema input validation, agent-policy approval/risk gate, builtin read-only handlers, redacted input/output, audit, and idempotent dedupe; run inspector includes tool calls; integration covers low-risk success+dedupe and high-risk approval-required denial (`20bc906`, `942a5c6`, `74c203c`).
