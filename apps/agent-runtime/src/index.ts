@@ -1,13 +1,36 @@
 import { AIGateway, InMemoryBudgetGuard, createAdaptersFromEnv, DEFAULT_REGISTRY } from '@adverse/ai-gateway';
 import { createHash } from 'node:crypto';
-import { AgentRun, AgentRunStatus, AgentRunStepStatus, AgentMessageRole, AgentVersion, AgentDefinition, AgentModelPolicy, AgentRunStep, AgentRunMessage, AgentRunUsage, AgentRunEvidence, AgentToolDefinition, AgentToolCall, AgentApproval, AgentApprovalEvent, AgentApprovalStatus, AuditLog, OutboxEvent, withWorkspaceContext } from '@adverse/database';
-import { canExecuteToolNow } from '@adverse/agent-policy';
+import { AgentRun, AgentRunStatus, AgentRunStepStatus, AgentMessageRole, AgentVersion, AgentDefinition, AgentModelPolicy, AgentRunStep, AgentRunMessage, AgentRunUsage, AgentRunEvidence, AgentToolDefinition, AgentToolCall, AgentApproval, AgentApprovalEvent, AgentApprovalStatus, AgentOpsPolicy, AuditLog, OutboxEvent, withWorkspaceContext } from '@adverse/database';
+import { canExecuteToolNow, decimalUsdToMicros, evaluateAgentOpsRun } from '@adverse/agent-policy';
 import { validateJsonSchema } from '@adverse/ai-gateway';
 export type RunDataSource = any;
 
 function asText(input: unknown): string {
   if (typeof input === 'string') return input;
   try { return JSON.stringify(input ?? {}); } catch { return String(input ?? ''); }
+}
+
+function startOfUtcDay(): Date {
+  const date = new Date();
+  date.setUTCHours(0, 0, 0, 0);
+  return date;
+}
+
+async function readDailySpend(m: any, workspaceId: string) {
+  const rows = await m.query(
+    `SELECT provider, cost_micros_usd::text AS cost FROM agent_run_usage
+     WHERE workspace_id = $1 AND created_at >= $2`,
+    [workspaceId, startOfUtcDay()],
+  ) as Array<{ provider: string | null; cost: string | null }>;
+  let total = 0n;
+  const byProvider: Record<string, bigint> = {};
+  for (const row of rows) {
+    const cost = BigInt(row.cost ?? '0');
+    const provider = String(row.provider ?? 'unknown');
+    total += cost;
+    byProvider[provider] = (byProvider[provider] ?? 0n) + cost;
+  }
+  return { total, byProvider };
 }
 
 export interface RunAgentParams {
@@ -37,7 +60,38 @@ export async function executeAgentRun(params: RunAgentParams) {
     if (!version) throw new Error(`Agent version not found for run ${runId}`);
     const def = (run as any).agentDefinitionId ? await m.getRepository(AgentDefinition).findOne({ where: { id: (run as any).agentDefinitionId } as any }) : null;
     const policy = (version as any).modelPolicyId ? await m.getRepository(AgentModelPolicy).findOne({ where: { id: (version as any).modelPolicyId } as any }) : null;
-    const maxCostMicros = policy?.maxCostPerRun != null ? Math.round(Number((policy as any).maxCostPerRun) * 1_000_000) : (params.maxCostMicrosUsd ?? Number(process.env.AGENT_RUN_MAX_COST_MICROS_USD ?? 50_000));
+    const provider = policy ? String((policy as any).provider ?? 'unknown') : null;
+    const opsRow = await m.getRepository(AgentOpsPolicy).findOne({ where: { workspaceId } as any });
+    const spend = await readDailySpend(m, workspaceId);
+    const decision = evaluateAgentOpsRun({
+      policy: opsRow ? {
+        runtimeEnabled: (opsRow as any).runtimeEnabled,
+        workspaceKillSwitch: (opsRow as any).workspaceKillSwitch,
+        agentKillSwitches: ((opsRow as any).agentKillSwitches ?? {}) as Record<string, boolean>,
+        providerKillSwitches: ((opsRow as any).providerKillSwitches ?? {}) as Record<string, boolean>,
+        dailyCostLimitMicrosUsd: (opsRow as any).dailyCostLimitMicrosUsd ?? null,
+        providerDailyCostLimitsMicrosUsd: ((opsRow as any).providerDailyCostLimitsMicrosUsd ?? {}) as Record<string, string>,
+        maxCostPerRunMicrosUsd: (opsRow as any).maxCostPerRunMicrosUsd ?? null,
+        maxConcurrentRuns: (opsRow as any).maxConcurrentRuns ?? null,
+      } : null,
+      agentId: String((run as any).agentDefinitionId),
+      provider,
+      dailySpendMicrosUsd: spend.total,
+      providerSpendMicrosUsd: provider ? (spend.byProvider[provider] ?? 0n) : 0n,
+    });
+    if (!decision.allowed) {
+      const error = `agent run blocked: ${decision.reason}`;
+      await runRepo.update({ id: runId } as any, { status: AgentRunStatus.FAILED, error, finishedAt: new Date() } as any);
+      await m.getRepository(AuditLog).insert({ workspaceId, actorId: (run as any).requestedBy ?? null, action: 'agent_run.blocked', resourceType: 'agent_run', resourceId: runId, metadata: { reason: decision.reason } } as any);
+      await m.getRepository(OutboxEvent).insert({ workspaceId, eventType: 'agent.run_blocked', aggregateType: 'agent_run', aggregateId: runId, payload: { workspaceId, runId, reason: decision.reason } } as any);
+      return { runId, status: 'failed', error, blocked: true };
+    }
+    const budgetCandidates = [
+      decimalUsdToMicros((policy as any)?.maxCostPerRun ?? null),
+      BigInt(String(params.maxCostMicrosUsd ?? process.env.AGENT_RUN_MAX_COST_MICROS_USD ?? 50_000)),
+      decision.remainingMicrosUsd,
+    ].filter((value): value is bigint => value != null);
+    const budgetMicros = budgetCandidates.reduce((lowest, value) => (value < lowest ? value : lowest));
     const maxOutputTokens = (policy as any)?.maxOutputTokens ?? undefined;
     const preferredModel = policy ? `${String((policy as any).provider ?? 'mock')}:${String((policy as any).model ?? 'mock-v1')}` : 'mock:mock-v1';
     const model = policy ? String((policy as any).model ?? 'mock-v1') : 'mock-v1';
@@ -64,7 +118,7 @@ export async function executeAgentRun(params: RunAgentParams) {
     await msgRepo.save({ workspaceId, runId, stepId: (step as any).id, sequence: seq++, role: AgentMessageRole.USER, content: user, payload: {} } as any);
 
     try {
-      const gateway = new AIGateway({ adapters: createAdaptersFromEnv(process.env), registry: DEFAULT_REGISTRY, budget: new InMemoryBudgetGuard(BigInt(Math.max(0, maxCostMicros))), timeoutMs: maxMs });
+      const gateway = new AIGateway({ adapters: createAdaptersFromEnv(process.env), registry: DEFAULT_REGISTRY, budget: new InMemoryBudgetGuard(budgetMicros < 0n ? 0n : budgetMicros), timeoutMs: maxMs });
       const result = await gateway.execute(
         {
           model,

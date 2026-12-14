@@ -401,6 +401,28 @@ async function main() {
     const activated = await req(base, `/api/v1/agents/${agentBody.id}/versions/${version1Body.id}/activate`, { method:'POST', headers: authz });
     assert.equal(activated.status, 201);
     assert.equal((activated.body as { status: string }).status, 'active');
+
+    const opsDefault = await req(base, '/api/v1/agent-ops/policy', { headers: authz });
+    assert.equal(opsDefault.status, 200);
+    assert.equal((opsDefault.body as { runtimeEnabled: boolean }).runtimeEnabled, true);
+    const opsKillWorkspace = await req(base, '/api/v1/agent-ops/policy', { method:'PUT', headers: authz, body: JSON.stringify({ workspaceKillSwitch:true }) });
+    assert.equal(opsKillWorkspace.status, 200);
+    const blockedByWorkspace = await req(base, `/api/v1/agents/${agentBody.id}/runs`, { method:'POST', headers: authz, body: JSON.stringify({ goal:'blocked', idempotencyKey:`blocked-workspace-${Date.now()}` }) });
+    assert.equal(blockedByWorkspace.status, 400);
+    const opsKillAgent = await req(base, '/api/v1/agent-ops/policy', { method:'PUT', headers: authz, body: JSON.stringify({ workspaceKillSwitch:false, agentKillSwitches:{ [agentBody.id]:true } }) });
+    assert.equal(opsKillAgent.status, 200);
+    const blockedByAgent = await req(base, `/api/v1/agents/${agentBody.id}/runs`, { method:'POST', headers: authz, body: JSON.stringify({ goal:'blocked', idempotencyKey:`blocked-agent-${Date.now()}` }) });
+    assert.equal(blockedByAgent.status, 400);
+    const opsBudget = await req(base, '/api/v1/agent-ops/policy', { method:'PUT', headers: authz, body: JSON.stringify({ agentKillSwitches:{ [agentBody.id]:false }, dailyCostLimitMicrosUsd:'0' }) });
+    assert.equal(opsBudget.status, 200);
+    const blockedByBudget = await req(base, `/api/v1/agents/${agentBody.id}/runs`, { method:'POST', headers: authz, body: JSON.stringify({ goal:'blocked', idempotencyKey:`blocked-budget-${Date.now()}` }) });
+    assert.equal(blockedByBudget.status, 400);
+    const opsRestored = await req(base, '/api/v1/agent-ops/policy', { method:'PUT', headers: authz, body: JSON.stringify({ dailyCostLimitMicrosUsd:null, maxConcurrentRuns:null }) });
+    assert.equal(opsRestored.status, 200);
+    const opsUsage = await req(base, '/api/v1/agent-ops/usage', { headers: authz });
+    assert.equal(opsUsage.status, 200);
+    assert.equal(typeof (opsUsage.body as { totalMicrosUsd: string }).totalMicrosUsd, 'string');
+
     const agentRun = await req(base, `/api/v1/agents/${agentBody.id}/runs`, { method:'POST', headers: authz, body: JSON.stringify({ goal:'assess', input:{ market:'AI tools' }, idempotencyKey:`run-${Date.now()}` }) });
     assert.equal(agentRun.status, 202);
     const agentRunBody = agentRun.body as { accepted: boolean; runId: string; eventId: string; status: string };

@@ -18,6 +18,7 @@ import { PublicSiteModule } from './modules/public-site/public-site.module';
 import { AgentRegistryModule } from './modules/agent-registry/agent-registry.module';
 import { WorkflowsModule } from './modules/workflows/workflows.module';
 import { AgentMemoryModule } from './modules/agent-memory/agent-memory.module';
+import { AgentOpsModule } from './modules/agent-ops/agent-ops.module';
 import { getApiEnv } from './config/env';
 
 @Module({
@@ -48,6 +49,7 @@ import { getApiEnv } from './config/env';
     AgentRegistryModule,
     WorkflowsModule,
     AgentMemoryModule,
+    AgentOpsModule,
   ],
 })
 export class AppModule {}

@@ -33,10 +33,11 @@ import { UpdateAgentEvaluationResultDto } from './dto/update-agent-evaluation-re
 import { CreateAgentToolDto } from './dto/create-agent-tool.dto';
 import { CreateAgentModelPolicyDto } from './dto/create-agent-model-policy.dto';
 import { CreateAgentPromptDto } from './dto/create-agent-prompt.dto';
+import { AgentOpsService } from '../agent-ops/agent-ops.service';
 
 @Injectable()
 export class AgentRegistryService {
-  constructor(private readonly dataSource: DataSource) {}
+  constructor(private readonly dataSource: DataSource, private readonly agentOps: AgentOpsService) {}
 
   async listDefinitions(workspaceId: string) {
     return withWorkspaceContext(this.dataSource, { workspaceId }, (m) =>
@@ -769,7 +770,13 @@ export class AgentRegistryService {
         const existing = await runRepo.findOne({ where: { workspaceId, idempotencyKey: idem } as any });
         if (existing) return { accepted: true, deduped: true, runId: (existing as any).id, status: (existing as any).status };
       }
-      const maxConcurrent = Number(process.env.AGENT_RUN_MAX_CONCURRENT ?? 5);
+      const modelPolicy = (version as any).modelPolicyId
+        ? await m.getRepository(AgentModelPolicy).findOne({ where: { id: (version as any).modelPolicyId } as any })
+        : null;
+      const provider = modelPolicy ? String((modelPolicy as any).provider ?? 'unknown') : null;
+      const decision = await this.agentOps.evaluateRun(workspaceId, agentId, provider);
+      if (!decision.allowed) throw new BadRequestException(`Agent run blocked: ${decision.reason}`);
+      const maxConcurrent = decision.policy.maxConcurrentRuns ?? Number(process.env.AGENT_RUN_MAX_CONCURRENT ?? 5);
       const activeCount = await runRepo.count({ where: [
         { workspaceId, agentDefinitionId: agentId, status: AgentRunStatus.QUEUED } as any,
         { workspaceId, agentDefinitionId: agentId, status: AgentRunStatus.RUNNING } as any,
