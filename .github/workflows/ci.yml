@@ -74,6 +74,8 @@ jobs:
         run: pnpm --filter @adverse/worker test:provider
       - name: Worker outbox tests
         run: pnpm --filter @adverse/worker test:outbox
+      - name: Worker LangGraph tests
+        run: pnpm --filter @adverse/worker test:langgraph
       - name: AI Gateway tests
         run: pnpm --filter @adverse/ai-gateway test
       - name: Agent graph tests
