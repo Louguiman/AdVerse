@@ -1,5 +1,6 @@
 import {
   Annotation,
+  Command,
   END,
   START,
   StateGraph,
@@ -22,11 +23,20 @@ const WorkflowState = Annotation.Root({
   }),
 });
 
+export interface LangGraphInterrupt {
+  node: string;
+  id?: string;
+  value: Record<string, unknown>;
+}
+
 export interface LangGraphWorkflowResult {
-  status: 'succeeded' | 'cancelled';
+  status: 'succeeded' | 'cancelled' | 'waiting';
   node: string;
   data: Record<string, unknown>;
+  interrupts?: LangGraphInterrupt[];
 }
+
+export type WorkflowNodeExecutor = (state: Record<string, unknown>) => Promise<Record<string, unknown>>;
 
 export async function runLangGraphWorkflow(params: {
   workspaceId: string;
@@ -37,8 +47,10 @@ export async function runLangGraphWorkflow(params: {
   deadlineAt: number | null;
   initialState: Record<string, unknown>;
   isCancelled: () => Promise<boolean>;
+  resume?: unknown;
+  handlers?: Record<string, WorkflowNodeExecutor>;
 }): Promise<LangGraphWorkflowResult> {
-  const { workspaceId, workflowRunId, graph, nodes, maxNodes, deadlineAt, initialState, isCancelled } = params;
+  const { workspaceId, workflowRunId, graph, nodes, maxNodes, deadlineAt, initialState, isCancelled, resume, handlers } = params;
   if (nodes.length === 0) return { status: 'succeeded', node: '', data: initialState };
 
   const checkpointer = new PostgresWorkflowCheckpointer(workspaceId);
@@ -52,13 +64,16 @@ export async function runLangGraphWorkflow(params: {
       if (deadlineAt && Date.now() > deadlineAt) throw new Error('Workflow deadline exceeded');
       if (executed >= maxNodes) throw new Error('Workflow max node limit exceeded');
       executed += 1;
-      const next = await graph.runNode(node, {
-        workspaceId,
-        runId: workflowRunId,
-        graphKey: graph.definition.key,
-        node,
-        state: state.data,
-      });
+      const handler = handlers?.[node];
+      const next = handler
+        ? await handler(state.data)
+        : await graph.runNode(node, {
+            workspaceId,
+            runId: workflowRunId,
+            graphKey: graph.definition.key,
+            node,
+            state: state.data,
+          });
       return { data: next, node, steps: 1 };
     });
   }
@@ -68,21 +83,29 @@ export async function runLangGraphWorkflow(params: {
   builder.addEdge(nodes[nodes.length - 1], END);
 
   const compiled = builder.compile({ checkpointer, name: graph.definition.key });
-  const baseConfig = {
+  const config = {
     configurable: {
       thread_id: workflowRunId,
       workspaceId,
-      ...(latestCheckpointId ? { checkpoint_id: latestCheckpointId } : {}),
     },
     recursionLimit: Math.max(maxNodes + 2, 10),
   };
-  const current = latestCheckpointId
-    ? await checkpointer.getTuple(baseConfig)
-    : undefined;
-  const input = current
-    ? current.checkpoint.channel_values
-    : { data: initialState, node: '', steps: 0 };
-  const result = await compiled.invoke(input as typeof WorkflowState.State, baseConfig);
+  const current = await checkpointer.getTuple(config);
+  const input = resume !== undefined
+    ? new Command({ resume })
+    : current
+      ? current.checkpoint.channel_values
+      : { data: initialState, node: '', steps: 0 };
+  const result = await compiled.invoke(input as never, config);
+  const state = await compiled.getState(config);
+  const interrupts = (state.tasks ?? []).flatMap((task) => (task.interrupts ?? []).map((interrupt) => ({
+    node: task.name,
+    id: interrupt.id,
+    value: (interrupt.value ?? {}) as Record<string, unknown>,
+  })));
+  if (interrupts.length > 0) {
+    return { status: 'waiting', node: result.node, data: result.data, interrupts };
+  }
   if (await isCancelled()) return { status: 'cancelled', node: result.node, data: result.data };
   return { status: 'succeeded', node: result.node, data: result.data };
 }

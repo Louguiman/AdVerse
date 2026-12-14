@@ -30,11 +30,14 @@ export async function handleWorkflowRunRequested(params: { workspaceId: string; 
       const existing = await m.query(`SELECT node_key, state, metadata FROM workflow_checkpoints WHERE workspace_id = $1 AND run_id = $2 ORDER BY sequence ASC`, [workspaceId, workflowRunId]);
       const graphNodes = (configNodes && configNodes.length > 0 ? configNodes : graph.definition.nodes) as string[];
       const waitingNodes = new Set(['collect_signals', 'human_review']);
-      if (!graphNodes.some((node) => waitingNodes.has(node))) {
-        let initialState: Record<string, unknown> = { refs: { definitionId: (def as any).id, runId: workflowRunId } };
-        for (const row of existing as Array<{ state?: any }>) {
-          if (row?.state && typeof row.state === 'object') initialState = { ...initialState, ...(row.state as Record<string, unknown>) };
+      const buildState = (rows: Array<{ state?: any }>) => {
+        let s: Record<string, unknown> = { refs: { definitionId: (def as any).id, runId: workflowRunId } };
+        for (const row of rows) {
+          if (row?.state && typeof row.state === 'object') s = { ...s, ...(row.state as Record<string, unknown>) };
         }
+        return s;
+      };
+      if (!graphNodes.some((node) => waitingNodes.has(node))) {
         const result = await runLangGraphWorkflow({
           workspaceId,
           workflowRunId,
@@ -42,7 +45,7 @@ export async function handleWorkflowRunRequested(params: { workspaceId: string; 
           nodes: graphNodes,
           maxNodes,
           deadlineAt,
-          initialState,
+          initialState: buildState(existing as Array<{ state?: any }>),
           isCancelled: async () => {
             const fresh = await runRepo.findOne({ where: { id: workflowRunId } as any });
             return !!fresh && String((fresh as any).status) === 'cancelled';
