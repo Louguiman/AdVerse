@@ -54,7 +54,7 @@ export async function runLangGraphWorkflow(params: {
   if (nodes.length === 0) return { status: 'succeeded', node: '', data: initialState };
 
   const checkpointer = new PostgresWorkflowCheckpointer(workspaceId);
-  const latestCheckpointId = await checkpointer.latestCheckpointId(workflowRunId);
+  const runId = workflowRunId.includes(':s') ? workflowRunId.split(':s')[0] : workflowRunId;
   let executed = 0;
   const builder = new StateGraph<typeof WorkflowState.spec, typeof WorkflowState.State, typeof WorkflowState.Update, string>(WorkflowState);
 
@@ -86,6 +86,7 @@ export async function runLangGraphWorkflow(params: {
   const config = {
     configurable: {
       thread_id: workflowRunId,
+      workflow_run_id: runId,
       workspaceId,
     },
     recursionLimit: Math.max(maxNodes + 2, 10),
