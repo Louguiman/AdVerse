@@ -122,7 +122,14 @@ export async function handleWorkflowRunRequested(params: { workspaceId: string; 
             }
             state = result.data;
             lastNode = result.node || segment[segment.length - 1];
-            for (const n of segment) done.add(n);
+            for (const n of segment) {
+              if (!done.has(n)) {
+                await m.getRepository(WorkflowCheckpoint).save({ workspaceId, runId: workflowRunId, sequence: seq++, nodeKey: n, state: { ...state, node: n }, metadata: { graphKey, completed: true, langGraphSegment: segmentIndex } } as any);
+                done.add(n);
+              }
+            }
+          } else {
+            lastNode = segment[segment.length - 1] ?? lastNode;
           }
           segmentIndex += 1;
           continue;
