@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import type { Queue } from 'bullmq';
 import { AppDataSource } from '@adverse/database';
 import { recordOutboxFailure, replayDeadLetters } from './outbox-failures';
+import { reconcileStuckEvents } from './outbox-reconciler';
+import { QUEUES } from './queues/routes';
 
 async function insertWorkspace(workspaceId: string, slug: string) {
   await AppDataSource.query(
@@ -20,9 +23,17 @@ async function insertEvent(id: string, workspaceId: string, eventType: string, d
 
 async function readEvent(id: string) {
   return (await AppDataSource.query(
-    'SELECT published_at,attempts,dead_lettered_at,dead_letter_reason,last_error FROM outbox_events WHERE id=$1',
+    'SELECT published_at,processed_at,attempts,dead_lettered_at,dead_letter_reason,last_error FROM outbox_events WHERE id=$1',
     [id],
   ))[0];
+}
+
+async function insertStuckEvent(id: string, workspaceId: string, eventType: string) {
+  await AppDataSource.query(
+    `INSERT INTO outbox_events (id,workspace_id,event_type,aggregate_type,aggregate_id,payload,published_at,attempts)
+     VALUES ($1,$2,$3,'test',$1,'{}'::jsonb,$4,1)`,
+    [id, workspaceId, eventType, new Date(Date.now() - 120_000)],
+  );
 }
 
 async function main() {
@@ -77,6 +88,38 @@ async function main() {
     assert.ok(dead.dead_lettered_at);
     assert.equal(dead.dead_letter_reason, 'final failure');
     assert.equal(dead.last_error, 'final failure');
+
+    const eStuck = randomUUID();
+    const typeStuck = `test.reconcile.${eStuck.slice(0, 8)}`;
+    await insertStuckEvent(eStuck, wsA, typeStuck);
+    const added: string[] = [];
+    let jobState: string | null = null;
+    const fakeQueue = {
+      getJob: async () => (jobState === null ? null : {
+        getState: async () => jobState,
+        attemptsMade: 3,
+        opts: { attempts: 3 },
+        failedReason: 'boom',
+      }),
+      add: async (_name: string, _data: unknown, opts: { jobId: string }) => {
+        added.push(opts.jobId);
+        return {};
+      },
+    } as unknown as Queue;
+    const queues = { [QUEUES.events]: fakeQueue } as Record<string, Queue>;
+    const firstPass = await reconcileStuckEvents(queues, { staleAfterMs: 60_000, limit: 50 });
+    assert.ok(firstPass.requeued >= 1);
+    assert.ok(added.includes(eStuck));
+    assert.equal((await readEvent(eStuck)).attempts, 2);
+
+    await AppDataSource.query(
+      `UPDATE outbox_events SET published_at = $2, processed_at = NULL WHERE id = $1`,
+      [eStuck, new Date(Date.now() - 120_000)],
+    );
+    jobState = 'completed';
+    const secondPass = await reconcileStuckEvents(queues, { staleAfterMs: 60_000, limit: 50 });
+    assert.ok(secondPass.completed >= 1);
+    assert.ok((await readEvent(eStuck)).processed_at);
 
     console.log('outbox failure spec: OK');
   } finally {

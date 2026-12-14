@@ -10,6 +10,7 @@
     "start": "node dist/main.js",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "replay:dead-letters": "ts-node src/replay-dead-letters.ts",
+    "reconcile:outbox": "ts-node src/reconcile-stuck-outbox.ts",
     "test:provider": "ts-node --transpile-only src/intelligence/providers/provider.spec.ts",
     "test:outbox": "ts-node --transpile-only src/outbox-failures.spec.ts"
   },

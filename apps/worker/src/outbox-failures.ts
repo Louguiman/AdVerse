@@ -15,7 +15,7 @@ export async function recordOutboxFailure(workspaceId: string | null, eventId: s
 }
 
 export async function clearOutboxError(workspaceId: string | null, eventId: string): Promise<void> {
-  const sql = `UPDATE outbox_events SET last_error = NULL WHERE id = $1`;
+  const sql = `UPDATE outbox_events SET last_error = NULL, processed_at = now() WHERE id = $1`;
   if (workspaceId) {
     await withWorkspaceContext(AppDataSource, { workspaceId }, async (m) => m.query(sql, [eventId]));
     return;
@@ -37,10 +37,11 @@ export async function replayDeadLetters(options: { workspaceId: string; eventTyp
          FOR UPDATE SKIP LOCKED
        )
        UPDATE outbox_events o
-         SET published_at = NULL,
-             attempts = 0,
-             last_error = NULL,
-             dead_lettered_at = NULL,
+          SET published_at = NULL,
+              processed_at = NULL,
+              attempts = 0,
+              last_error = NULL,
+              dead_lettered_at = NULL,
              dead_letter_reason = NULL
        FROM candidates c
        WHERE o.id = c.id

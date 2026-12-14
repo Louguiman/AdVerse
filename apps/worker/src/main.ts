@@ -7,6 +7,9 @@ import { handleCollectSignals, handleCompetitorAnalysis, handleEvaluateOpportuni
 import { handleAgentRunRequested } from './agent-runs';
 import { handleWorkflowRunRequested } from './workflows';
 import { clearOutboxError, recordOutboxFailure } from './outbox-failures';
+import { createQueues } from './queues/create';
+import { QUEUES, queueForEvent } from './queues/routes';
+import { reconcileStuckEvents } from './outbox-reconciler';
 
 type OutboxRow = {
   id: string;
@@ -19,33 +22,11 @@ type OutboxRow = {
 };
 
 const redisUrl = process.env.REDIS_URL ?? 'redis://localhost:6379';
-const QUEUES = {
-  events: 'adverse-events',
-  signalCollection: 'signal-collection',
-  keywordEnrichment: 'keyword-enrichment',
-  competitorAnalysis: 'competitor-analysis',
-  marketEstimation: 'market-estimation',
-  opportunityScoring: 'opportunity-scoring',
-  agentRuns: 'agent-runs',
-  workflowRuns: 'workflow-runs',
-} as const;
-
-function queueForEvent(eventType: string): string {
-  if (eventType === 'signal.collect_requested') return QUEUES.signalCollection;
-  if (eventType === 'keyword.enrich_requested') return QUEUES.keywordEnrichment;
-  if (eventType === 'competitor.analyze_requested') return QUEUES.competitorAnalysis;
-  if (eventType === 'market.estimate_requested') return QUEUES.marketEstimation;
-  if (eventType === 'opportunity.evaluate_requested') return QUEUES.opportunityScoring;
-  if (eventType === 'agent.run_requested') return QUEUES.agentRuns;
-  if (eventType === 'workflow.run_requested') return QUEUES.workflowRuns;
-  return QUEUES.events;
-}
-
 async function main() {
   if (!AppDataSource.isInitialized) await AppDataSource.initialize();
 
   const connection = new IORedis(redisUrl, { maxRetriesPerRequest: null });
-  const queues = Object.fromEntries(Object.values(QUEUES).map((name) => [name, new Queue(name, { connection })])) as Record<string, Queue>;
+  const queues = createQueues(connection);
 
   const processor = async (job: any) => {
     const data = job.data as { eventId: string; eventType: string; aggregateType: string; aggregateId: string; workspaceId: string | null; payload?: any };
@@ -156,10 +137,18 @@ async function main() {
   console.log('ADVERSE worker started (outbox -> bullmq, multi-queue)');
 
   const intervalMs = Number(process.env.OUTBOX_POLL_MS ?? 2000);
+  const reconcileMs = Number(process.env.OUTBOX_RECONCILE_MS ?? 30_000);
+  const staleAfterMs = Number(process.env.OUTBOX_STALE_AFTER_MS ?? 60_000);
+  let lastReconcileAt = 0;
   for (;;) {
     try {
       const published = await publishBatch(queues);
       if (published === 0) await new Promise((r) => setTimeout(r, intervalMs));
+      if (Date.now() - lastReconcileAt >= reconcileMs) {
+        const result = await reconcileStuckEvents(queues, { staleAfterMs, limit: 50 });
+        if (result.scanned > 0) console.log('[outbox] reconciled', result);
+        lastReconcileAt = Date.now();
+      }
     } catch (err) {
       console.error('[worker] loop error', err);
       await new Promise((r) => setTimeout(r, intervalMs));
