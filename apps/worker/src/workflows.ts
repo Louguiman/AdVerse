@@ -66,16 +66,46 @@ export async function handleWorkflowRunRequested(params: { workspaceId: string; 
       for (const r of existing as Array<{ node_key: string | null; metadata?: any }>) {
         if (!r?.node_key) continue;
         if (r?.metadata?.waitingFor) { done.delete(r.node_key); continue; }
-        if (r?.metadata?.completed === true || r.node_key !== 'start') done.add(r.node_key);
+        if (r?.metadata?.completed === true || (!r.node_key.startsWith('langgraph:') && r.node_key !== 'start')) done.add(r.node_key);
       }
       let seq = nextSeq;
       let lastNode = (run as any).currentNode ?? 'start';
-      let state: Record<string, unknown> = { refs: { definitionId: (def as any).id, runId: workflowRunId } };
-      for (const r of existing as Array<{ state?: any }>) {
-        if (r?.state && typeof r.state === 'object') state = { ...state, ...(r.state as Record<string, unknown>) };
-      }
-      const nodeList = (configNodes && configNodes.length > 0 ? configNodes : graph.definition.nodes).filter((n: string) => !done.has(n));
-      for (const node of nodeList) {
+      let state = buildState(existing as Array<{ state?: any }>);
+      let segmentIndex = 0;
+      const isCancelled = async () => {
+        const fresh = await runRepo.findOne({ where: { id: workflowRunId } as any });
+        return !!fresh && String((fresh as any).status) === 'cancelled';
+      };
+      for (let i = 0; i < graphNodes.length; i += 1) {
+        const node = graphNodes[i];
+        if (!waitingNodes.has(node)) {
+          const segment: string[] = [];
+          while (i < graphNodes.length && !waitingNodes.has(graphNodes[i])) { segment.push(graphNodes[i]); i += 1; }
+          i -= 1;
+          const remaining = segment.filter((n) => !done.has(n));
+          if (remaining.length > 0) {
+            const result = await runLangGraphWorkflow({
+              workspaceId,
+              workflowRunId: `${workflowRunId}:s${segmentIndex}`,
+              graph,
+              nodes: segment,
+              maxNodes,
+              deadlineAt,
+              initialState: state,
+              isCancelled,
+            });
+            if (result.status === 'cancelled') {
+              await runRepo.update({ id: workflowRunId } as any, { status: 'cancelled', finishedAt: new Date() } as any);
+              return { workflowRunId, status: 'cancelled', skipped: true };
+            }
+            state = result.data;
+            lastNode = result.node || segment[segment.length - 1];
+            for (const n of segment) done.add(n);
+          }
+          segmentIndex += 1;
+          continue;
+        }
+        if (done.has(node)) { lastNode = node; continue; }
         if (seq - nextSeq >= maxNodes) throw new Error('Workflow max node limit exceeded');
         if (deadlineAt && Date.now() > deadlineAt) throw new Error('Workflow deadline exceeded');
         const fresh = await runRepo.findOne({ where: { id: workflowRunId } as any });
@@ -143,12 +173,10 @@ export async function handleWorkflowRunRequested(params: { workspaceId: string; 
             return { workflowRunId, status: 'waiting', approvalId: (approval as any).id };
           }
         }
-
-        state = await graph.runNode(node, { workspaceId, runId: workflowRunId, graphKey, node, state });
-        await m.getRepository(WorkflowCheckpoint).save({ workspaceId, runId: workflowRunId, sequence: seq++, nodeKey: node, state: { ...state, node }, metadata: { graphKey, completed: node === 'complete' } } as any);
+        done.add(node);
         lastNode = node;
       }
-      const output = { ok: true, graphKey, node: lastNode, refs: { definitionId: (def as any).id } };
+      const output = { ok: true, graphKey, node: lastNode, refs: { definitionId: (def as any).id }, langGraph: true };
       await runRepo.update({ id: workflowRunId } as any, { status: 'succeeded', currentNode: lastNode, output, finishedAt: new Date(), error: null } as any);
       await m.getRepository(AuditLog).insert({ workspaceId, actorId: (run as any).requestedBy ?? null, action: 'workflow_run.succeeded', resourceType: 'workflow_run', resourceId: workflowRunId, metadata: { graphKey } as any } as any);
       await m.getRepository(OutboxEvent).insert({ workspaceId, eventType: 'workflow.run_succeeded', aggregateType: 'workflow_run', aggregateId: workflowRunId, payload: { workspaceId, workflowRunId, definitionId: (run as any).definitionId, graphKey } as any } as any);
