@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { AppDataSource, AuditLog, OutboxEvent, WorkflowCheckpoint, WorkflowDefinition, WorkflowRun, AgentDefinition, AgentRun, AgentRunStatus, AgentApproval, AgentApprovalEvent, AgentApprovalStatus, withWorkspaceContext } from '@adverse/database';
 import { createBuiltinGraph } from '@adverse/agent-graph';
+import { runLangGraphWorkflow } from './langgraph-runtime';
 
 export async function handleWorkflowRunRequested(params: { workspaceId: string; workflowRunId: string }) {
   const { workspaceId, workflowRunId } = params;
@@ -27,6 +28,37 @@ export async function handleWorkflowRunRequested(params: { workspaceId: string; 
       const deadlineAt = deadlineAtRaw ? new Date(String(deadlineAtRaw)).getTime() : null;
       if (deadlineAt && Date.now() > deadlineAt) throw new Error('Workflow deadline exceeded');
       const existing = await m.query(`SELECT node_key, state, metadata FROM workflow_checkpoints WHERE workspace_id = $1 AND run_id = $2 ORDER BY sequence ASC`, [workspaceId, workflowRunId]);
+      const graphNodes = (configNodes && configNodes.length > 0 ? configNodes : graph.definition.nodes) as string[];
+      const waitingNodes = new Set(['collect_signals', 'human_review']);
+      if (!graphNodes.some((node) => waitingNodes.has(node))) {
+        let initialState: Record<string, unknown> = { refs: { definitionId: (def as any).id, runId: workflowRunId } };
+        for (const row of existing as Array<{ state?: any }>) {
+          if (row?.state && typeof row.state === 'object') initialState = { ...initialState, ...(row.state as Record<string, unknown>) };
+        }
+        const result = await runLangGraphWorkflow({
+          workspaceId,
+          workflowRunId,
+          graph,
+          nodes: graphNodes,
+          maxNodes,
+          deadlineAt,
+          initialState,
+          isCancelled: async () => {
+            const fresh = await runRepo.findOne({ where: { id: workflowRunId } as any });
+            return !!fresh && String((fresh as any).status) === 'cancelled';
+          },
+        });
+        if (result.status === 'cancelled') {
+          await runRepo.update({ id: workflowRunId } as any, { status: 'cancelled', finishedAt: new Date() } as any);
+          return { workflowRunId, status: 'cancelled', skipped: true };
+        }
+        const lastNode = result.node || graphNodes[graphNodes.length - 1];
+        const output = { ok: true, graphKey, node: lastNode, refs: { definitionId: (def as any).id }, langGraph: true };
+        await runRepo.update({ id: workflowRunId } as any, { status: 'succeeded', currentNode: lastNode, output, finishedAt: new Date(), error: null } as any);
+        await m.getRepository(AuditLog).insert({ workspaceId, actorId: (run as any).requestedBy ?? null, action: 'workflow_run.succeeded', resourceType: 'workflow_run', resourceId: workflowRunId, metadata: { graphKey, runtime: 'langgraph' } as any } as any);
+        await m.getRepository(OutboxEvent).insert({ workspaceId, eventType: 'workflow.run_succeeded', aggregateType: 'workflow_run', aggregateId: workflowRunId, payload: { workspaceId, workflowRunId, definitionId: (run as any).definitionId, graphKey, runtime: 'langgraph' } } as any);
+        return { workflowRunId, status: 'succeeded', graphKey, runtime: 'langgraph' };
+      }
       const done = new Set<string>();
       for (const r of existing as Array<{ node_key: string | null; metadata?: any }>) {
         if (!r?.node_key) continue;

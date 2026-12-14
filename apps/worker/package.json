@@ -12,13 +12,15 @@
     "replay:dead-letters": "ts-node src/replay-dead-letters.ts",
     "reconcile:outbox": "ts-node src/reconcile-stuck-outbox.ts",
     "test:provider": "ts-node --transpile-only src/intelligence/providers/provider.spec.ts",
-    "test:outbox": "ts-node --transpile-only src/outbox-failures.spec.ts"
+    "test:outbox": "ts-node --transpile-only src/outbox-failures.spec.ts",
+    "test:langgraph": "ts-node --transpile-only src/langgraph-runtime.spec.ts"
   },
   "dependencies": {
     "@adverse/agent-graph": "workspace:*",
     "@adverse/agent-runtime": "workspace:*",
     "@adverse/ai-gateway": "workspace:*",
     "@adverse/database": "workspace:*",
+    "@langchain/langgraph": "^1.8.0",
     "bullmq": "^5.34.8",
     "dotenv": "^16.4.7",
     "ioredis": "^5.4.2",

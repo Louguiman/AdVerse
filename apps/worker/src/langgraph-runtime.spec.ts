@@ -1,0 +1,85 @@
+import 'reflect-metadata';
+import 'dotenv/config';
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import type { CheckpointTuple } from '@langchain/langgraph';
+import { createBuiltinGraph } from '@adverse/agent-graph';
+import { AppDataSource, withWorkspaceContext } from '@adverse/database';
+import { PostgresWorkflowCheckpointer } from './langgraph-checkpointer';
+import { runLangGraphWorkflow } from './langgraph-runtime';
+import { handleWorkflowRunRequested } from './workflows';
+
+async function main() {
+  if (!AppDataSource.isInitialized) await AppDataSource.initialize();
+  const workspaceId = randomUUID();
+  const definitionId = randomUUID();
+  const runId = randomUUID();
+  const runId2 = randomUUID();
+  const graph = createBuiltinGraph('content-research');
+
+  await withWorkspaceContext(AppDataSource, { workspaceId }, async (m) => {
+    await m.query(
+      `INSERT INTO workspaces (id,name,slug,type) VALUES ($1,$2,$3,'internal')`,
+      [workspaceId, 'LangGraph Spec', `lg-spec-${workspaceId.slice(0, 8)}`],
+    );
+    await m.query(
+      `INSERT INTO workflow_definitions (id,workspace_id,key,name,graph_key) VALUES ($1,$2,$3,$4,$5)`,
+      [definitionId, workspaceId, `lg-spec-${definitionId.slice(0, 8)}`, 'LangGraph Spec', graph.definition.key],
+    );
+    await m.query(
+      `INSERT INTO workflow_runs (id,workspace_id,definition_id,status) VALUES ($1,$2,$3,'queued')`,
+      [runId, workspaceId, definitionId],
+    );
+    await m.query(
+      `INSERT INTO workflow_runs (id,workspace_id,definition_id,status) VALUES ($1,$2,$3,'queued')`,
+      [runId2, workspaceId, definitionId],
+    );
+  });
+
+  try {
+    const result = await runLangGraphWorkflow({
+      workspaceId,
+      workflowRunId: runId,
+      graph,
+      nodes: graph.definition.nodes,
+      maxNodes: 25,
+      deadlineAt: null,
+      initialState: { refs: { definitionId, runId }, marker: 'v1' },
+      isCancelled: async () => false,
+    });
+    assert.equal(result.status, 'succeeded');
+    assert.equal(result.node, 'complete');
+    assert.equal(result.data.marker, 'v1');
+
+    const checkpointer = new PostgresWorkflowCheckpointer(workspaceId);
+    const tuples: CheckpointTuple[] = [];
+    for await (const tuple of checkpointer.list({ configurable: { thread_id: runId } })) tuples.push(tuple);
+    assert.ok(tuples.length >= graph.definition.nodes.length);
+    const savedData = tuples[0].checkpoint.channel_values.data as Record<string, unknown>;
+    const savedSteps = Number(tuples[0].checkpoint.channel_values.steps ?? 0);
+    assert.equal(savedData.marker, 'v1');
+    assert.ok(savedSteps >= graph.definition.nodes.length);
+
+    const handled = await handleWorkflowRunRequested({ workspaceId, workflowRunId: runId2 });
+    assert.equal(handled.status, 'succeeded');
+    assert.equal(handled.runtime, 'langgraph');
+    const handledRows = await AppDataSource.query(
+      `SELECT status, output FROM workflow_runs WHERE workspace_id = $1 AND id = $2`,
+      [workspaceId, runId2],
+    );
+    assert.equal(handledRows[0].status, 'succeeded');
+    assert.equal(handledRows[0].output.langGraph, true);
+
+    console.log('langgraph runtime spec: OK');
+  } finally {
+    await withWorkspaceContext(AppDataSource, { workspaceId }, async (m) => {
+      await m.query(`DELETE FROM workspaces WHERE id = $1`, [workspaceId]);
+    });
+    await AppDataSource.destroy();
+  }
+}
+
+void main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});
