@@ -52,6 +52,11 @@ import { AgentApprovalEvent } from './entities/agent/agent-approval-event.entity
 import { WorkflowDefinition } from './entities/agent/workflow-definition.entity';
 import { WorkflowRun } from './entities/agent/workflow-run.entity';
 import { WorkflowCheckpoint } from './entities/agent/workflow-checkpoint.entity';
+import { AgentMemoryItem } from './entities/agent/agent-memory-item.entity';
+import { AgentMemoryVersion } from './entities/agent/agent-memory-version.entity';
+import { AgentMemoryEmbedding } from './entities/agent/agent-memory-embedding.entity';
+import { AgentMemorySource } from './entities/agent/agent-memory-source.entity';
+import { AgentMemoryAccessLog } from './entities/agent/agent-memory-access-log.entity';
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) {
@@ -112,6 +117,11 @@ export const AppDataSource = new DataSource({
     WorkflowDefinition,
     WorkflowRun,
     WorkflowCheckpoint,
+    AgentMemoryItem,
+    AgentMemoryVersion,
+    AgentMemoryEmbedding,
+    AgentMemorySource,
+    AgentMemoryAccessLog,
   ],
   migrations: ['src/migrations/*.ts'],
   migrationsTableName: 'typeorm_migrations',

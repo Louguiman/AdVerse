@@ -49,6 +49,11 @@ export * from './agent/agent-approval-event.entity';
 export * from './agent/workflow-definition.entity';
 export * from './agent/workflow-run.entity';
 export * from './agent/workflow-checkpoint.entity';
+export * from './agent/agent-memory-item.entity';
+export * from './agent/agent-memory-version.entity';
+export * from './agent/agent-memory-embedding.entity';
+export * from './agent/agent-memory-source.entity';
+export * from './agent/agent-memory-access-log.entity';
 
 
 
