@@ -94,7 +94,7 @@
 - [ ] P3.1 Provider adapters: search trends/keywords/SERP-news/social interfaces; mock+real adapters; secret refs; per-provider quota/rate/cost caps; timeout/circuit breaker.
 - [ ] P3.2 Data quality: evidence provenance/freshness/expiry/confidence; dedupe/import/export; source config validation.
 - [ ] P3.3 Lifecycle/scoring: versioned scoring config; stale-data penalty; manual override w/ audit; strict status machine; launch only from approved proposal + permission + idempotency.
-- [ ] P3.4 Async ops: job cancel/retry/DLQ/progress; stuck-outbox reconciler; business-key idempotency.
+- [~] P3.4 Async ops: job cancel/retry/DLQ/progress; stuck-outbox reconciler (processed_at + worker/CLI replay of stale queued events); business-key idempotency partially covered by outbox/domain idempotency keys.
 **Exit:** staging real-provider dry-run; deterministic/idempotent/audited.
 
 ### Phase 4 — Agent Runtime & Orchestration (P1, Sprints 6-14, Module 04)
