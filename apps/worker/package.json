@@ -12,11 +12,13 @@
     "replay:dead-letters": "ts-node src/replay-dead-letters.ts",
     "reconcile:outbox": "ts-node src/reconcile-stuck-outbox.ts",
     "reconcile:usage": "ts-node src/reconcile-usage.ts",
+    "backfill:memory-embeddings": "ts-node src/backfill-memory-embeddings.ts",
     "test:provider": "ts-node --transpile-only src/intelligence/providers/provider.spec.ts",
     "test:outbox": "ts-node --transpile-only src/outbox-failures.spec.ts",
     "test:langgraph": "ts-node --transpile-only src/langgraph-runtime.spec.ts",
     "test:usage": "ts-node --transpile-only src/usage-reconciler.spec.ts",
-    "test:approval-timeout": "ts-node --transpile-only src/approval-timeout.spec.ts"
+    "test:approval-timeout": "ts-node --transpile-only src/approval-timeout.spec.ts",
+    "test:memory-embedding-backfill": "ts-node --transpile-only src/memory-embedding-backfill.spec.ts"
   },
   "dependencies": {
     "@adverse/agent-graph": "workspace:*",

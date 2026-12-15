@@ -2,6 +2,7 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import { createHash } from 'node:crypto';
 import { DataSource, EntityManager, FindOptionsWhere, IsNull } from 'typeorm';
 import {
+  AGENT_MEMORY_EMBEDDING_DIMENSIONS,
   AGENT_MEMORY_EMBEDDING_MODEL,
   AgentMemoryAccessLog,
   AgentMemoryEmbedding,
@@ -10,6 +11,8 @@ import {
   AgentMemoryVersion,
   AuditLog,
   OutboxEvent,
+  createLocalHashEmbedding,
+  vectorToPgVectorLiteral,
   withWorkspaceContext,
 } from '@adverse/database';
 import { CreateAgentMemoryItemDto } from './dto/create-agent-memory-item.dto';
@@ -24,8 +27,6 @@ const SENSITIVITY_RANK: Record<string, number> = {
   confidential: 2,
   restricted: 3,
 };
-const EMBEDDING_DIMENSIONS = 1536;
-
 type MemoryWrite = {
   content: string;
   confidence?: number;
@@ -57,23 +58,6 @@ function confidenceValue(value?: number): string {
 
 function dateOrNull(value?: string): Date | null {
   return value ? new Date(value) : null;
-}
-
-function embeddingFor(text: string): number[] {
-  const vector = Array.from({ length: EMBEDDING_DIMENSIONS }, () => 0);
-  const tokens = text.toLowerCase().match(/[\p{L}\p{N}_-]+/gu) ?? [];
-  for (const token of tokens) {
-    const digest = createHash('sha256').update(token).digest();
-    const index = digest.readUInt16BE(0) % EMBEDDING_DIMENSIONS;
-    const sign = (digest[2] & 1) === 1 ? 1 : -1;
-    vector[index] += sign * (1 + Math.log1p(token.length));
-  }
-  const norm = Math.sqrt(vector.reduce((sum, value) => sum + value * value, 0)) || 1;
-  return vector.map((value) => Number((value / norm).toFixed(6)));
-}
-
-function vectorLiteral(vector: number[]): string {
-  return `[${vector.join(',')}]`;
 }
 
 const INJECTION_PATTERNS = [
@@ -318,7 +302,7 @@ export class AgentMemoryService {
          ORDER BY (e.embedding IS NULL) ASC, e.embedding <=> $1::vector ASC,
                   i.freshness_at DESC NULLS LAST, i.confidence DESC
          LIMIT $6`,
-        [vectorLiteral(embeddingFor(query)), workspaceId, dto.assetType ?? null, dto.assetId ?? null, maxSensitivity, limit],
+        [vectorToPgVectorLiteral(createLocalHashEmbedding(query)), workspaceId, dto.assetType ?? null, dto.assetId ?? null, maxSensitivity, limit],
       ) as Array<{ id: string; key: string; kind: string; sensitivity: string }>;
 
       const deniedBySensitivity = await manager.query(
@@ -415,8 +399,8 @@ export class AgentMemoryService {
       itemId: item.id,
       version,
       model: AGENT_MEMORY_EMBEDDING_MODEL,
-      dimensions: EMBEDDING_DIMENSIONS,
-      embedding: embeddingFor(content),
+      dimensions: AGENT_MEMORY_EMBEDDING_DIMENSIONS,
+      embedding: createLocalHashEmbedding(content),
       deletedAt: null,
     }));
 
