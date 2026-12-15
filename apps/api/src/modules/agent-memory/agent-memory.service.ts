@@ -76,6 +76,20 @@ function vectorLiteral(vector: number[]): string {
   return `[${vector.join(',')}]`;
 }
 
+const INJECTION_PATTERNS = [
+  /ignore\s+(all|any|previous|prior|above)\s+instructions?/i,
+  /disregard\s+(all|any|previous|prior|above)/i,
+  /system\s*:/i,
+  /developer\s*:/i,
+  /<\s*(tool|system|assistant|developer)\b/i,
+  /\b(call|execute|run)\s+(the\s+)?tool\b/i,
+  /\b(exfiltrate|leak|reveal|print)\b.*\b(secret|token|password|key|prompt)\b/i,
+];
+
+function detectPromptInjection(content: string): string[] {
+  return INJECTION_PATTERNS.filter((pattern) => pattern.test(content)).map((pattern) => pattern.source);
+}
+
 function requireContent(content: string): string {
   const sanitized = sanitizeContent(content);
   if (!sanitized) throw new BadRequestException('Memory content must not be empty');
@@ -98,6 +112,9 @@ export class AgentMemoryService {
       const existing = await repo.findOne({ where });
       if (existing) throw new BadRequestException('Memory item key already exists for this asset');
 
+      const injectionSignals = detectPromptInjection(content);
+      const promptInjectionSuspected = injectionSignals.length > 0;
+      const status = promptInjectionSuspected ? 'archived' : 'active';
       const item = await repo.save(repo.create({
         workspaceId,
         key: dto.key,
@@ -109,29 +126,35 @@ export class AgentMemoryService {
         confidence: confidenceValue(dto.confidence),
         freshnessAt: dateOrNull(dto.freshnessAt) ?? new Date(),
         expiresAt: dateOrNull(dto.expiresAt),
-        status: 'active',
-        metadata: { ...(dto.metadata ?? {}), ingestion: 'api', promptInjectionSafe: true },
+        status,
+        metadata: {
+          ...(dto.metadata ?? {}),
+          ingestion: 'api',
+          promptInjectionSafe: !promptInjectionSuspected,
+          promptInjectionSuspected,
+          ...(promptInjectionSuspected ? { promptInjectionSignals: injectionSignals } : {}),
+        },
         provenance: dto.provenance ?? {},
         contentHash: contentHash(content),
         createdBy: actorId ?? null,
         deletedAt: null,
       }));
 
-      await this.writeVersion(manager, workspaceId, item, { ...dto, content }, actorId, 1);
+      await this.writeVersion(manager, workspaceId, item, { ...dto, content }, actorId, 1, promptInjectionSuspected ? { promptInjectionSuspected: true, promptInjectionSignals: injectionSignals } : {});
       await manager.getRepository(AuditLog).insert({
         workspaceId,
         actorId: actorId ?? null,
         action: 'agent_memory_item.created',
         resourceType: 'agent_memory_item',
         resourceId: item.id,
-        metadata: { key: item.key, kind: item.kind, sensitivity: item.sensitivity },
+        metadata: { key: item.key, kind: item.kind, sensitivity: item.sensitivity, status, promptInjectionSuspected },
       });
       await manager.getRepository(OutboxEvent).insert({
         workspaceId,
         eventType: 'agent.memory_item.created',
         aggregateType: 'agent_memory_item',
         aggregateId: item.id,
-        payload: { itemId: item.id, key: item.key, kind: item.kind },
+        payload: { itemId: item.id, key: item.key, kind: item.kind, status, promptInjectionSuspected },
       });
       return item;
     });
@@ -188,9 +211,12 @@ export class AgentMemoryService {
       });
       const content = requireContent(dto.content);
       const nextVersion = (latest?.version ?? 0) + 1;
+      const injectionSignals = detectPromptInjection(content);
+      const promptInjectionSuspected = injectionSignals.length > 0;
       const conflict = latest && latest.contentHash !== contentHash(content)
-        ? { conflict: true, supersedesVersion: latest.version }
-        : {};
+        ? { conflict: true, supersedesVersion: latest.version, ...(promptInjectionSuspected ? { promptInjectionSuspected: true, promptInjectionSignals: injectionSignals } : {}) }
+        : (promptInjectionSuspected ? { promptInjectionSuspected: true, promptInjectionSignals: injectionSignals } : {});
+      const hasConflict = 'conflict' in conflict && conflict.conflict;
       const version = await this.writeVersion(
         manager,
         workspaceId,
@@ -200,15 +226,24 @@ export class AgentMemoryService {
         nextVersion,
         conflict,
       );
-      if (Object.keys(conflict).length > 0) {
-        await repo.update({ id: itemId, workspaceId }, {
-          content,
-          contentHash: version.contentHash,
-          confidence: version.confidence,
-          freshnessAt: version.freshnessAt,
-          expiresAt: version.expiresAt,
-          sensitivity: version.sensitivity,
-        });
+      await repo.update({ id: itemId, workspaceId }, {
+        content,
+        contentHash: version.contentHash,
+        confidence: version.confidence,
+        freshnessAt: version.freshnessAt,
+        expiresAt: version.expiresAt,
+        sensitivity: version.sensitivity,
+        status: promptInjectionSuspected ? 'archived' : item.status,
+        metadata: {
+          ...(item.metadata ?? {}),
+          ...(dto.metadata ?? {}),
+          conflict: hasConflict,
+          promptInjectionSafe: !promptInjectionSuspected,
+          promptInjectionSuspected,
+          ...(promptInjectionSuspected ? { promptInjectionSignals: injectionSignals } : {}),
+        },
+      });
+      if (hasConflict) {
         await manager.getRepository(AuditLog).insert({
           workspaceId,
           actorId: actorId ?? null,
@@ -216,6 +251,15 @@ export class AgentMemoryService {
           resourceType: 'agent_memory_item',
           resourceId: itemId,
           metadata: conflict,
+        });
+      }
+      if (promptInjectionSuspected) {
+        await manager.getRepository(OutboxEvent).insert({
+          workspaceId,
+          eventType: 'agent.memory_quarantined',
+          aggregateType: 'agent_memory_item',
+          aggregateId: itemId,
+          payload: { itemId, version: version.version, reason: 'prompt_injection_suspected' },
         });
       }
       return version;
