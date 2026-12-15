@@ -19,7 +19,7 @@
 - [x] P4.4/P4.6 Tool authz + approvals: `agent_tool_calls` (redacted args/result, idempotency, approval binding) + policy-gated execute endpoint; `agent_approvals/approval_events` with hash-bound approve/reject/cancel/expiry/execute and run pause/resume on gated tools.
 - [x] P4.5/P4.7/P4.8/P3.4 runtime hardening: workflow definitions/runs/checkpoints with LangGraph/Postgres checkpointer segments and durable wait nodes; agent memory items/versions/embeddings/sources/access logs with scoped retrieval; ops kill switches + per-run/day/provider budgets; outbox dead-letter list/replay + processed_at stuck-event reconciler.
 - [x] P4.2 AI Gateway package: provider-neutral adapters (`MockAdapter` + `OpenRouterAdapter` for OpenAI-compatible endpoints), model capability registry, requirement-based routing, capability-equivalent fallback only, JSON-schema validation with fenced-JSON extraction, timeout/retry/circuit breaker, secret redaction + tracing hooks, and BigInt micro-USD cost with budget reserve/settle. Spec covers routing/cost/schema/retry/fallback/budget/breaker/timeout/redaction.
-- [x] P4.1b Agent domain/policy: extracted `@adverse/agent-domain` (prompt template render/collect, validation decision, evaluation scoring) and `@adverse/agent-policy` (`evaluateActivationPolicy` regression gate). Activation now requires a validated version, an active prompt, and a passing evaluation (configurable via `AGENT_ACTIVATION_REQUIRE_EVALUATION` / `AGENT_ACTIVATION_MIN_SCORE`); integration spec covers blocked-without-eval then pass-then-activate for both versions.
+- [x] P4.1b/P4.8 Agent domain/policy gate: `@adverse/agent-domain` + `@adverse/agent-policy` provide validation/eval scoring and activation policy; activation requires validated version + active prompt + passing evaluation meeting `AGENT_ACTIVATION_MIN_SCORE` (`AGENT_ACTIVATION_REQUIRE_EVALUATION` configurable), and eval result updates validate status/score (`77e604e`).
 - [x] P2.6 Publisher e2e + deploy docs: `apps/publisher/e2e/publisher.e2e.mjs` builds/starts `next start` against a mock resolver and asserts home/slug render, `robots.txt`, and unknown-host 404; deployment env/cache/edge notes added to README; wired into CI.
 - [x] P1.7 Asset Factory tests: config validation (unknown theme 404, missing config 400), publish gates (no config -> 400, unverified domain -> 400), and audit assertions for `asset.config_versioned`/`asset.published`/`asset.rollback`.
 - [x] P3.1/P3.4 tests: provider contract spec now covers registry validation, case-insensitive selection, custom registration, capabilities and result-schema rejection; outbox spec covers event-type filter, per-workspace limit, replay idempotency, final-attempt dead-lettering, and cross-workspace isolation (same event type in another workspace is never replayed).
@@ -71,7 +71,7 @@
 - [~] P4.3/P4.4/P4.6: run engine, tool calls, and approvals exist; workflow discovery/approval E2E is covered, but run -> gated tool -> approval -> resume -> audit/cost acceptance and tighter policy edges remain.
 - [~] P4.5: LangGraph/checkpointer used for graph segments; interrupt/resume-native approval waits and parallel/conditional budget-aware graphs still pending.
 - [~] P4.7: memory ingest/query/versioning delivered; deeper prompt-injection hardening, embedding generation pipeline, and Control Center Memory Explorer pending.
-- [~] P4.8/P4.9: kill switches + budget guards exist; eval regression datasets/activation gate wiring, metrics, approval-timeout/usage-reconciliation workers, and Agent Ops UI pending.
+- [~] P4.8/P4.9: kill switches + budget guards exist; activation min-score gate wired, but eval datasets/regression suites, metrics, approval-timeout/usage-reconciliation workers, and Agent Ops UI pending.
 - [~] P3.1/P3.4: mock/manual providers + DLQ/reconcile done; real adapters, quotas/circuit breakers, and cross-workspace provider tests pending.
 - [~] P2/P1: publisher/asset-factory MVP pass local tests; real DNS/SSL verification workflow still pending.
 - [ ] P0.1 CI workflow not yet validated on a GitHub runner.
@@ -80,7 +80,7 @@
 
 1. [ ] P0.1 Validate CI workflow on a GitHub runner; fix any CI-only path/env issues.
 2. [~] P4.5/P4.6 Extend Agent Runtime E2E coverage from discovery graph -> approval-bound action -> resume to outcome/Asset Factory handoff, audit/cost assertions, and gated-tool approvals.
-3. [ ] P4.7/P4.8 Add eval-regression gate wiring, embedding/usage reconciliation jobs, and prompt-injection hardening checks.
+3. [ ] P4.7/P4.8 Add embedding/usage reconciliation jobs and prompt-injection hardening checks (eval min-score activation gate wired).
 4. [ ] P3.1 Add one real OI provider adapter behind the registry with quota/circuit-breaker config and contract tests.
 
 ## Decision Log
@@ -94,6 +94,7 @@
 
 ## Recent Progress
 
+- 2026-12-15: P4.8 eval activation gate: restored/wired activation policy + min-score config (`AGENT_ACTIVATION_REQUIRE_EVALUATION`/`AGENT_ACTIVATION_MIN_SCORE`), enforced score/status validation on eval results, and added integration coverage for min-score block + invalid status (`77e604e`).
 - 2026-12-15: P4.5/P4.6 workflow E2E: added discovery workflow acceptance coverage with active agent validation/evaluation, agent-run wait, canonical payload hash, human-review wait/approval, resume, and success assertions; API typecheck and integration PASS (`41d4f35`).
 - 2026-04-27: P4.5 LangGraph workflows: added `@langchain/langgraph` integration in the worker with a workspace-scoped `BaseCheckpointSaver` backed by `workflow_checkpoints`, compiled state graphs with refs-only state and cancel/deadline/node guards, and routed graph segments through LangGraph while approval/agent-run waits remain explicit durable wait nodes (`0749dfd`, `215df6f`, `aad692a`).
 - 2026-04-27: P3.4 stuck-outbox reconciler: added `processed_at` migration/entity, worker routes extracted, completed jobs mark outbox processed, stale queued events are checked against BullMQ and requeued (missing job) or finalized (completed/exhausted failures), periodic worker loop + `reconcile:outbox` CLI, and spec covers requeue/complete paths (`9dad2b9`, `94ae37d`).
