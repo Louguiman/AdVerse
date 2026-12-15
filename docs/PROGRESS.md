@@ -70,7 +70,7 @@
 
 - [~] P4.3/P4.4/P4.6: run engine, tool calls, and approvals exist; workflow discovery/approval E2E is covered, but run -> gated tool -> approval -> resume -> audit/cost acceptance and tighter policy edges remain.
 - [~] P4.5: LangGraph/checkpointer used for graph segments; interrupt/resume-native approval waits and parallel/conditional budget-aware graphs still pending.
-- [~] P4.7: memory ingest/query/versioning delivered; deeper prompt-injection hardening, embedding generation pipeline, and Control Center Memory Explorer pending.
+- [~] P4.7: memory ingest/query/versioning and basic prompt-injection quarantine delivered; deeper prompt-injection defenses, embedding generation pipeline, and Control Center Memory Explorer pending.
 - [~] P4.8/P4.9: kill switches + budget guards exist; activation min-score gate wired, but eval datasets/regression suites, metrics, approval-timeout/usage-reconciliation workers, and Agent Ops UI pending.
 - [~] P3.1/P3.4: mock/manual providers + DLQ/reconcile done; real adapters, quotas/circuit breakers, and cross-workspace provider tests pending.
 - [~] P2/P1: publisher/asset-factory MVP pass local tests; real DNS/SSL verification workflow still pending.
@@ -80,7 +80,7 @@
 
 1. [ ] P0.1 Validate CI workflow on a GitHub runner; fix any CI-only path/env issues.
 2. [~] P4.5/P4.6 Extend Agent Runtime E2E coverage from discovery graph -> approval-bound action -> resume to outcome/Asset Factory handoff, audit/cost assertions, and gated-tool approvals.
-3. [ ] P4.7/P4.8 Add embedding/usage reconciliation jobs and prompt-injection hardening checks (eval min-score activation gate wired).
+3. [~] P4.7/P4.8 Add embedding/usage reconciliation jobs and deeper prompt-injection defenses (min-score activation gate and basic injection quarantine wired).
 4. [ ] P3.1 Add one real OI provider adapter behind the registry with quota/circuit-breaker config and contract tests.
 
 ## Decision Log
@@ -94,6 +94,7 @@
 
 ## Recent Progress
 
+- 2026-12-15: P4.7 prompt-injection hardening: detect common injection directives in memory ingest/versions, archive suspicious items, flag metadata/signals, emit audit/outbox quarantine events, exclude them from retrieval, and add integration coverage (`f23ff23`).
 - 2026-12-15: P4.8 eval activation gate: restored/wired activation policy + min-score config (`AGENT_ACTIVATION_REQUIRE_EVALUATION`/`AGENT_ACTIVATION_MIN_SCORE`), enforced score/status validation on eval results, and added integration coverage for min-score block + invalid status (`77e604e`).
 - 2026-12-15: P4.5/P4.6 workflow E2E: added discovery workflow acceptance coverage with active agent validation/evaluation, agent-run wait, canonical payload hash, human-review wait/approval, resume, and success assertions; API typecheck and integration PASS (`41d4f35`).
 - 2026-04-27: P4.5 LangGraph workflows: added `@langchain/langgraph` integration in the worker with a workspace-scoped `BaseCheckpointSaver` backed by `workflow_checkpoints`, compiled state graphs with refs-only state and cancel/deadline/node guards, and routed graph segments through LangGraph while approval/agent-run waits remain explicit durable wait nodes (`0749dfd`, `215df6f`, `aad692a`).
