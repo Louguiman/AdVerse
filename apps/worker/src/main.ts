@@ -10,6 +10,7 @@ import { clearOutboxError, recordOutboxFailure } from './outbox-failures';
 import { createQueues } from './queues/create';
 import { QUEUES, queueForEvent } from './queues/routes';
 import { reconcileStuckEvents } from './outbox-reconciler';
+import { expireDueApprovals } from './approval-timeout';
 
 type OutboxRow = {
   id: string;
@@ -139,7 +140,9 @@ async function main() {
   const intervalMs = Number(process.env.OUTBOX_POLL_MS ?? 2000);
   const reconcileMs = Number(process.env.OUTBOX_RECONCILE_MS ?? 30_000);
   const staleAfterMs = Number(process.env.OUTBOX_STALE_AFTER_MS ?? 60_000);
+  const approvalTimeoutMs = Number(process.env.APPROVAL_TIMEOUT_SWEEP_MS ?? 60_000);
   let lastReconcileAt = 0;
+  let lastApprovalSweepAt = 0;
   for (;;) {
     try {
       const published = await publishBatch(queues);
@@ -148,6 +151,11 @@ async function main() {
         const result = await reconcileStuckEvents(queues, { staleAfterMs, limit: 50 });
         if (result.scanned > 0) console.log('[outbox] reconciled', result);
         lastReconcileAt = Date.now();
+      }
+      if (Date.now() - lastApprovalSweepAt >= approvalTimeoutMs) {
+        const result = await expireDueApprovals({ limit: 50 });
+        if (result.expired > 0) console.log('[approvals] expired', result);
+        lastApprovalSweepAt = Date.now();
       }
     } catch (err) {
       console.error('[worker] loop error', err);

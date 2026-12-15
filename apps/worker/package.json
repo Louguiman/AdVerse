@@ -15,7 +15,8 @@
     "test:provider": "ts-node --transpile-only src/intelligence/providers/provider.spec.ts",
     "test:outbox": "ts-node --transpile-only src/outbox-failures.spec.ts",
     "test:langgraph": "ts-node --transpile-only src/langgraph-runtime.spec.ts",
-    "test:usage": "ts-node --transpile-only src/usage-reconciler.spec.ts"
+    "test:usage": "ts-node --transpile-only src/usage-reconciler.spec.ts",
+    "test:approval-timeout": "ts-node --transpile-only src/approval-timeout.spec.ts"
   },
   "dependencies": {
     "@adverse/agent-graph": "workspace:*",
