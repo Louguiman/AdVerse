@@ -10,23 +10,21 @@
 - `[!]` blocked
 
 ## Overall Progress
-- **Current phase:** Phase 4 — Agent Runtime & Orchestration (P4.1 Agent Registry delivered)
-- **Overall completion (rough):** 24% (foundation + OI MVP + Asset Factory + Publisher MVP + Agent Registry complete)
+- **Current phase:** Phase 4 — Agent Runtime & Orchestration (registry/gateway/runs/tools/approvals/workflows/memory/ops foundations delivered)
+- **Overall completion (rough):** 40% (foundation + OI MVP + Asset Factory + Publisher MVP + Agent Runtime foundations complete)
 
 ## Latest Update (2026-12-13)
+- [x] P4.1c/P4.2/P4.3 Agent eval+run foundations: AI Gateway wired for provider-driven eval execution (`POST /agents/:id/versions/:id/evaluations/run`) and agent-run execution (`agent-run-dispatch` -> worker -> `@adverse/agent-runtime`), with run/step/message/evidence/usage records, `202 Accepted` run create, polling/list/get, cancel/retry, timeout/concurrency/budget guards, and audit/outbox events.
+- [x] P4.4/P4.6 Tool authz + approvals: `agent_tool_calls` (redacted args/result, idempotency, approval binding) + policy-gated execute endpoint; `agent_approvals/approval_events` with hash-bound approve/reject/cancel/expiry/execute and run pause/resume on gated tools.
+- [x] P4.5/P4.7/P4.8/P3.4 runtime hardening: workflow definitions/runs/checkpoints with LangGraph/Postgres checkpointer segments and durable wait nodes; agent memory items/versions/embeddings/sources/access logs with scoped retrieval; ops kill switches + per-run/day/provider budgets; outbox dead-letter list/replay + processed_at stuck-event reconciler.
 - [x] P4.2 AI Gateway package: provider-neutral adapters (`MockAdapter` + `OpenRouterAdapter` for OpenAI-compatible endpoints), model capability registry, requirement-based routing, capability-equivalent fallback only, JSON-schema validation with fenced-JSON extraction, timeout/retry/circuit breaker, secret redaction + tracing hooks, and BigInt micro-USD cost with budget reserve/settle. Spec covers routing/cost/schema/retry/fallback/budget/breaker/timeout/redaction.
 - [x] P4.1b Agent domain/policy: extracted `@adverse/agent-domain` (prompt template render/collect, validation decision, evaluation scoring) and `@adverse/agent-policy` (`evaluateActivationPolicy` regression gate). Activation now requires a validated version, an active prompt, and a passing evaluation (configurable via `AGENT_ACTIVATION_REQUIRE_EVALUATION` / `AGENT_ACTIVATION_MIN_SCORE`); integration spec covers blocked-without-eval then pass-then-activate for both versions.
 - [x] P2.6 Publisher e2e + deploy docs: `apps/publisher/e2e/publisher.e2e.mjs` builds/starts `next start` against a mock resolver and asserts home/slug render, `robots.txt`, and unknown-host 404; deployment env/cache/edge notes added to README; wired into CI.
 - [x] P1.7 Asset Factory tests: config validation (unknown theme 404, missing config 400), publish gates (no config -> 400, unverified domain -> 400), and audit assertions for `asset.config_versioned`/`asset.published`/`asset.rollback`.
 - [x] P3.1/P3.4 tests: provider contract spec now covers registry validation, case-insensitive selection, custom registration, capabilities and result-schema rejection; outbox spec covers event-type filter, per-workspace limit, replay idempotency, final-attempt dead-lettering, and cross-workspace isolation (same event type in another workspace is never replayed).
 - [x] P0.5 Permission-negative coverage: integration spec now verifies analyst (read-only) is allowed `agents.read` routes but denied `workspace.read` and manage routes (`portfolios/assets/agents/tools/model-policies`), plus agent registry cross-workspace 404.
-- [x] P4.1 Agent Registry (first slice): migration `1730000009000-CreateAgentRegistry.ts` + `1730000009500-GrantAgentRegistryPermissions.ts` (enums, `agent_definitions/versions/prompts/tool_definitions/model_policies/evaluations`, composite workspace FKs, RLS); `@adverse/agent-contracts` (status machines + contracts); `agent-registry` API (list/get definitions, version create, prompt upsert, validate, activate validated-only, evaluations + result recording, tools, model policies) behind `AGENT_REGISTRY_ENABLED` flag; audit + `agent.version_activated` outbox event.
-- [x] P0.1/P0.2: env validation, request-id + request logging, structured HTTP error filter, health/readiness. CI includes Postgres/Redis, migration smoke, typecheck, worker provider spec, integration, publisher build, audit+secret scan.
-- [x] P1 Asset Factory MVP: migration `1730000007000-CreateAssetFactory.ts` applied; `asset-factory` module (themes/config versions/pages/publish/rollback) + domain verify + public resolve endpoint (`/api/v1/public/site/resolve?host=`) with cache headers.
-- [x] P2 Publisher MVP: `apps/publisher` Next.js app resolves host via public API, renders snapshot (home/slug/404), metadata, `robots.txt`, `sitemap.xml`; runbook in `apps/publisher/README.md`.
-- [x] P3.1/P3.4: typed provider-adapter registry with validation + provider spec; outbox dead-letter columns + final-attempt marking + workspace-scoped replay spec; outbox failure/replay spec.
-- [x] Verification: DB build/typecheck/migration, API typecheck, worker typecheck + provider/outbox specs, publisher typecheck/build, API integration PASS (includes Asset Factory publish/rollback/verify/resolve, cross-workspace isolation, agent registry lifecycle/activation/evals, and permission-negative checks).
-- Remaining: validate CI on runner, permission-negative tests, publisher e2e, real DNS/SSL verification, rollback/version diff polish, more DLQ/idempotency cross-workspace tests.
+- [x] P0.1/P0.2: env validation, request-id + request logging, structured HTTP error filter, health/readiness. CI includes Postgres/Redis, migration smoke, typecheck, worker/provider/outbox/langgraph/ai-gateway/agent-graph specs, integration, publisher build+e2e, audit+secret scan.
+- [x] Verification (local): typecheck PASS (20/20); `@adverse/ai-gateway` spec PASS; `@adverse/agent-graph` spec PASS; worker provider/outbox specs PASS; API integration PASS (`AGENT_REGISTRY_ENABLED=true`); migrations applied through `1730000016000-AddOutboxProcessedAt`.
 
 ## Phase Summary
 
@@ -53,30 +51,36 @@
 - [x] Workspace/portfolio/asset/domain APIs with workspace guard + RBAC.
 - [x] OI schema/migrations/entities (signals/topics/keywords/clusters/opportunities/evidence/reviews/estimates/competitors/launch proposals/jobs).
 - [x] OI APIs: CRUD + score/review/transition/evidence/estimates/competitors/launch proposal/launch + collect/evaluate/enrich/analyze/estimate endpoints.
-- [x] Outbox + BullMQ worker: multi-queue dispatch, retries/backoff, idempotent handlers (mock/manual providers).
+- [x] Outbox + BullMQ worker: multi-queue dispatch, retries/backoff, idempotent handlers (mock/manual providers); DLQ + processed_at stuck-event reconciler.
 - [x] Asset Factory MVP: `asset_themes/pages/publications`, config snapshotting, publish/rollback, verified-domain gate, outbox events, cross-workspace isolation.
 - [x] Domain verify + verified/active publish gate; public resolver returns active publication snapshot only.
-- [x] Publisher runtime: host normalization, home/slug rendering, per-host metadata, robots/sitemap, 404 fallback.
+- [x] Publisher runtime: host normalization, home/slug rendering, per-host metadata, robots/sitemap, 404 fallback + e2e.
 - [x] OI provider boundary: typed registry (`IntelligenceProvider`/`ProviderCollectInput`), adapter classes, result validation, unknown-provider rejection, provider spec.
-- [x] Outbox DLQ: `dead_lettered_at`/`dead_letter_reason`, final-attempt marking, workspace-scoped replay CLI (`replay:dead-letters`).
-- [x] Agent Registry: `agent_definitions/versions/prompts/tool_definitions/model_policies/evaluations` with RLS + composite workspace FKs; `@adverse/agent-contracts` status machines; API create/get/version/validate/activate(validated-only)/evals with audit + outbox; workspace permissions seeded and backfilled.
-- [x] Agent domain/policy: `@adverse/agent-domain` (prompt template render/collect, validation decision, eval score/pass helpers) + `@adverse/agent-policy` (activation regression gate) wired into validate/activate with env-configurable require-passing/min-score.
-- [x] AI Gateway package: `@adverse/ai-gateway` with mock/OpenRouter adapters, capability registry + router, capable-only fallback, JSON-schema validation, timeout/retry/breaker, redaction/tracing, BigInt micro-USD costs and budget reserve/settle; spec passing.
-- [x] Verification: DB build/typecheck/migration, API typecheck, worker typecheck + provider/outbox specs, publisher typecheck/build, API integration spec passing.
+- [x] Agent Registry: `agent_definitions/versions/prompts/tool_definitions/model_policies/evaluations` with RLS + composite workspace FKs; `@adverse/agent-contracts` status machines; create/get/version/validate/activate/evals + provider-driven eval run; audit + outbox.
+- [x] Agent domain/policy: `@adverse/agent-domain` + `@adverse/agent-policy` activation/eval gates wired into API.
+- [x] AI Gateway: `@adverse/ai-gateway` (mock + OpenRouter adapters, routing/fallback, JSON-schema validation, timeout/retry/breaker, redaction/tracing, BigInt micro-USD budget reserve/settle).
+- [x] Agent run engine: `agent_runs/steps/messages/evidence/usage` (`1730000010000`), API create/list/get/cancel/retry (`202 Accepted`), worker dispatch + `@adverse/agent-runtime` executor, usage totals, timeout/concurrency/budget guards.
+- [x] Tool authz/approvals: `agent_tool_calls` + `agent_approvals/approval_events` with schema/policy gate, redaction, idempotency, hash-bound decisions, expiry/cancel, and gated-tool run pause/resume.
+- [x] Workflows: `workflow_definitions/runs/checkpoints` (`1730000013000`), API + worker executor, `@adverse/agent-graph` LangGraph/Postgres checkpointer segments, durable wait nodes for agent-run/approval.
+- [x] Memory/ops: `agent_memory_items/*` (`1730000014000`) scoped ingest/query/version/access logs; `agent_ops_policies` (`1730000015000`) kill switches + budget/usage endpoints and runtime enforcement.
+- [x] Verification (local): typecheck PASS (20/20); ai-gateway + agent-graph specs PASS; worker provider/outbox PASS; API integration PASS.
 
 ## In Progress / Draft (reconcile first)
 
-- [~] P4.1: registry schema/contracts/domain/policy/API done; still need provider-driven prompt/eval execution wired to the AI Gateway.
-- [~] P4.2: AI Gateway package delivered (adapters/routing/schema/retry/breaker/budget); still need agent-runtime wiring and per-workspace/provider budget policy.
-- [~] P3.1/P3.4: provider registry + DLQ/replay covered by specs (selection, idempotency, cross-workspace); still need real adapters and quota/circuit-breaker wiring.
-- [~] P2/P1: publisher runtime and Asset Factory pass MVP tests; publisher e2e covers render/robots/404 against a mock resolver; real DNS/SSL verification workflow still pending.
-- [~] CI is defined but has not yet run on GitHub Actions.
+- [~] P4.3/P4.4/P4.6: run engine, tool calls, and approvals exist; needs end-to-end acceptance coverage (run -> gated tool -> approval -> resume -> audit/cost) and tighter policy edges.
+- [~] P4.5: LangGraph/checkpointer used for graph segments; interrupt/resume-native approval waits and parallel/conditional budget-aware graphs still pending.
+- [~] P4.7: memory ingest/query/versioning delivered; deeper prompt-injection hardening, embedding generation pipeline, and Control Center Memory Explorer pending.
+- [~] P4.8/P4.9: kill switches + budget guards exist; eval regression datasets/activation gate wiring, metrics, approval-timeout/usage-reconciliation workers, and Agent Ops UI pending.
+- [~] P3.1/P3.4: mock/manual providers + DLQ/reconcile done; real adapters, quotas/circuit breakers, and cross-workspace provider tests pending.
+- [~] P2/P1: publisher/asset-factory MVP pass local tests; real DNS/SSL verification workflow still pending.
+- [ ] P0.1 CI workflow not yet validated on a GitHub runner.
 
 ## Next Actions (ordered)
 
-1. [ ] P0.1 Validate CI workflow on GitHub runner; fix any CI-only issues (publisher e2e + agent/ai-gateway builds now part of CI).
-2. [ ] P4.1c/P4.3: wire AI Gateway into provider-driven eval execution and the agent run engine (`agent_runs/steps/messages/evidence/usage`, `202 Accepted` + polling).
-3. [ ] P4.5/P4.6 Deliver Agent Runtime E2E acceptance workflow before Monetization MVP.
+1. [ ] P0.1 Validate CI workflow on a GitHub runner; fix any CI-only path/env issues.
+2. [ ] P4.5/P4.6 Deliver Agent Runtime E2E acceptance workflow (discovery graph -> approval-bound action -> resume) with integration coverage.
+3. [ ] P4.7/P4.8 Add eval-regression gate wiring, embedding/usage reconciliation jobs, and prompt-injection hardening checks.
+4. [ ] P3.1 Add one real OI provider adapter behind the registry with quota/circuit-breaker config and contract tests.
 
 ## Decision Log
 
