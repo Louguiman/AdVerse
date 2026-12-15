@@ -5,7 +5,8 @@ import { randomUUID } from 'node:crypto';
 import { ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { DataSource } from 'typeorm';
-import { seedWorkspaceRoles } from '@adverse/database';
+import { AppDataSource, seedWorkspaceRoles, withWorkspaceContext } from '@adverse/database';
+import { handleWorkflowRunRequested } from '../../worker/src/workflows';
 import { AppModule } from './app.module';
 import { hashPassword } from './common/auth/password';
 
@@ -469,6 +470,95 @@ async function main() {
     const wfResume = await req(base, `/api/v1/workflow-runs/${wfRunBody.runId}/resume`, { method:'POST', headers: authz });
     assert.equal(wfResume.status, 201);
     assert.equal((wfResume.body as {status:string}).status, 'queued');
+
+    const ds = AppDataSource.isInitialized ? AppDataSource : await AppDataSource.initialize();
+    const ws4Id = randomUUID();
+    const user4Id = randomUUID();
+    const email4 = `it4-${Date.now()}@example.com`;
+    const password4 = 'ChangeMe123!';
+    await ds.query(`INSERT INTO workspaces (id,name,slug,type) VALUES ($1,$2,$3,'internal')`, [ws4Id, 'WS4', `ws4-${Date.now()}`]);
+    await ds.transaction(async (m) => { await m.query(`SELECT set_config('app.workspace_id',$1,true)`, [ws4Id]); await seedWorkspaceRoles(m, ws4Id); });
+    await ds.query(`INSERT INTO users (id,email,full_name,status,email_verified_at) VALUES ($1,$2,$3,'active',now())`, [user4Id, email4, 'IT4']);
+    await ds.query(`INSERT INTO auth_identities (user_id,provider,provider_subject,password_hash) VALUES ($1,'password',$2,$3)`, [user4Id, email4, hashPassword(password4)]);
+    const owner4 = await ds.query(`SELECT id FROM workspace_roles WHERE workspace_id=$1 AND key='owner' LIMIT 1`, [ws4Id]);
+    await ds.query(`INSERT INTO workspace_members (workspace_id,user_id,role_id,status) VALUES ($1,$2,$3,'active')`, [ws4Id, user4Id, owner4[0].id]);
+    const login4 = await req(base, '/api/v1/auth/login', { method:'POST', body: JSON.stringify({ email: email4, password: password4 }) });
+    assert.equal(login4.status, 201);
+    const switched4 = await req(base, '/api/v1/auth/switch-workspace', { method:'POST', headers: { authorization: `Bearer ${(login4.body as { accessToken: string }).accessToken}` }, body: JSON.stringify({ workspaceId: ws4Id }) });
+    assert.equal(switched4.status, 201);
+    const authz4 = { authorization: `Bearer ${(switched4.body as { accessToken: string }).accessToken}` };
+
+    const e2ePolicy = await req(base, '/api/v1/agents/model-policies', { method:'POST', headers: authz4, body: JSON.stringify({ key:`mock-default-${Date.now()}`, name:'Mock Default', provider:'mock', model:'mock-v1', maxInputTokens:8000, maxOutputTokens:2000, maxCostPerRun:'0.050000' }) });
+    assert.equal(e2ePolicy.status, 201);
+    const e2ePolicyBody = e2ePolicy.body as { id: string };
+    const e2eAgent = await req(base, '/api/v1/agents', { method:'POST', headers: authz4, body: JSON.stringify({ key:'trend-scout', name:'Trend Scout', category:'discovery' }) });
+    assert.equal(e2eAgent.status, 201);
+    const e2eAgentBody = e2eAgent.body as { id: string };
+    const e2eVersion = await req(base, `/api/v1/agents/${e2eAgentBody.id}/versions`, { method:'POST', headers: authz4, body: JSON.stringify({ modelPolicyId: e2ePolicyBody.id, config:{ temperature:0 } }) });
+    assert.equal(e2eVersion.status, 201);
+    const e2eVersionBody = e2eVersion.body as { id: string };
+    const e2ePrompt = await req(base, `/api/v1/agents/${e2eAgentBody.id}/versions/${e2eVersionBody.id}/prompts`, { method:'POST', headers: authz4, body: JSON.stringify({ key:'system', content:'You are a trend scout. Reply with JSON {"ok":true}.', status:'active' }) });
+    assert.equal(e2ePrompt.status, 201);
+    const e2eValidated = await req(base, `/api/v1/agents/${e2eAgentBody.id}/versions/${e2eVersionBody.id}/validate`, { method:'POST', headers: authz4 });
+    assert.equal(e2eValidated.status, 201);
+    const e2eEval = await req(base, `/api/v1/agents/${e2eAgentBody.id}/versions/${e2eVersionBody.id}/evaluations`, { method:'POST', headers: authz4, body: JSON.stringify({ datasetKey:'e2e-smoke' }) });
+    assert.equal(e2eEval.status, 201);
+    const e2eEvalBody = e2eEval.body as { id: string };
+    const e2eEvalResult = await req(base, `/api/v1/agents/${e2eAgentBody.id}/versions/${e2eVersionBody.id}/evaluations/${e2eEvalBody.id}/result`, { method:'POST', headers: authz4, body: JSON.stringify({ status:'passed', score:1 }) });
+    assert.equal(e2eEvalResult.status, 201);
+    const e2eActivated = await req(base, `/api/v1/agents/${e2eAgentBody.id}/versions/${e2eVersionBody.id}/activate`, { method:'POST', headers: authz4 });
+    assert.equal(e2eActivated.status, 201);
+
+    const e2eWfDef = await req(base, '/api/v1/workflow-definitions', { method:'POST', headers: authz4, body: JSON.stringify({ key:`opp-discovery-e2e-${Date.now()}`, name:'Opportunity Discovery E2E', graphKey:'opportunity-discovery', config:{ maxNodes: 25 } }) });
+    assert.equal(e2eWfDef.status, 201);
+    const e2eWfDefBody = e2eWfDef.body as { id: string };
+    const e2eWfRun = await req(base, `/api/v1/workflow-definitions/${e2eWfDefBody.id}/runs`, { method:'POST', headers: authz4, body: JSON.stringify({ input:{ market:'AI tools' } }) });
+    assert.equal(e2eWfRun.status, 202);
+    const e2eWfRunBody = e2eWfRun.body as { runId: string };
+    await withWorkspaceContext(ds, { workspaceId: ws4Id }, async (_m) => {
+      await handleWorkflowRunRequested({ workspaceId: ws4Id, workflowRunId: e2eWfRunBody.runId });
+    });
+    const waitingAgentRun = await req(base, `/api/v1/workflow-runs/${e2eWfRunBody.runId}`, { headers: authz4 });
+    assert.equal(waitingAgentRun.status, 200);
+    const waitingAgentRunBody = waitingAgentRun.body as { status: string; currentNode: string; output: { waitingFor?: string; agentRunId?: string } };
+    assert.equal(waitingAgentRunBody.status, 'waiting');
+    assert.equal(waitingAgentRunBody.currentNode, 'collect_signals');
+    assert.equal(waitingAgentRunBody.output.waitingFor, 'agent_run');
+    assert.ok(waitingAgentRunBody.output.agentRunId);
+
+    await withWorkspaceContext(ds, { workspaceId: ws4Id }, async (m) => {
+      await m.query(`UPDATE agent_runs SET status='succeeded', finished_at=now(), updated_at=now() WHERE workspace_id=$1 AND id=$2`, [ws4Id, waitingAgentRunBody.output.agentRunId]);
+      await m.query(`UPDATE workflow_runs SET status='queued', error=NULL, finished_at=NULL, updated_at=now() WHERE workspace_id=$1 AND id=$2`, [ws4Id, e2eWfRunBody.runId]);
+    });
+    await handleWorkflowRunRequested({ workspaceId: ws4Id, workflowRunId: e2eWfRunBody.runId });
+
+    const waitingApproval = await req(base, `/api/v1/workflow-runs/${e2eWfRunBody.runId}`, { headers: authz4 });
+    assert.equal(waitingApproval.status, 200);
+    const waitingApprovalBody = waitingApproval.body as { status: string; currentNode: string; output: { waitingFor?: string; approvalId?: string } };
+    assert.equal(waitingApprovalBody.status, 'waiting');
+    assert.equal(waitingApprovalBody.currentNode, 'human_review');
+    assert.equal(waitingApprovalBody.output.waitingFor, 'approval');
+    assert.ok(waitingApprovalBody.output.approvalId);
+
+    const wfApproval = await req(base, `/api/v1/agents/approvals/${waitingApprovalBody.output.approvalId}`, { headers: authz4 });
+    assert.equal(wfApproval.status, 200);
+    assert.equal((wfApproval.body as { actionType: string; status: string }).actionType, 'workflow.human_review');
+    assert.equal((wfApproval.body as { status: string }).status, 'pending');
+
+    const wfApprove = await req(base, `/api/v1/agents/approvals/${waitingApprovalBody.output.approvalId}/approve`, { method:'POST', headers: authz4, body: JSON.stringify({ reason:'approved in e2e', payloadHash:(wfApproval.body as { payloadHash:string }).payloadHash }) });
+    assert.equal(wfApprove.status, 201);
+
+    await withWorkspaceContext(ds, { workspaceId: ws4Id }, async (_m) => {
+      await handleWorkflowRunRequested({ workspaceId: ws4Id, workflowRunId: e2eWfRunBody.runId });
+    });
+
+    const completed = await req(base, `/api/v1/workflow-runs/${e2eWfRunBody.runId}`, { headers: authz4 });
+    assert.equal(completed.status, 200);
+    const completedBody = completed.body as { status: string; output: { ok?: boolean; node?: string } };
+    assert.equal(completedBody.status, 'succeeded');
+    assert.equal(completedBody.output.ok, true);
+    assert.equal(completedBody.output.node, 'complete');
+
     const cancelRun = await req(base, `/api/v1/agents/${agentBody.id}/runs/${agentRunBody.runId}/cancel`, { method:'POST', headers: authz });
     assert.equal(cancelRun.status, 201);
     assert.equal((cancelRun.body as {cancelled:boolean;status:string}).cancelled, true);

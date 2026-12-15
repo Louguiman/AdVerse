@@ -192,7 +192,18 @@ export async function handleWorkflowRunRequested(params: { workspaceId: string; 
             }
           } else {
             const payload = { workflowRunId, node, graphKey };
-            const payloadHash = createHash('sha256').update(JSON.stringify(payload)).digest('hex');
+            const normalize = (v: unknown): unknown => {
+              if (Array.isArray(v)) return v.map(normalize);
+              if (v && typeof v === 'object') {
+                const source = v as Record<string, unknown>;
+                return Object.keys(source).sort().reduce<Record<string, unknown>>((acc, k) => {
+                  acc[k] = normalize(source[k]);
+                  return acc;
+                }, {});
+              }
+              return v;
+            };
+            const payloadHash = createHash('sha256').update(JSON.stringify(normalize(payload))).digest('hex');
             const approval = await m.getRepository(AgentApproval).save({ workspaceId, runId: null, toolCallId: null, actionType: 'workflow.human_review', resourceType: 'workflow_run', resourceId: workflowRunId, status: AgentApprovalStatus.PENDING, riskLevel: 'medium', payload, payloadHash, reason: 'Human review required before workflow completion', requestedBy: (run as any)?.requestedBy ?? null, metadata: { graphKey, node } } as any);
             await m.getRepository(AgentApprovalEvent).save({ workspaceId, approvalId: (approval as any).id, eventType: 'requested', actorId: (run as any)?.requestedBy ?? null, payload: { workflowRunId, node } } as any);
             await m.getRepository(OutboxEvent).insert({ workspaceId, eventType: 'agent.approval_requested', aggregateType: 'agent_approval', aggregateId: (approval as any).id, payload: { approvalId: (approval as any).id, actionType: 'workflow.human_review', workflowRunId } } as any);
