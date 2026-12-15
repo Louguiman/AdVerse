@@ -373,7 +373,7 @@ async function main() {
     assert.equal(version1Body.status, 'draft');
     // activation requires validation
     const activateDraft = await req(base, `/api/v1/agents/${agentBody.id}/versions/${version1Body.id}/activate`, { method:'POST', headers: authz });
-    assert.equal(activateDraft.status, 400);
+assert.equal(activateDraft.status, 400);
     // validation requires an active prompt
     const validateNoPrompt = await req(base, `/api/v1/agents/${agentBody.id}/versions/${version1Body.id}/validate`, { method:'POST', headers: authz });
     assert.equal(validateNoPrompt.status, 400);
@@ -394,7 +394,16 @@ async function main() {
     const evaluationResultBody = evaluationResult.body as { status: string; passed: boolean; score: string };
     assert.equal(evaluationResultBody.status, 'passed');
     assert.equal(evaluationResultBody.passed, true);
-    assert.equal(evaluationResultBody.score, '0.92');
+    assert.equal(evaluationResultBody.score, '0.9200');
+    // regression gate: minimum score blocks low-scoring passing evals when configured
+    const prevMinScore = process.env.AGENT_ACTIVATION_MIN_SCORE;
+    process.env.AGENT_ACTIVATION_MIN_SCORE = '0.95';
+    const { resetApiEnvCacheForTests } = await import('./config/env');
+    resetApiEnvCacheForTests();
+    const activateLowScore = await req(base, `/api/v1/agents/${agentBody.id}/versions/${version1Body.id}/activate`, { method:'POST', headers: authz });
+    assert.equal(activateLowScore.status, 400);
+    if (prevMinScore === undefined) delete process.env.AGENT_ACTIVATION_MIN_SCORE; else process.env.AGENT_ACTIVATION_MIN_SCORE = prevMinScore;
+    resetApiEnvCacheForTests();
 
     const evalRun = await req(base, `/api/v1/agents/${agentBody.id}/versions/${version1Body.id}/evaluations/run`, { method:'POST', headers: authz, body: JSON.stringify({ task:'smoke', input:'hello' }) });
     assert.equal(evalRun.status, 201);
@@ -579,6 +588,8 @@ async function main() {
     const evaluationV2 = await req(base, `/api/v1/agents/${agentBody.id}/versions/${version2Body.id}/evaluations`, { method:'POST', headers: authz, body: JSON.stringify({ datasetKey:'discovery-smoke-v2' }) });
     assert.equal(evaluationV2.status, 201);
     const evaluationV2Body = evaluationV2.body as { id: string };
+    const evaluationV2BadStatus = await req(base, `/api/v1/agents/${agentBody.id}/versions/${version2Body.id}/evaluations/${evaluationV2Body.id}/result`, { method:'POST', headers: authz, body: JSON.stringify({ status:'bogus', score:0.95 }) });
+    assert.equal(evaluationV2BadStatus.status, 400);
     const evaluationV2Result = await req(base, `/api/v1/agents/${agentBody.id}/versions/${version2Body.id}/evaluations/${evaluationV2Body.id}/result`, { method:'POST', headers: authz, body: JSON.stringify({ status:'passed', score:0.95 }) });
     assert.equal(evaluationV2Result.status, 201);
     const activateV2 = await req(base, `/api/v1/agents/${agentBody.id}/versions/${version2Body.id}/activate`, { method:'POST', headers: authz });

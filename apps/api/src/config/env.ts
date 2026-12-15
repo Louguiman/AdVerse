@@ -1,3 +1,19 @@
+function optionalBoolean(name: string, fallback: boolean): boolean {
+  const value = process.env[name]?.trim().toLowerCase();
+  if (!value) return fallback;
+  if (value === 'true') return true;
+  if (value === 'false') return false;
+  throw new Error(`Invalid boolean env ${name}: ${value}`);
+}
+
+function optionalScore(name: string, fallback: number): number {
+  const value = process.env[name]?.trim();
+  if (!value) return fallback;
+  const score = Number(value);
+  if (!Number.isFinite(score) || score < 0 || score > 1) throw new Error(`Invalid score env ${name}: ${value}`);
+  return score;
+}
+
 function required(name: string): string {
   const value = process.env[name];
   if (!value || !value.trim()) throw new Error(`Missing required env: ${name}`);
@@ -12,9 +28,15 @@ export interface ApiEnv {
   jwtIssuer: string;
   jwtAudience: string;
   agentsEnabled: boolean;
+  agentActivationRequireEvaluation: boolean;
+  agentActivationMinScore: number;
 }
 
 let cached: ApiEnv | null = null;
+
+export function resetApiEnvCacheForTests(): void {
+  cached = null;
+}
 
 export function getApiEnv(): ApiEnv {
   if (cached) return cached;
@@ -33,6 +55,8 @@ export function getApiEnv(): ApiEnv {
     jwtIssuer: process.env.JWT_ISSUER ?? 'adverse-api',
     jwtAudience: process.env.JWT_AUDIENCE ?? 'adverse-control-center',
     agentsEnabled: process.env.AGENTS_ENABLED?.trim()?.toLowerCase() === 'true',
+    agentActivationRequireEvaluation: optionalBoolean('AGENT_ACTIVATION_REQUIRE_EVALUATION', true),
+    agentActivationMinScore: optionalScore('AGENT_ACTIVATION_MIN_SCORE', 0),
   };
   return cached;
 }

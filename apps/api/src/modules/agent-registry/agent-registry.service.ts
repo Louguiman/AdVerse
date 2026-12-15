@@ -25,7 +25,9 @@ import {
 } from '@adverse/database';
 import { AgentRunStatus } from '@adverse/database';
 import { validateAgentVersion } from './validation';
-import { canExecuteToolNow } from '@adverse/agent-policy';
+import { bestPassingEvaluationScore, isPassingEvaluation, parseEvaluationScore } from '@adverse/agent-domain';
+import { canExecuteToolNow, evaluateActivationPolicy } from '@adverse/agent-policy';
+import { getApiEnv } from '../../config/env';
 import { CreateAgentDefinitionDto } from './dto/create-agent-definition.dto';
 import { CreateAgentVersionDto } from './dto/create-agent-version.dto';
 import { CreateAgentEvaluationDto } from './dto/create-agent-evaluation.dto';
@@ -177,10 +179,40 @@ export class AgentRegistryService {
         where: { id: versionId, agentDefinitionId: agentId, workspaceId } as any,
       });
       if (!version) throw new NotFoundException('Agent version not found');
-      if (version.status !== AgentVersionStatus.VALIDATED) throw new BadRequestException('Only validated versions can be activated');
 
-      const passing = await m.getRepository(AgentEvaluation).findOne({ where: { workspaceId, agentVersionId: version.id, status: AgentEvaluationStatus.PASSED } as any });
-      if (!passing) throw new BadRequestException('Activated versions require a passing evaluation');
+      const activePromptCount = await m.getRepository(AgentPrompt).count({
+        where: { workspaceId, agentVersionId: version.id, status: AgentPromptStatus.ACTIVE } as any,
+      });
+      const env = getApiEnv();
+      const evaluations = await m.getRepository(AgentEvaluation).find({ where: { workspaceId, agentVersionId: version.id } as any });
+      const minimumScore = env.agentActivationRequireEvaluation ? env.agentActivationMinScore : 0;
+      const passingEvaluations = evaluations.filter((evaluation) =>
+        isPassingEvaluation(
+          { status: String((evaluation as any).status), score: (evaluation as any).score as string | null, passed: (evaluation as any).passed as boolean | null },
+          minimumScore,
+        ),
+      );
+      const decision = evaluateActivationPolicy(
+        {
+          versionStatus: String(version.status),
+          activePromptCount,
+          passingEvaluationCount: passingEvaluations.length,
+          bestPassingScore: bestPassingEvaluationScore(
+            evaluations.map((evaluation) => ({ status: String((evaluation as any).status), score: (evaluation as any).score as string | null, passed: (evaluation as any).passed as boolean | null })),
+            minimumScore,
+          ),
+        },
+        { requirePassingEvaluation: env.agentActivationRequireEvaluation, minimumScore },
+      );
+      if (!decision.allowed) {
+        const messages: Record<string, string> = {
+          VERSION_NOT_VALIDATED: 'Only validated versions can be activated',
+          ACTIVE_PROMPT_REQUIRED: 'Agent version requires an active prompt before activation',
+          PASSING_EVALUATION_REQUIRED: 'Activated versions require a passing evaluation',
+          EVALUATION_BELOW_MINIMUM_SCORE: `Activated versions require a passing evaluation with score >= ${minimumScore.toFixed(2)}`,
+        };
+        throw new BadRequestException(messages[decision.reason ?? 'PASSING_EVALUATION_REQUIRED']);
+      }
 
       await m.getRepository(AgentVersion).update(
         { workspaceId, agentDefinitionId: agentId, status: AgentVersionStatus.ACTIVE } as any,
@@ -270,11 +302,26 @@ export class AgentRegistryService {
     return withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (m) => {
       const evaluation = await m.getRepository(AgentEvaluation).findOne({ where: { id: evaluationId, workspaceId, agentVersionId: versionId } as any });
       if (!evaluation) throw new NotFoundException('Evaluation not found');
-      if (dto.status !== undefined) evaluation.status = (dto.status as AgentEvaluationStatus);
-      if (dto.score !== undefined) evaluation.score = String(dto.score);
+      if (dto.status !== undefined) {
+        const allowed = new Set<string>(Object.values(AgentEvaluationStatus));
+        if (!allowed.has(dto.status)) throw new BadRequestException(`Invalid evaluation status: ${dto.status}`);
+        evaluation.status = dto.status as AgentEvaluationStatus;
+      }
+      if (dto.score !== undefined) {
+        const score = parseEvaluationScore(dto.score);
+        if (score === null || score < 0 || score > 1) throw new BadRequestException('Evaluation score must be between 0 and 1');
+        evaluation.score = score.toFixed(4);
+      }
       if (evaluation.status === AgentEvaluationStatus.PASSED || evaluation.status === AgentEvaluationStatus.FAILED) {
+        const score = parseEvaluationScore(evaluation.score as string | null);
+        if (evaluation.status === AgentEvaluationStatus.PASSED && (score === null || score < 0 || score > 1)) {
+          throw new BadRequestException('Passing evaluation requires a numeric score between 0 and 1');
+        }
         evaluation.passed = evaluation.status === AgentEvaluationStatus.PASSED;
         evaluation.finishedAt = new Date();
+      } else {
+        evaluation.passed = null;
+        evaluation.finishedAt = null;
       }
       await m.getRepository(AgentEvaluation).save(evaluation);
       await m.getRepository(AuditLog).insert({

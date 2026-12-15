@@ -6,6 +6,35 @@ export function canActivateAgentVersion(status: string): boolean {
   return status === 'validated';
 }
 
+export interface ActivationPolicyConfig {
+  requirePassingEvaluation: boolean;
+  minimumScore: number;
+}
+
+export interface ActivationPolicyInput {
+  versionStatus: string;
+  activePromptCount: number;
+  passingEvaluationCount: number;
+  bestPassingScore: number | null;
+}
+
+export interface ActivationPolicyDecision {
+  allowed: boolean;
+  reason?: 'VERSION_NOT_VALIDATED' | 'ACTIVE_PROMPT_REQUIRED' | 'PASSING_EVALUATION_REQUIRED' | 'EVALUATION_BELOW_MINIMUM_SCORE';
+}
+
+export function evaluateActivationPolicy(input: ActivationPolicyInput, config: ActivationPolicyConfig): ActivationPolicyDecision {
+  if (!canActivateAgentVersion(input.versionStatus)) return { allowed: false, reason: 'VERSION_NOT_VALIDATED' };
+  if (input.activePromptCount < 1) return { allowed: false, reason: 'ACTIVE_PROMPT_REQUIRED' };
+  if (config.requirePassingEvaluation && input.passingEvaluationCount < 1) {
+    return {
+      allowed: false,
+      reason: config.minimumScore > 0 ? 'EVALUATION_BELOW_MINIMUM_SCORE' : 'PASSING_EVALUATION_REQUIRED',
+    };
+  }
+  return { allowed: true };
+}
+
 export type ToolRiskLevel = 'low' | 'medium' | 'high' | 'critical';
 
 export function toolRequiresApproval(input: { requiresApproval?: boolean; riskLevel?: ToolRiskLevel | string | null }): boolean {
