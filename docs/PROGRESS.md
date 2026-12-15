@@ -1,6 +1,6 @@
 # ADVERSE — Progress Tracker
 
-**Last updated:** 2026-12-13  
+**Last updated:** 2026-12-15
 **Source of truth:** `docs/IMPLEMENTATION_PLAN.md` (follow in order).
 
 ## Status Legend
@@ -13,7 +13,8 @@
 - **Current phase:** Phase 4 — Agent Runtime & Orchestration (registry/gateway/runs/tools/approvals/workflows/memory/ops foundations delivered)
 - **Overall completion (rough):** 40% (foundation + OI MVP + Asset Factory + Publisher MVP + Agent Runtime foundations complete)
 
-## Latest Update (2026-12-13)
+## Latest Update (2026-12-15)
+- [x] P4.5/P4.6 workflow E2E: integration now covers discovery graph -> active `trend-scout` agent-run wait -> human-review approval -> approved resume -> succeeded, and workflow approval hashes now match API decision-side normalization (`41d4f35`).
 - [x] P4.1c/P4.2/P4.3 Agent eval+run foundations: AI Gateway wired for provider-driven eval execution (`POST /agents/:id/versions/:id/evaluations/run`) and agent-run execution (`agent-run-dispatch` -> worker -> `@adverse/agent-runtime`), with run/step/message/evidence/usage records, `202 Accepted` run create, polling/list/get, cancel/retry, timeout/concurrency/budget guards, and audit/outbox events.
 - [x] P4.4/P4.6 Tool authz + approvals: `agent_tool_calls` (redacted args/result, idempotency, approval binding) + policy-gated execute endpoint; `agent_approvals/approval_events` with hash-bound approve/reject/cancel/expiry/execute and run pause/resume on gated tools.
 - [x] P4.5/P4.7/P4.8/P3.4 runtime hardening: workflow definitions/runs/checkpoints with LangGraph/Postgres checkpointer segments and durable wait nodes; agent memory items/versions/embeddings/sources/access logs with scoped retrieval; ops kill switches + per-run/day/provider budgets; outbox dead-letter list/replay + processed_at stuck-event reconciler.
@@ -63,11 +64,11 @@
 - [x] Tool authz/approvals: `agent_tool_calls` + `agent_approvals/approval_events` with schema/policy gate, redaction, idempotency, hash-bound decisions, expiry/cancel, and gated-tool run pause/resume.
 - [x] Workflows: `workflow_definitions/runs/checkpoints` (`1730000013000`), API + worker executor, `@adverse/agent-graph` LangGraph/Postgres checkpointer segments, durable wait nodes for agent-run/approval.
 - [x] Memory/ops: `agent_memory_items/*` (`1730000014000`) scoped ingest/query/version/access logs; `agent_ops_policies` (`1730000015000`) kill switches + budget/usage endpoints and runtime enforcement.
-- [x] Verification (local): typecheck PASS (20/20); ai-gateway + agent-graph specs PASS; worker provider/outbox PASS; API integration PASS.
+- [x] Verification (local): typecheck PASS (20/20); ai-gateway + agent-graph specs PASS; worker provider/outbox PASS; API integration PASS including workflow discovery/approval E2E.
 
 ## In Progress / Draft (reconcile first)
 
-- [~] P4.3/P4.4/P4.6: run engine, tool calls, and approvals exist; needs end-to-end acceptance coverage (run -> gated tool -> approval -> resume -> audit/cost) and tighter policy edges.
+- [~] P4.3/P4.4/P4.6: run engine, tool calls, and approvals exist; workflow discovery/approval E2E is covered, but run -> gated tool -> approval -> resume -> audit/cost acceptance and tighter policy edges remain.
 - [~] P4.5: LangGraph/checkpointer used for graph segments; interrupt/resume-native approval waits and parallel/conditional budget-aware graphs still pending.
 - [~] P4.7: memory ingest/query/versioning delivered; deeper prompt-injection hardening, embedding generation pipeline, and Control Center Memory Explorer pending.
 - [~] P4.8/P4.9: kill switches + budget guards exist; eval regression datasets/activation gate wiring, metrics, approval-timeout/usage-reconciliation workers, and Agent Ops UI pending.
@@ -78,7 +79,7 @@
 ## Next Actions (ordered)
 
 1. [ ] P0.1 Validate CI workflow on a GitHub runner; fix any CI-only path/env issues.
-2. [ ] P4.5/P4.6 Deliver Agent Runtime E2E acceptance workflow (discovery graph -> approval-bound action -> resume) with integration coverage.
+2. [~] P4.5/P4.6 Extend Agent Runtime E2E coverage from discovery graph -> approval-bound action -> resume to outcome/Asset Factory handoff, audit/cost assertions, and gated-tool approvals.
 3. [ ] P4.7/P4.8 Add eval-regression gate wiring, embedding/usage reconciliation jobs, and prompt-injection hardening checks.
 4. [ ] P3.1 Add one real OI provider adapter behind the registry with quota/circuit-breaker config and contract tests.
 
@@ -93,6 +94,7 @@
 
 ## Recent Progress
 
+- 2026-12-15: P4.5/P4.6 workflow E2E: added discovery workflow acceptance coverage with active agent validation/evaluation, agent-run wait, canonical payload hash, human-review wait/approval, resume, and success assertions; API typecheck and integration PASS (`41d4f35`).
 - 2026-04-27: P4.5 LangGraph workflows: added `@langchain/langgraph` integration in the worker with a workspace-scoped `BaseCheckpointSaver` backed by `workflow_checkpoints`, compiled state graphs with refs-only state and cancel/deadline/node guards, and routed graph segments through LangGraph while approval/agent-run waits remain explicit durable wait nodes (`0749dfd`, `215df6f`, `aad692a`).
 - 2026-04-27: P3.4 stuck-outbox reconciler: added `processed_at` migration/entity, worker routes extracted, completed jobs mark outbox processed, stale queued events are checked against BullMQ and requeued (missing job) or finalized (completed/exhausted failures), periodic worker loop + `reconcile:outbox` CLI, and spec covers requeue/complete paths (`9dad2b9`, `94ae37d`).
 - 2026-04-27: P4.8 budgets/kill switches: added/applied `1730000015000-CreateAgentOpsPolicies.ts` and workspace-scoped `agent_ops_policies`; API exposes policy get/upsert and daily usage endpoints, creates reject blocked runs (workspace/agent/provider kill switch and daily/provider/run budgets), and `apps/agent-runtime` re-checks policy before execution, uses decimal-safe budget conversion, and records `agent_run.blocked` + outbox; integration covers workspace/agent/budget blocks and usage (`7af5653`, `2d6b347`).
