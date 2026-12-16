@@ -14,6 +14,7 @@ import { CreateChannelConfigurationDto } from './dto/create-channel-configuratio
 import { CreateMonetizationChannelDto } from './dto/create-monetization-channel.dto';
 import { CreateMonetizationProfileDto } from './dto/create-monetization-profile.dto';
 import { CreateProviderAccountDto } from './dto/create-provider-account.dto';
+import { UpdateChannelStatusDto } from './dto/update-channel-status.dto';
 
 @UseGuards(JwtAuthGuard, WorkspaceGuard, PermissionsGuard)
 @Controller('monetization')
@@ -43,6 +44,10 @@ export class MonetizationController {
   @Post('channels/:channelId/configurations')
   @RequirePermissions(PERMISSIONS.MONETIZATION_MANAGE)
   createChannelConfiguration(@WorkspaceId() ws: string, @CurrentUser() user: AuthUser, @Param('channelId') channelId: string, @Body() dto: CreateChannelConfigurationDto) { return this.monetization.createChannelConfiguration(ws, channelId, dto, user.userId); }
+
+  @Post('channels/:channelId/status')
+  @RequirePermissions(PERMISSIONS.MONETIZATION_MANAGE)
+  updateChannelStatus(@WorkspaceId() ws: string, @CurrentUser() user: AuthUser, @Param('channelId') channelId: string, @Body() dto: UpdateChannelStatusDto) { return this.monetization.updateChannelStatus(ws, channelId, dto, user.userId); }
 
   @Get('provider-accounts')
   @RequirePermissions(PERMISSIONS.MONETIZATION_READ)

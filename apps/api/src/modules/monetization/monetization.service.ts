@@ -58,6 +58,29 @@ export class MonetizationService {
     });
   }
 
+  async updateChannelStatus(workspaceId: string, channelId: string, dto: { status: MonetizationChannelStatus; approvedAssessmentId?: string; reason?: string }, actorId?: string) {
+    return withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (m) => {
+      const repo = m.getRepository(MonetizationChannel);
+      const row = await repo.findOne({ where: { id: channelId, workspaceId, deletedAt: IsNull() } as any });
+      if (!row) throw new NotFoundException('Monetization channel not found');
+      if (dto.status === row.status) return row;
+      if (dto.status === MonetizationChannelStatus.ACTIVE) {
+        if (!dto.approvedAssessmentId) throw new BadRequestException('approvedAssessmentId is required to activate a channel');
+        const assessment = await m.getRepository(MonetizationAssessment).findOne({ where: { id: dto.approvedAssessmentId, workspaceId } as any });
+        if (!assessment) throw new NotFoundException('Monetization assessment not found');
+        if (assessment.status !== MonetizationAssessmentStatus.APPROVED) throw new BadRequestException('Assessment must be approved before channel activation');
+        if ((assessment.assetId ?? null) !== (row.assetId ?? null)) throw new BadRequestException('Assessment asset scope must match channel asset scope');
+      }
+      const from = row.status;
+      row.status = dto.status;
+      row.metadata = { ...(row.metadata ?? {}), lastStatusChange: { from, to: dto.status, by: actorId ?? null, reason: dto.reason ?? null, approvedAssessmentId: dto.approvedAssessmentId ?? null, at: new Date().toISOString() } };
+      const saved = await repo.save(row);
+      await m.getRepository(AuditLog).insert({ workspaceId, actorId: actorId ?? null, action: 'monetization.channel_status_changed', resourceType: 'monetization_channel', resourceId: row.id, metadata: { from, to: dto.status, approvedAssessmentId: dto.approvedAssessmentId ?? null } as any });
+      await m.getRepository(OutboxEvent).insert({ workspaceId, eventType: 'monetization.channel_status_changed', aggregateType: 'monetization_channel', aggregateId: row.id, payload: { workspaceId, channelId: row.id, from, to: dto.status, approvedAssessmentId: dto.approvedAssessmentId ?? null } } as any);
+      return saved;
+    });
+  }
+
   listProviderAccounts(workspaceId: string) {
     return withWorkspaceContext(this.dataSource, { workspaceId }, (m) => m.getRepository(MonetizationProviderAccount).find({ where: { workspaceId, deletedAt: IsNull() } as any, order: { createdAt: 'DESC' } }));
   }

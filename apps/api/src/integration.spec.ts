@@ -924,6 +924,12 @@ assert.equal(activateDraft.status, 400);
     const monApprove = await req(base, `/api/v1/monetization/assessments/${(monAssessment.body as any).id}/review`, { method:'POST', headers: authz, body: JSON.stringify({ status:'approved' }) });
     assert.equal(monApprove.status, 201);
     assert.equal((monApprove.body as { status: string }).status, 'approved');
+
+    const monActivateBad = await req(base, `/api/v1/monetization/channels/${monChannelBody.id}/status`, { method:'POST', headers: authz, body: JSON.stringify({ status:'active' }) });
+    assert.equal(monActivateBad.status, 400);
+    const monActivate = await req(base, `/api/v1/monetization/channels/${monChannelBody.id}/status`, { method:'POST', headers: authz, body: JSON.stringify({ status:'active', approvedAssessmentId: (monAssessment.body as any).id, reason:'approved by ops' }) });
+    assert.equal(monActivate.status, 201);
+    assert.equal((monActivate.body as { status: string }).status, 'active');
     const monChannels = await req(base, `/api/v1/monetization/channels?assetId=${monAssetBody.id}`, { headers: authz });
     assert.equal(monChannels.status, 200);
     assert.ok((monChannels.body as Array<{ id: string }>).some((c) => c.id === monChannelBody.id));
