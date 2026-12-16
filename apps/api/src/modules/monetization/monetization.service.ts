@@ -1,5 +1,4 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import { createHmac, timingSafeEqual } from 'crypto';
 import { DataSource, IsNull } from 'typeorm';
 import { Asset, AuditLog, MonetizationAssessment, MonetizationAssessmentStatus, MonetizationChannel, MonetizationChannelConfiguration, MonetizationChannelKind, MonetizationChannelStatus, MonetizationEvent, MonetizationEventStatus, MonetizationProfile, MonetizationProviderAccount, OutboxEvent, withWorkspaceContext } from '@adverse/database';
 import { CreateAssessmentDto } from './dto/create-assessment.dto';
@@ -8,6 +7,7 @@ import { CreateMonetizationProfileDto } from './dto/create-monetization-profile.
 import { CreateProviderAccountDto } from './dto/create-provider-account.dto';
 import { IngestMonetizationEventDto } from './dto/ingest-monetization-event.dto';
 import { IngestMonetizationWebhookDto } from './dto/ingest-monetization-webhook.dto';
+import { getMonetizationProvider } from './providers/provider';
 
 @Injectable()
 export class MonetizationService {
@@ -150,7 +150,7 @@ export class MonetizationService {
       const account = await m.getRepository(MonetizationProviderAccount).findOne({ where: { id: dto.providerAccountId, workspaceId, deletedAt: IsNull() } as any });
       if (!account) throw new NotFoundException('Provider account not found');
       if (account.providerKey !== providerKey) throw new BadRequestException('providerAccountId does not match providerKey');
-      const signatureValid = this.verifyWebhookSignature(account.secretRef, dto, signature);
+      const signatureValid = this.verifyWebhookSignature(providerKey, account.secretRef, dto, signature);
       if (signatureValid === false) {
         await m.getRepository(AuditLog).insert({ workspaceId, actorId: actorId ?? null, action: 'monetization.webhook_signature_invalid', resourceType: 'monetization_provider_account', resourceId: account.id, metadata: { providerKey, providerEventId: dto.providerEventId } as any });
         throw new BadRequestException('Invalid webhook signature');
@@ -167,19 +167,8 @@ export class MonetizationService {
     });
   }
 
-  private verifyWebhookSignature(secretRef: string | null, dto: IngestMonetizationWebhookDto, signature: string | undefined): boolean | null {
-    if (!secretRef) return null;
-    if (!secretRef.startsWith('env:')) return null;
-    const envName = secretRef.slice(4);
-    const secret = process.env[envName];
-    if (!secret) throw new BadRequestException(`Webhook secret env var is not configured: ${envName}`);
-    if (!signature) return false;
-    const body = JSON.stringify({ providerEventId: dto.providerEventId, eventType: dto.eventType, payload: dto.payload });
-    const expected = createHmac('sha256', secret).update(body).digest('hex');
-    const a = Buffer.from(expected, 'hex');
-    const b = Buffer.from(signature.replace(/^sha256=/, ''), 'hex');
-    if (a.length !== b.length) return false;
-    return timingSafeEqual(a, b);
+  private verifyWebhookSignature(providerKey: string, secretRef: string | null, dto: IngestMonetizationWebhookDto, signature: string | undefined): boolean | null {
+    return getMonetizationProvider(providerKey).verifyWebhookSignature({ secretRef, dto, signature });
   }
 
   async ingestEvent(workspaceId: string, dto: IngestMonetizationEventDto, actorId?: string) {
@@ -223,33 +212,7 @@ export class MonetizationService {
   }
 
   private normalizeEvent(dto: IngestMonetizationEventDto): { payload: Record<string, unknown>; error?: string } {
-    const payload = dto.payload ?? {};
-    const amountRaw = payload.amount ?? payload.value ?? payload.revenue ?? null;
-    let amount: string | null = null;
-    if (amountRaw != null) {
-      if (typeof amountRaw === 'number') {
-        if (!Number.isFinite(amountRaw)) return { payload: { providerKey: dto.providerKey, eventType: dto.eventType }, error: 'Invalid amount/value in payload' };
-        amount = String(amountRaw);
-      } else if (typeof amountRaw === 'string' && /^-?\d+(\.\d+)?$/.test(amountRaw.trim())) {
-        amount = amountRaw.trim();
-      } else {
-        return { payload: { providerKey: dto.providerKey, eventType: dto.eventType }, error: 'Invalid amount/value in payload' };
-      }
-    }
-    return {
-      payload: {
-        providerKey: dto.providerKey,
-        eventType: dto.eventType,
-        providerAccountId: dto.providerAccountId ?? null,
-        assetId: typeof payload.assetId === 'string' ? payload.assetId : null,
-        channelId: typeof payload.channelId === 'string' ? payload.channelId : null,
-        externalRef: typeof payload.externalRef === 'string' ? payload.externalRef : typeof payload.id === 'string' ? payload.id : null,
-        amount,
-        currency: typeof payload.currency === 'string' ? payload.currency.toUpperCase() : null,
-        occurredAt: typeof payload.occurredAt === 'string' ? payload.occurredAt : null,
-        source: 'provider_webhook',
-      },
-    };
+    return getMonetizationProvider(dto.providerKey).normalizeEvent(dto);
   }
   listAssessments(workspaceId: string, assetId?: string) {
     return withWorkspaceContext(this.dataSource, { workspaceId }, async (m) => {
