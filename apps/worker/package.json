@@ -26,6 +26,7 @@
   },
   "dependencies": {
     "@adverse/agent-graph": "workspace:*",
+    "@adverse/agent-policy": "workspace:*",
     "@adverse/agent-runtime": "workspace:*",
     "@adverse/ai-gateway": "workspace:*",
     "@adverse/database": "workspace:*",

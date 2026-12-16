@@ -21,6 +21,8 @@ const roles = [
       'opportunities.manage',
       'agents.read',
       'agents.manage',
+      'monetization.read',
+      'monetization.manage',
     ],
   },
   {
@@ -28,11 +30,11 @@ const roles = [
     name: 'Editor',
     permissions: ['portfolios.read', 'assets.read', 'content.manage', 'content.publish', 'agents.read'],
   },
-  { key: 'analyst', name: 'Analyst', permissions: ['portfolios.read', 'assets.read', 'analytics.read', 'finance.read', 'opportunities.read', 'agents.read'] },
+  { key: 'analyst', name: 'Analyst', permissions: ['portfolios.read', 'assets.read', 'analytics.read', 'finance.read', 'opportunities.read', 'agents.read', 'monetization.read'] },
   {
     key: 'operator',
     name: 'Operator',
-    permissions: ['portfolios.read', 'assets.manage', 'domains.manage', 'deployments.manage', 'integrations.manage', 'agents.read'],
+    permissions: ['portfolios.read', 'assets.manage', 'domains.manage', 'deployments.manage', 'integrations.manage', 'agents.read', 'monetization.read'],
   },
 ];
 

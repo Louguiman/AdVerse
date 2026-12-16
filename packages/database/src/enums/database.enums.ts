@@ -186,3 +186,33 @@ export enum AgentMessageRole {
   TOOL = 'tool',
 }
 
+
+export enum MonetizationChannelKind {
+  ADS = 'ads',
+  AFFILIATE = 'affiliate',
+  SPONSORSHIP = 'sponsorship',
+  LEADGEN = 'leadgen',
+  BILLING = 'billing',
+  MARKETPLACE = 'marketplace',
+}
+
+export enum MonetizationChannelStatus {
+  DRAFT = 'draft',
+  ACTIVE = 'active',
+  PAUSED = 'paused',
+  ARCHIVED = 'archived',
+}
+
+export enum MonetizationProviderAccountStatus {
+  PENDING = 'pending',
+  CONNECTED = 'connected',
+  ERROR = 'error',
+  DISABLED = 'disabled',
+}
+
+export enum MonetizationAssessmentStatus {
+  DRAFT = 'draft',
+  RECOMMENDED = 'recommended',
+  APPROVED = 'approved',
+  REJECTED = 'rejected',
+}

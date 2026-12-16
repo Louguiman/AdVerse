@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { AppDataSource, AuditLog, OutboxEvent, WorkflowCheckpoint, WorkflowDefinition, WorkflowRun, AgentDefinition, AgentRun, AgentRunStatus, AgentApproval, AgentApprovalEvent, AgentApprovalStatus, withWorkspaceContext } from '@adverse/database';
 import { createBuiltinGraph } from '@adverse/agent-graph';
 import { runLangGraphWorkflow } from './langgraph-runtime';
+import { materializeWorkflowOutcome } from './workflow-outcome';
 
 export async function handleWorkflowRunRequested(params: { workspaceId: string; workflowRunId: string }) {
   const { workspaceId, workflowRunId } = params;
@@ -29,7 +30,12 @@ export async function handleWorkflowRunRequested(params: { workspaceId: string; 
       if (deadlineAt && Date.now() > deadlineAt) throw new Error('Workflow deadline exceeded');
       const existing = await m.query(`SELECT node_key, state, metadata FROM workflow_checkpoints WHERE workspace_id = $1 AND run_id = $2 ORDER BY sequence ASC`, [workspaceId, workflowRunId]);
       const graphNodes = (configNodes && configNodes.length > 0 ? configNodes : graph.definition.nodes) as string[];
-      const waitingNodes = new Set(['collect_signals', 'human_review']);
+      const agentNodes: Record<string, { agentKey: string; stateIdKey: string; stateStatusKey: string; goal: string }> = {
+        collect_signals: { agentKey: 'trend-scout', stateIdKey: 'collectSignalsAgentRunId', stateStatusKey: 'collectSignalsAgentRunStatus', goal: 'collect_signals' },
+        cluster_keywords: { agentKey: 'keyword-analyst', stateIdKey: 'keywordAnalysisAgentRunId', stateStatusKey: 'keywordAnalysisAgentRunStatus', goal: 'cluster_keywords' },
+        score_opportunities: { agentKey: 'market-analyst', stateIdKey: 'marketAnalysisAgentRunId', stateStatusKey: 'marketAnalysisAgentRunStatus', goal: 'score_opportunities' },
+      };
+      const waitingNodes = new Set(['collect_signals', 'cluster_keywords', 'score_opportunities', 'human_review']);
       const buildState = (rows: Array<{ state?: any; node_key?: string | null; metadata?: any }>) => {
         let s: Record<string, unknown> = { refs: { definitionId: (def as any).id, runId: workflowRunId } };
         for (const row of rows) {
@@ -58,11 +64,22 @@ export async function handleWorkflowRunRequested(params: { workspaceId: string; 
           return { workflowRunId, status: 'cancelled', skipped: true };
         }
         const lastNode = result.node || graphNodes[graphNodes.length - 1];
-        const output = { ok: true, graphKey, node: lastNode, refs: { definitionId: (def as any).id }, langGraph: true };
+        const outcomeRefs = await materializeWorkflowOutcome({
+          manager: m,
+          workspaceId,
+          workflowRunId,
+          definitionId: String((def as any).id),
+          graphKey,
+          input: ((run as any).input ?? {}) as Record<string, unknown>,
+          requestedBy: (run as any).requestedBy ?? null,
+          agentRunId: null,
+          config,
+        });
+        const output = { ok: true, graphKey, node: lastNode, refs: { definitionId: (def as any).id, ...(outcomeRefs ?? {}) }, langGraph: true };
         await runRepo.update({ id: workflowRunId } as any, { status: 'succeeded', currentNode: lastNode, output, finishedAt: new Date(), error: null } as any);
-        await m.getRepository(AuditLog).insert({ workspaceId, actorId: (run as any).requestedBy ?? null, action: 'workflow_run.succeeded', resourceType: 'workflow_run', resourceId: workflowRunId, metadata: { graphKey, runtime: 'langgraph' } as any } as any);
-        await m.getRepository(OutboxEvent).insert({ workspaceId, eventType: 'workflow.run_succeeded', aggregateType: 'workflow_run', aggregateId: workflowRunId, payload: { workspaceId, workflowRunId, definitionId: (run as any).definitionId, graphKey, runtime: 'langgraph' } } as any);
-        return { workflowRunId, status: 'succeeded', graphKey, runtime: 'langgraph' };
+        await m.getRepository(AuditLog).insert({ workspaceId, actorId: (run as any).requestedBy ?? null, action: 'workflow_run.succeeded', resourceType: 'workflow_run', resourceId: workflowRunId, metadata: { graphKey, runtime: 'langgraph', outcomeRefs } as any } as any);
+        await m.getRepository(OutboxEvent).insert({ workspaceId, eventType: 'workflow.run_succeeded', aggregateType: 'workflow_run', aggregateId: workflowRunId, payload: { workspaceId, workflowRunId, definitionId: (run as any).definitionId, graphKey, runtime: 'langgraph', outcomeRefs } } as any);
+        return { workflowRunId, status: 'succeeded', graphKey, runtime: 'langgraph', outcomeRefs };
       }
       const done = new Set<string>();
       for (const r of existing as Array<{ node_key: string | null; metadata?: any; state?: any }>) {
@@ -77,8 +94,9 @@ export async function handleWorkflowRunRequested(params: { workspaceId: string; 
               if (ast === AgentApprovalStatus.APPROVED) { done.add(r.node_key); continue; }
             }
           }
-          if (r.node_key === 'collect_signals') {
-            const agentRunId = r?.state?.agentRunId;
+          const agentNode = agentNodes[r.node_key];
+          if (agentNode) {
+            const agentRunId = (r?.state as any)?.[agentNode.stateIdKey] ?? (r.node_key === 'collect_signals' ? (r?.state as any)?.agentRunId : undefined);
             if (agentRunId) {
               const ar = await m.getRepository(AgentRun).findOne({ where: { id: String(agentRunId) } as any });
               const st = String((ar as any)?.status ?? '');
@@ -141,21 +159,22 @@ export async function handleWorkflowRunRequested(params: { workspaceId: string; 
         if (fresh && String((fresh as any).status) === 'cancelled') return { workflowRunId, status: 'cancelled', skipped: true };
         await runRepo.update({ id: workflowRunId } as any, { currentNode: node } as any);
 
-        if (node === 'collect_signals') {
-          const existingRunId = (state as any).agentRunId as string | undefined;
+        const agentNode = agentNodes[node];
+        if (agentNode) {
+          const existingRunId = (state as any)[agentNode.stateIdKey] as string | undefined;
           if (existingRunId) {
             const ar = await m.getRepository(AgentRun).findOne({ where: { id: existingRunId } as any });
             const st = String((ar as any)?.status ?? '');
             if (st === 'succeeded') {
-              state = { ...state, collectSignalsAgentRunStatus: st };
+              state = { ...state, [agentNode.stateStatusKey]: st };
             } else if (st === 'failed' || st === 'cancelled') {
               throw new Error(`Agent run ${existingRunId} ended with ${st}`);
             } else {
-              await runRepo.update({ id: workflowRunId } as any, { status: 'waiting', currentNode: node, output: { waitingFor: 'agent_run', agentRunId: existingRunId, agentRunStatus: st } } as any);
+              await runRepo.update({ id: workflowRunId } as any, { status: 'waiting', currentNode: node, output: { waitingFor: 'agent_run', agentRunId: existingRunId, agentRunStatus: st, node } } as any);
               return { workflowRunId, status: 'waiting', agentRunId: existingRunId };
             }
           } else {
-            const agent = await m.getRepository(AgentDefinition).findOne({ where: { workspaceId, key: 'trend-scout' } as any });
+            const agent = await m.getRepository(AgentDefinition).findOne({ where: { workspaceId, key: agentNode.agentKey } as any });
             if ((agent as any)?.currentVersionId) {
               const agentRun = await m.getRepository(AgentRun).save({
                 workspaceId,
@@ -163,15 +182,15 @@ export async function handleWorkflowRunRequested(params: { workspaceId: string; 
                 agentVersionId: (agent as any).currentVersionId,
                 status: AgentRunStatus.QUEUED,
                 trigger: 'workflow',
-                goal: 'collect_signals',
-                input: { workflowRunId, graphKey, workflowInput: (run as any)?.input ?? {} },
+                goal: agentNode.goal,
+                input: { workflowRunId, graphKey, node, workflowInput: (run as any)?.input ?? {}, previousState: { collectSignalsAgentRunId: (state as any).collectSignalsAgentRunId ?? null, keywordAnalysisAgentRunId: (state as any).keywordAnalysisAgentRunId ?? null } },
                 requestedBy: (run as any)?.requestedBy ?? null,
                 metadata: { workflowRunId, node },
               } as any);
               await m.getRepository(OutboxEvent).save({ workspaceId, eventType: 'agent.run_requested', aggregateType: 'agent_run', aggregateId: (agentRun as any).id, payload: { workspaceId, runId: (agentRun as any).id, agentDefinitionId: (agent as any).id, agentVersionId: (agent as any).currentVersionId, requestedBy: (run as any)?.requestedBy ?? null, workflowRunId } } as any);
-              state = { ...state, agentRunId: (agentRun as any).id, agentDefinitionId: (agent as any).id };
-              await m.getRepository(WorkflowCheckpoint).save({ workspaceId, runId: workflowRunId, sequence: seq++, nodeKey: node, state: { ...state, node }, metadata: { graphKey, waitingFor: 'agent_run', agentRunId: (agentRun as any).id } } as any);
-              await runRepo.update({ id: workflowRunId } as any, { status: 'waiting', currentNode: node, output: { waitingFor: 'agent_run', agentRunId: (agentRun as any).id } } as any);
+              state = { ...state, [agentNode.stateIdKey]: (agentRun as any).id, [`${node}AgentDefinitionId`]: (agent as any).id };
+              await m.getRepository(WorkflowCheckpoint).save({ workspaceId, runId: workflowRunId, sequence: seq++, nodeKey: node, state: { ...state, node }, metadata: { graphKey, waitingFor: 'agent_run', agentRunId: (agentRun as any).id, agentKey: agentNode.agentKey } } as any);
+              await runRepo.update({ id: workflowRunId } as any, { status: 'waiting', currentNode: node, output: { waitingFor: 'agent_run', agentRunId: (agentRun as any).id, agentKey: agentNode.agentKey } } as any);
               return { workflowRunId, status: 'waiting', agentRunId: (agentRun as any).id };
             }
           }
@@ -216,11 +235,26 @@ export async function handleWorkflowRunRequested(params: { workspaceId: string; 
         done.add(node);
         lastNode = node;
       }
-      const output = { ok: true, graphKey, node: lastNode, refs: { definitionId: (def as any).id }, langGraph: true };
+      const outcomeRefs = await materializeWorkflowOutcome({
+        manager: m,
+        workspaceId,
+        workflowRunId,
+        definitionId: String((def as any).id),
+        graphKey,
+        input: ((run as any).input ?? {}) as Record<string, unknown>,
+        requestedBy: (run as any).requestedBy ?? null,
+        agentRunId: ((state as any).marketAnalysisAgentRunId as string | undefined)
+          ?? ((state as any).keywordAnalysisAgentRunId as string | undefined)
+          ?? ((state as any).collectSignalsAgentRunId as string | undefined)
+          ?? ((state as any).agentRunId as string | undefined)
+          ?? null,
+        config,
+      });
+      const output = { ok: true, graphKey, node: lastNode, refs: { definitionId: (def as any).id, ...(outcomeRefs ?? {}) }, langGraph: true };
       await runRepo.update({ id: workflowRunId } as any, { status: 'succeeded', currentNode: lastNode, output, finishedAt: new Date(), error: null } as any);
-      await m.getRepository(AuditLog).insert({ workspaceId, actorId: (run as any).requestedBy ?? null, action: 'workflow_run.succeeded', resourceType: 'workflow_run', resourceId: workflowRunId, metadata: { graphKey } as any } as any);
-      await m.getRepository(OutboxEvent).insert({ workspaceId, eventType: 'workflow.run_succeeded', aggregateType: 'workflow_run', aggregateId: workflowRunId, payload: { workspaceId, workflowRunId, definitionId: (run as any).definitionId, graphKey } as any } as any);
-      return { workflowRunId, status: 'succeeded', graphKey };
+      await m.getRepository(AuditLog).insert({ workspaceId, actorId: (run as any).requestedBy ?? null, action: 'workflow_run.succeeded', resourceType: 'workflow_run', resourceId: workflowRunId, metadata: { graphKey, outcomeRefs } as any } as any);
+      await m.getRepository(OutboxEvent).insert({ workspaceId, eventType: 'workflow.run_succeeded', aggregateType: 'workflow_run', aggregateId: workflowRunId, payload: { workspaceId, workflowRunId, definitionId: (run as any).definitionId, graphKey, outcomeRefs } } as any);
+      return { workflowRunId, status: 'succeeded', graphKey, outcomeRefs };
     } catch (e: any) {
       const err = e?.message ?? String(e);
       await runRepo.update({ id: workflowRunId } as any, { status: 'failed', error: err, finishedAt: new Date() } as any);

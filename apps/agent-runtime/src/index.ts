@@ -1,7 +1,7 @@
 import { AIGateway, InMemoryBudgetGuard, createAdaptersFromEnv, DEFAULT_REGISTRY } from '@adverse/ai-gateway';
 import { createHash } from 'node:crypto';
 import { AgentRun, AgentRunStatus, AgentRunStepStatus, AgentMessageRole, AgentVersion, AgentDefinition, AgentModelPolicy, AgentRunStep, AgentRunMessage, AgentRunUsage, AgentRunEvidence, AgentToolDefinition, AgentToolCall, AgentApproval, AgentApprovalEvent, AgentApprovalStatus, AgentOpsPolicy, AuditLog, OutboxEvent, withWorkspaceContext } from '@adverse/database';
-import { canExecuteToolNow, decimalUsdToMicros, evaluateAgentOpsRun } from '@adverse/agent-policy';
+import { assessUntrustedText, canExecuteToolNow, decimalUsdToMicros, evaluateAgentOpsRun } from '@adverse/agent-policy';
 import { validateJsonSchema } from '@adverse/ai-gateway';
 export type RunDataSource = any;
 
@@ -132,7 +132,8 @@ export async function executeAgentRun(params: RunAgentParams) {
         { task: String((run as any).goal ?? 'general'), preferredModels: [preferredModel] },
       );
       const content = result.response.content;
-      await msgRepo.save({ workspaceId, runId, stepId: (step as any).id, sequence: seq++, role: AgentMessageRole.ASSISTANT, content: String(content), payload: { provider: result.response.provider, model: result.response.model } } as any);
+      const contentAssessment = assessUntrustedText(String(content), { maxLength: 8000 });
+      await msgRepo.save({ workspaceId, runId, stepId: (step as any).id, sequence: seq++, role: AgentMessageRole.ASSISTANT, content: contentAssessment.sanitized, payload: { provider: result.response.provider, model: result.response.model, promptInjectionSuspected: contentAssessment.suspected, promptInjectionSignals: contentAssessment.signals } } as any);
       await m.getRepository(AgentRunUsage).save({
         workspaceId,
         runId,
@@ -151,12 +152,12 @@ export async function executeAgentRun(params: RunAgentParams) {
         evidenceType: 'llm_output',
         refType: 'agent_version',
         refId: (version as any).id,
-        payload: { provider: result.response.provider, model: result.response.model },
+        payload: { provider: result.response.provider, model: result.response.model, promptInjectionSuspected: contentAssessment.suspected, promptInjectionSignals: contentAssessment.signals },
       } as any);
       const toolCalls = await maybeExecuteDeclaredTool(m, { workspaceId, runId, stepId: (step as any).id, run, version, allowedTools, maxSteps });
-      let finalContent = String(content);
+      let finalContent = contentAssessment.suspected ? '[untrusted model output withheld]' : contentAssessment.sanitized;
       let finalToolCalls = toolCalls;
-      if (toolCalls.length > 0 && toolCalls.every((c: any) => c?.status === 'succeeded') && maxSteps >= 2) {
+      if (toolCalls.length > 0 && toolCalls.every((c: any) => c?.status === 'succeeded') && maxSteps >= 2 && !contentAssessment.suspected) {
         const step2 = await m.getRepository(AgentRunStep).save({ workspaceId, runId, stepIndex: 1, type: 'llm.summarize_tool_result', name: 'tool_result_summary', status: AgentRunStepStatus.RUNNING, input: { toolCalls }, startedAt: new Date() } as any);
         const followup = await gateway.execute({
           model,
@@ -170,8 +171,9 @@ Summarize outcome for the user.` },
           ...(maxOutputTokens ? { maxOutputTokens: Number(maxOutputTokens) } : {}),
           metadata: { workspaceId, runId, agentVersionId: String((version as any).id), step: '2' },
         }, { task: String((run as any).goal ?? 'general'), preferredModels: [preferredModel] });
-        finalContent = followup.response.content;
-        await msgRepo.save({ workspaceId, runId, stepId: (step2 as any).id, sequence: seq++, role: AgentMessageRole.ASSISTANT, content: String(finalContent), payload: { provider: followup.response.provider, model: followup.response.model, followup: true } } as any);
+        const followupAssessment = assessUntrustedText(String(followup.response.content), { maxLength: 8000 });
+        finalContent = followupAssessment.suspected ? '[untrusted model output withheld]' : followupAssessment.sanitized;
+        await msgRepo.save({ workspaceId, runId, stepId: (step2 as any).id, sequence: seq++, role: AgentMessageRole.ASSISTANT, content: finalContent, payload: { provider: followup.response.provider, model: followup.response.model, followup: true, promptInjectionSuspected: followupAssessment.suspected, promptInjectionSignals: followupAssessment.signals } } as any);
         await m.getRepository(AgentRunUsage).save({ workspaceId, runId, stepId: (step2 as any).id, provider: String(followup.response.provider ?? 'unknown'), model: followup.response.model ?? null, inputTokens: Number(followup.response.usage?.inputTokens ?? 0), outputTokens: Number(followup.response.usage?.outputTokens ?? 0), costMicrosUsd: String(followup.cost?.totalMicros ?? '0'), metadata: { attempts: followup.attempts, fallbackUsed: followup.fallbackUsed, followup: true } } as any);
         await m.getRepository(AgentRunStep).update({ id: (step2 as any).id } as any, { status: AgentRunStepStatus.SUCCEEDED, output: { text: String(finalContent) }, finishedAt: new Date() } as any);
       }

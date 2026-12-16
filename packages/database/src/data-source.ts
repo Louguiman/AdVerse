@@ -59,6 +59,12 @@ import { AgentMemorySource } from './entities/agent/agent-memory-source.entity';
 import { AgentMemoryAccessLog } from './entities/agent/agent-memory-access-log.entity';
 import { AgentOpsPolicy } from './entities/agent/agent-ops-policy.entity';
 
+import { MonetizationChannel } from './entities/monetization/monetization-channel.entity';
+import { MonetizationProfile } from './entities/monetization/monetization-profile.entity';
+import { MonetizationProviderAccount } from './entities/monetization/monetization-provider-account.entity';
+import { MonetizationChannelConfiguration } from './entities/monetization/monetization-channel-configuration.entity';
+import { MonetizationAssessment } from './entities/monetization/monetization-assessment.entity';
+
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) {
   throw new Error('DATABASE_URL is required');
@@ -124,6 +130,11 @@ export const AppDataSource = new DataSource({
     AgentMemorySource,
     AgentMemoryAccessLog,
     AgentOpsPolicy,
+    MonetizationChannel,
+    MonetizationProfile,
+    MonetizationProviderAccount,
+    MonetizationChannelConfiguration,
+    MonetizationAssessment,
   ],
   migrations: ['src/migrations/*.ts'],
   migrationsTableName: 'typeorm_migrations',

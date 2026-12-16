@@ -15,6 +15,7 @@ import {
   vectorToPgVectorLiteral,
   withWorkspaceContext,
 } from '@adverse/database';
+import { assessUntrustedText } from '@adverse/agent-policy';
 import { CreateAgentMemoryItemDto } from './dto/create-agent-memory-item.dto';
 import { CreateAgentMemoryVersionDto } from './dto/create-agent-memory-version.dto';
 import { ListAgentMemoryAccessDto } from './dto/list-agent-memory-access.dto';
@@ -41,11 +42,7 @@ type MemoryWrite = {
 };
 
 function sanitizeContent(content: string): string {
-  return content
-    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, ' ')
-    .replace(/[ \t]+/g, ' ')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
+  return assessUntrustedText(content).sanitized;
 }
 
 function contentHash(content: string): string {
@@ -60,18 +57,26 @@ function dateOrNull(value?: string): Date | null {
   return value ? new Date(value) : null;
 }
 
-const INJECTION_PATTERNS = [
-  /ignore\s+(all|any|previous|prior|above)\s+instructions?/i,
-  /disregard\s+(all|any|previous|prior|above)/i,
-  /system\s*:/i,
-  /developer\s*:/i,
-  /<\s*(tool|system|assistant|developer)\b/i,
-  /\b(call|execute|run)\s+(the\s+)?tool\b/i,
-  /\b(exfiltrate|leak|reveal|print)\b.*\b(secret|token|password|key|prompt)\b/i,
-];
-
-function detectPromptInjection(content: string): string[] {
-  return INJECTION_PATTERNS.filter((pattern) => pattern.test(content)).map((pattern) => pattern.source);
+function assessMemoryWrite(write: MemoryWrite): { content: string; signals: string[] } {
+  const content = requireContent(write.content);
+  const fields: Array<[string, string | Record<string, unknown> | undefined]> = [
+    ['content', content],
+    ['metadata', write.metadata],
+    ['provenance', write.provenance],
+    ['sourceType', write.sourceType],
+    ['sourceId', write.sourceId],
+    ['sourceUri', write.sourceUri],
+    ['sourceLabel', write.sourceLabel],
+  ];
+  const signals: string[] = [];
+  for (const [field, value] of fields) {
+    if (value == null) continue;
+    const text = typeof value === 'string' ? value : JSON.stringify(value);
+    for (const signal of assessUntrustedText(text, { maxLength: 20000 }).signals) {
+      signals.push(`${field}:${signal}`);
+    }
+  }
+  return { content, signals };
 }
 
 function requireContent(content: string): string {
@@ -86,7 +91,7 @@ export class AgentMemoryService {
 
   async createItem(workspaceId: string, dto: CreateAgentMemoryItemDto, actorId?: string) {
     return withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (manager) => {
-      const content = requireContent(dto.content);
+      const { content, signals } = assessMemoryWrite(dto);
       const repo = manager.getRepository(AgentMemoryItem);
       const where: FindOptionsWhere<AgentMemoryItem> = {
         workspaceId,
@@ -96,7 +101,7 @@ export class AgentMemoryService {
       const existing = await repo.findOne({ where });
       if (existing) throw new BadRequestException('Memory item key already exists for this asset');
 
-      const injectionSignals = detectPromptInjection(content);
+      const injectionSignals = signals;
       const promptInjectionSuspected = injectionSignals.length > 0;
       const status = promptInjectionSuspected ? 'archived' : 'active';
       const item = await repo.save(repo.create({
@@ -124,7 +129,15 @@ export class AgentMemoryService {
         deletedAt: null,
       }));
 
-      await this.writeVersion(manager, workspaceId, item, { ...dto, content }, actorId, 1, promptInjectionSuspected ? { promptInjectionSuspected: true, promptInjectionSignals: injectionSignals } : {});
+      await this.writeVersion(manager, workspaceId, item, {
+        ...dto,
+        content,
+        metadata: {
+          ...(dto.metadata ?? {}),
+          promptInjectionSuspected,
+          promptInjectionSignals: injectionSignals,
+        },
+      }, actorId, 1, promptInjectionSuspected ? { promptInjectionSuspected: true, promptInjectionSignals: injectionSignals } : {});
       await manager.getRepository(AuditLog).insert({
         workspaceId,
         actorId: actorId ?? null,
@@ -193,9 +206,9 @@ export class AgentMemoryService {
         where: { workspaceId, itemId, deletedAt: IsNull() },
         order: { version: 'DESC' },
       });
-      const content = requireContent(dto.content);
+      const { content, signals } = assessMemoryWrite(dto);
       const nextVersion = (latest?.version ?? 0) + 1;
-      const injectionSignals = detectPromptInjection(content);
+      const injectionSignals = signals;
       const promptInjectionSuspected = injectionSignals.length > 0;
       const conflict = latest && latest.contentHash !== contentHash(content)
         ? { conflict: true, supersedesVersion: latest.version, ...(promptInjectionSuspected ? { promptInjectionSuspected: true, promptInjectionSignals: injectionSignals } : {}) }
@@ -205,7 +218,15 @@ export class AgentMemoryService {
         manager,
         workspaceId,
         item,
-        { ...dto, content },
+        {
+          ...dto,
+          content,
+          metadata: {
+            ...(dto.metadata ?? {}),
+            promptInjectionSuspected,
+            promptInjectionSignals: injectionSignals,
+          },
+        },
         actorId,
         nextVersion,
         conflict,
@@ -255,6 +276,9 @@ export class AgentMemoryService {
       const repo = manager.getRepository(AgentMemoryItem);
       const item = await repo.findOne({ where: { id: itemId, workspaceId, deletedAt: IsNull() } });
       if (!item) throw new NotFoundException('Memory item not found');
+      if (status === 'active' && (item.metadata?.promptInjectionSuspected === true || item.metadata?.promptInjectionSafe === false)) {
+        throw new BadRequestException('Quarantined memory item cannot be activated');
+      }
       item.status = status;
       const saved = await repo.save(item);
       await manager.getRepository(AuditLog).insert({
@@ -288,9 +312,11 @@ export class AgentMemoryService {
            )
          WHERE i.workspace_id = $2
            AND i.deleted_at IS NULL
-           AND i.status = 'active'
-           AND i.kind IN ('fact','evidence')
-           AND (i.expires_at IS NULL OR i.expires_at > now())
+            AND i.status = 'active'
+            AND i.kind IN ('fact','evidence')
+            AND COALESCE((i.metadata->>'promptInjectionSafe')::boolean, true)
+            AND COALESCE((i.metadata->>'promptInjectionSuspected')::boolean, false) = false
+            AND (i.expires_at IS NULL OR i.expires_at > now())
            AND ($3::text IS NULL OR i.asset_type = $3)
            AND ($4::uuid IS NULL OR i.asset_id = $4)
            AND CASE $5::int
@@ -328,12 +354,31 @@ export class AgentMemoryService {
          LIMIT 50`,
         [workspaceId],
       ) as Array<{ id: string }>;
+      const quarantined = await manager.query(
+        `SELECT i.id, i.metadata FROM agent_memory_items i
+          WHERE i.workspace_id = $1 AND i.deleted_at IS NULL AND i.status = 'active'
+            AND i.kind IN ('fact','evidence')
+            AND (
+              COALESCE((i.metadata->>'promptInjectionSuspected')::boolean, false) = true
+              OR COALESCE((i.metadata->>'promptInjectionSafe')::boolean, true) = false
+            )
+            AND ($2::text IS NULL OR i.asset_type = $2)
+            AND ($3::uuid IS NULL OR i.asset_id = $3)
+          ORDER BY i.created_at DESC
+          LIMIT 50`,
+        [workspaceId, dto.assetType ?? null, dto.assetId ?? null],
+      ) as Array<{ id: string; metadata?: { promptInjectionSignals?: string[] } }>;
 
       for (const row of deniedBySensitivity) {
         await this.logAccess(manager, workspaceId, row.id, dto, actorId, 'denied', 'sensitivity_filter', { sensitivity: row.sensitivity });
       }
       for (const row of instructions) {
         await this.logAccess(manager, workspaceId, row.id, dto, actorId, 'denied', 'instruction_excluded', {});
+      }
+      for (const row of quarantined) {
+        await this.logAccess(manager, workspaceId, row.id, dto, actorId, 'denied', 'quarantine_excluded', {
+          signals: row.metadata?.promptInjectionSignals ?? [],
+        });
       }
       for (const row of results) {
         await this.logAccess(manager, workspaceId, row.id, dto, actorId, 'allowed', 'retrieved', {

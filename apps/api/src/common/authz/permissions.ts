@@ -9,6 +9,8 @@ export const PERMISSIONS = {
   AGENTS_READ: 'agents.read',
   AGENTS_MANAGE: 'agents.manage',
   ANALYTICS_READ: 'analytics.read',
+  MONETIZATION_READ: 'monetization.read',
+  MONETIZATION_MANAGE: 'monetization.manage',
 } as const;
 
 export type Permission = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];

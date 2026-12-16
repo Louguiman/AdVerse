@@ -62,3 +62,8 @@ export * from './agent/agent-ops-policy.entity';
 
 
 
+export * from './monetization/monetization-channel.entity';
+export * from './monetization/monetization-profile.entity';
+export * from './monetization/monetization-provider-account.entity';
+export * from './monetization/monetization-channel-configuration.entity';
+export * from './monetization/monetization-assessment.entity';

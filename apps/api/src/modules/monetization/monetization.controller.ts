@@ -1,0 +1,61 @@
+import { Body, Controller, Get, Param, Post, Query, UseGuards } from '@nestjs/common';
+import { MonetizationService } from './monetization.service';
+import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
+import { WorkspaceGuard } from '../../common/guards/workspace.guard';
+import { PermissionsGuard } from '../../common/guards/permissions.guard';
+import { WorkspaceId } from '../../common/decorators/workspace.decorator';
+import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import type { AuthUser } from '../../common/decorators/current-user.decorator';
+import { RequirePermissions } from '../../common/decorators/require-permissions.decorator';
+import { PERMISSIONS } from '../../common/authz/permissions';
+import { CreateAssessmentDto } from './dto/create-assessment.dto';
+import { CreateChannelConfigurationDto } from './dto/create-channel-configuration.dto';
+import { CreateMonetizationChannelDto } from './dto/create-monetization-channel.dto';
+import { CreateMonetizationProfileDto } from './dto/create-monetization-profile.dto';
+import { CreateProviderAccountDto } from './dto/create-provider-account.dto';
+
+@UseGuards(JwtAuthGuard, WorkspaceGuard, PermissionsGuard)
+@Controller('monetization')
+export class MonetizationController {
+  constructor(private readonly monetization: MonetizationService) {}
+
+  @Get('profiles')
+  @RequirePermissions(PERMISSIONS.MONETIZATION_READ)
+  listProfiles(@WorkspaceId() ws: string, @Query('assetId') assetId?: string) { return this.monetization.listProfiles(ws, assetId); }
+
+  @Post('profiles')
+  @RequirePermissions(PERMISSIONS.MONETIZATION_MANAGE)
+  createProfile(@WorkspaceId() ws: string, @CurrentUser() user: AuthUser, @Body() dto: CreateMonetizationProfileDto) { return this.monetization.createProfile(ws, dto, user.userId); }
+
+  @Get('channels')
+  @RequirePermissions(PERMISSIONS.MONETIZATION_READ)
+  listChannels(@WorkspaceId() ws: string, @Query('assetId') assetId?: string) { return this.monetization.listChannels(ws, assetId); }
+
+  @Post('channels')
+  @RequirePermissions(PERMISSIONS.MONETIZATION_MANAGE)
+  createChannel(@WorkspaceId() ws: string, @CurrentUser() user: AuthUser, @Body() dto: CreateMonetizationChannelDto) { return this.monetization.createChannel(ws, dto, user.userId); }
+
+  @Get('channels/:channelId/configurations')
+  @RequirePermissions(PERMISSIONS.MONETIZATION_READ)
+  listChannelConfigurations(@WorkspaceId() ws: string, @Param('channelId') channelId: string) { return this.monetization.listChannelConfigurations(ws, channelId); }
+
+  @Post('channels/:channelId/configurations')
+  @RequirePermissions(PERMISSIONS.MONETIZATION_MANAGE)
+  createChannelConfiguration(@WorkspaceId() ws: string, @CurrentUser() user: AuthUser, @Param('channelId') channelId: string, @Body() dto: CreateChannelConfigurationDto) { return this.monetization.createChannelConfiguration(ws, channelId, dto, user.userId); }
+
+  @Get('provider-accounts')
+  @RequirePermissions(PERMISSIONS.MONETIZATION_READ)
+  listProviderAccounts(@WorkspaceId() ws: string) { return this.monetization.listProviderAccounts(ws); }
+
+  @Post('provider-accounts')
+  @RequirePermissions(PERMISSIONS.MONETIZATION_MANAGE)
+  createProviderAccount(@WorkspaceId() ws: string, @CurrentUser() user: AuthUser, @Body() dto: CreateProviderAccountDto) { return this.monetization.createProviderAccount(ws, dto, user.userId); }
+
+  @Get('assessments')
+  @RequirePermissions(PERMISSIONS.MONETIZATION_READ)
+  listAssessments(@WorkspaceId() ws: string, @Query('assetId') assetId?: string) { return this.monetization.listAssessments(ws, assetId); }
+
+  @Post('assessments')
+  @RequirePermissions(PERMISSIONS.MONETIZATION_MANAGE)
+  createAssessment(@WorkspaceId() ws: string, @CurrentUser() user: AuthUser, @Body() dto: CreateAssessmentDto) { return this.monetization.createAssessment(ws, dto, user.userId); }
+}

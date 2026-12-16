@@ -94,6 +94,7 @@ async function main() {
     );
     assert.equal(handledRows[0].status, 'succeeded');
     assert.equal(handledRows[0].output.langGraph, true);
+    assert.equal(handledRows[0].output.refs.opportunityId, undefined);
 
     const waitingAgent = await handleWorkflowRunRequested({ workspaceId, workflowRunId: discoveryRunId });
     assert.equal(waitingAgent.status, 'waiting');
@@ -143,6 +144,15 @@ async function main() {
     );
     assert.equal(resumedRows[0].status, 'succeeded');
     assert.equal(resumedRows[0].output.langGraph, true);
+    assert.ok(resumedRows[0].output.refs.opportunityId);
+    const outcomeRows = await AppDataSource.query(
+      `SELECT id, status, market FROM opportunities WHERE workspace_id = $1 AND slug = $2`,
+      [workspaceId, `workflow-${discoveryRunId}`],
+    );
+    assert.equal(outcomeRows.length, 1);
+    assert.equal(outcomeRows[0].id, resumedRows[0].output.refs.opportunityId);
+    assert.equal(outcomeRows[0].status, 'evaluated');
+    assert.equal(outcomeRows[0].market, 'ai tools');
 
     console.log('langgraph runtime spec: OK');
   } finally {

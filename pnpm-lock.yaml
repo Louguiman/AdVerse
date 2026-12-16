@@ -167,6 +167,9 @@ importers:
       '@adverse/agent-graph':
         specifier: workspace:*
         version: link:../../packages/agent-graph
+      '@adverse/agent-policy':
+        specifier: workspace:*
+        version: link:../../packages/agent-policy
       '@adverse/agent-runtime':
         specifier: workspace:*
         version: link:../agent-runtime

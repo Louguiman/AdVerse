@@ -1,0 +1,147 @@
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { DataSource, IsNull } from 'typeorm';
+import { Asset, AuditLog, MonetizationAssessment, MonetizationAssessmentStatus, MonetizationChannel, MonetizationChannelConfiguration, MonetizationChannelKind, MonetizationChannelStatus, MonetizationProfile, MonetizationProviderAccount, OutboxEvent, withWorkspaceContext } from '@adverse/database';
+import { CreateAssessmentDto } from './dto/create-assessment.dto';
+import { CreateMonetizationChannelDto } from './dto/create-monetization-channel.dto';
+import { CreateMonetizationProfileDto } from './dto/create-monetization-profile.dto';
+import { CreateProviderAccountDto } from './dto/create-provider-account.dto';
+
+@Injectable()
+export class MonetizationService {
+  constructor(private readonly dataSource: DataSource) {}
+
+  private async requireAsset(manager: any, workspaceId: string, assetId?: string) {
+    if (!assetId) return null;
+    const asset = await manager.getRepository(Asset).findOne({ where: { id: assetId, workspaceId } as any });
+    if (!asset) throw new NotFoundException('Asset not found');
+    return asset;
+  }
+
+  listProfiles(workspaceId: string, assetId?: string) {
+    return withWorkspaceContext(this.dataSource, { workspaceId }, async (m) => {
+      if (assetId) await this.requireAsset(m, workspaceId, assetId);
+      return m.getRepository(MonetizationProfile).find({ where: { workspaceId, deletedAt: IsNull(), ...(assetId ? { assetId } : {}) } as any, order: { createdAt: 'DESC' } });
+    });
+  }
+
+  createProfile(workspaceId: string, dto: CreateMonetizationProfileDto, actorId?: string) {
+    return withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (m) => {
+      await this.requireAsset(m, workspaceId, dto.assetId);
+      const row = await m.getRepository(MonetizationProfile).save({
+        workspaceId, assetId: dto.assetId ?? null, key: dto.key, name: dto.name,
+        status: dto.status ?? MonetizationChannelStatus.DRAFT, scoringVersion: dto.scoringVersion ?? 'v1',
+        config: dto.config ?? {}, metadata: dto.metadata ?? {}, createdBy: actorId ?? null,
+      });
+      await m.getRepository(AuditLog).insert({ workspaceId, actorId: actorId ?? null, action: 'monetization.profile_created', resourceType: 'monetization_profile', resourceId: row.id, metadata: { key: row.key, assetId: row.assetId } as any });
+      return row;
+    });
+  }
+
+  listChannels(workspaceId: string, assetId?: string) {
+    return withWorkspaceContext(this.dataSource, { workspaceId }, async (m) => {
+      if (assetId) await this.requireAsset(m, workspaceId, assetId);
+      return m.getRepository(MonetizationChannel).find({ where: { workspaceId, deletedAt: IsNull(), ...(assetId ? { assetId } : {}) } as any, order: { createdAt: 'DESC' } });
+    });
+  }
+
+  createChannel(workspaceId: string, dto: CreateMonetizationChannelDto, actorId?: string) {
+    return withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (m) => {
+      await this.requireAsset(m, workspaceId, dto.assetId);
+      const row = await m.getRepository(MonetizationChannel).save({
+        workspaceId, assetId: dto.assetId ?? null, key: dto.key, name: dto.name, kind: dto.kind,
+        status: dto.status ?? MonetizationChannelStatus.DRAFT, providerKey: dto.providerKey ?? null,
+        config: dto.config ?? {}, metadata: dto.metadata ?? {}, createdBy: actorId ?? null,
+      });
+      await m.getRepository(MonetizationChannelConfiguration).save({ workspaceId, channelId: row.id, version: 1, status: row.status, config: row.config, metadata: { initial: true }, createdBy: actorId ?? null });
+      await m.getRepository(AuditLog).insert({ workspaceId, actorId: actorId ?? null, action: 'monetization.channel_created', resourceType: 'monetization_channel', resourceId: row.id, metadata: { kind: row.kind, assetId: row.assetId, providerKey: row.providerKey } as any });
+      return row;
+    });
+  }
+
+  listProviderAccounts(workspaceId: string) {
+    return withWorkspaceContext(this.dataSource, { workspaceId }, (m) => m.getRepository(MonetizationProviderAccount).find({ where: { workspaceId, deletedAt: IsNull() } as any, order: { createdAt: 'DESC' } }));
+  }
+
+  listChannelConfigurations(workspaceId: string, channelId: string) {
+    return withWorkspaceContext(this.dataSource, { workspaceId }, async (m) => {
+      const channel = await m.getRepository(MonetizationChannel).findOne({ where: { id: channelId, workspaceId, deletedAt: IsNull() } as any });
+      if (!channel) throw new NotFoundException('Monetization channel not found');
+      return m.getRepository(MonetizationChannelConfiguration).find({ where: { workspaceId, channelId } as any, order: { version: 'DESC', createdAt: 'DESC' } });
+    });
+  }
+
+  createChannelConfiguration(workspaceId: string, channelId: string, dto: { providerAccountId?: string; status?: MonetizationChannelStatus; config?: Record<string, unknown>; metadata?: Record<string, unknown> }, actorId?: string) {
+    return withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (m) => {
+      const channel = await m.getRepository(MonetizationChannel).findOne({ where: { id: channelId, workspaceId, deletedAt: IsNull() } as any });
+      if (!channel) throw new NotFoundException('Monetization channel not found');
+      if (dto.providerAccountId) {
+        const account = await m.getRepository(MonetizationProviderAccount).findOne({ where: { id: dto.providerAccountId, workspaceId, deletedAt: IsNull() } as any });
+        if (!account) throw new NotFoundException('Provider account not found');
+      }
+      const latest = await m.getRepository(MonetizationChannelConfiguration).findOne({ where: { workspaceId, channelId } as any, order: { version: 'DESC' } });
+      const version = (latest?.version ?? 0) + 1;
+      const row = await m.getRepository(MonetizationChannelConfiguration).save({
+        workspaceId,
+        channelId,
+        providerAccountId: dto.providerAccountId ?? latest?.providerAccountId ?? null,
+        version,
+        status: dto.status ?? MonetizationChannelStatus.DRAFT,
+        config: dto.config ?? latest?.config ?? {},
+        metadata: { ...(dto.metadata ?? {}), recommendationOnly: false },
+        createdBy: actorId ?? null,
+      });
+      await m.getRepository(AuditLog).insert({ workspaceId, actorId: actorId ?? null, action: 'monetization.channel_config_versioned', resourceType: 'monetization_channel', resourceId: channelId, metadata: { configurationId: row.id, version } as any });
+      await m.getRepository(OutboxEvent).insert({ workspaceId, eventType: 'monetization.channel_config_versioned', aggregateType: 'monetization_channel', aggregateId: channelId, payload: { workspaceId, channelId, configurationId: row.id, version } } as any);
+      return row;
+    });
+  }
+
+  createProviderAccount(workspaceId: string, dto: CreateProviderAccountDto, actorId?: string) {
+    return withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (m) => {
+      const row = await m.getRepository(MonetizationProviderAccount).save({
+        workspaceId, providerKey: dto.providerKey, name: dto.name, status: dto.status ?? undefined,
+        secretRef: dto.secretRef ?? null, config: dto.config ?? {}, metadata: dto.metadata ?? {}, createdBy: actorId ?? null,
+      });
+      await m.getRepository(AuditLog).insert({ workspaceId, actorId: actorId ?? null, action: 'monetization.provider_account_created', resourceType: 'monetization_provider_account', resourceId: row.id, metadata: { providerKey: row.providerKey, hasSecretRef: !!row.secretRef } as any });
+      return row;
+    });
+  }
+
+  listAssessments(workspaceId: string, assetId?: string) {
+    return withWorkspaceContext(this.dataSource, { workspaceId }, async (m) => {
+      if (assetId) await this.requireAsset(m, workspaceId, assetId);
+      return m.getRepository(MonetizationAssessment).find({ where: { workspaceId, ...(assetId ? { assetId } : {}) } as any, order: { createdAt: 'DESC' } });
+    });
+  }
+
+  createAssessment(workspaceId: string, dto: CreateAssessmentDto, actorId?: string) {
+    return withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (m) => {
+      const asset = await this.requireAsset(m, workspaceId, dto.assetId);
+      if (dto.profileId) {
+        const profile = await m.getRepository(MonetizationProfile).findOne({ where: { id: dto.profileId, workspaceId, deletedAt: IsNull() } as any });
+        if (!profile) throw new NotFoundException('Monetization profile not found');
+      }
+      const recommendation = dto.recommendation ?? this.defaultRecommendation(asset, dto);
+      const score = dto.score == null ? null : dto.score.toFixed(4);
+      const row = await m.getRepository(MonetizationAssessment).save({
+        workspaceId, assetId: dto.assetId ?? null, profileId: dto.profileId ?? null,
+        status: dto.status ?? MonetizationAssessmentStatus.DRAFT, scoringVersion: dto.scoringVersion ?? 'v1',
+        score, recommendation, rationale: dto.rationale ?? {}, metadata: { ...(dto.metadata ?? {}), recommendationOnly: true }, createdBy: actorId ?? null,
+      });
+      await m.getRepository(AuditLog).insert({ workspaceId, actorId: actorId ?? null, action: 'monetization.assessment_created', resourceType: 'monetization_assessment', resourceId: row.id, metadata: { assetId: row.assetId, status: row.status, score: row.score } as any });
+      await m.getRepository(OutboxEvent).insert({ workspaceId, eventType: 'monetization.assessment_created', aggregateType: 'monetization_assessment', aggregateId: row.id, payload: { workspaceId, assessmentId: row.id, assetId: row.assetId, status: row.status } } as any);
+      return row;
+    });
+  }
+
+  private defaultRecommendation(asset: Asset | null, dto: CreateAssessmentDto): Record<string, unknown> {
+    const suggested = [MonetizationChannelKind.ADS, MonetizationChannelKind.AFFILIATE];
+    if ((asset as any)?.type === 'directory' || (asset as any)?.type === 'marketplace') suggested.push(MonetizationChannelKind.LEADGEN);
+    return {
+      suggestedChannels: suggested,
+      activation: 'manual_approval_required',
+      note: 'Recommendation only; no channel activation performed.',
+      requestedScore: dto.score ?? null,
+    };
+  }
+}

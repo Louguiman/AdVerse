@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { getProvider, listProviders, registerProvider, validateSignalCollection } from './provider';
+import { SerpApiSearchProvider } from './serpapi-search.provider';
 import type { IntelligenceProvider } from './provider';
 
 async function main() {
+  SerpApiSearchProvider.resetStateForTests();
   const mock = getProvider('mock-search');
   assert.equal(mock.providerId, 'mock-search');
   const result = await mock.collectSignals({ workspaceId: 'ws-test', limit: 2, query: 'ai tools' });
@@ -43,6 +45,64 @@ async function main() {
     () => validateSignalCollection({ providerId: 'x', signals: [{ title: 't', signalType: 'keyword', observedAt: 'not-a-date' }] } as never),
     /observedAt must be ISO timestamp/,
   );
+
+  const prevKey = process.env.SERPAPI_API_KEY;
+  const prevQuota = process.env.SERPAPI_MAX_REQUESTS_PER_MINUTE;
+  const prevFailures = process.env.SERPAPI_CIRCUIT_FAILURES;
+  const prevCooldown = process.env.SERPAPI_CIRCUIT_COOLDOWN_MS;
+  const prevTimeout = process.env.SERPAPI_TIMEOUT_MS;
+  process.env.SERPAPI_API_KEY = 'test-serp-key';
+  process.env.SERPAPI_TIMEOUT_MS = '50';
+  SerpApiSearchProvider.resetStateForTests();
+  const serp = getProvider('serpapi-search');
+  assert.equal(serp.providerId, 'serpapi-search');
+
+  let fetchCalls = 0;
+  const serpProvider = new SerpApiSearchProvider(async (url) => {
+    fetchCalls += 1;
+    assert.match(String(url), /https:\/\/serpapi\.com\/search\.json\?/);
+    assert.match(String(url), /q=ai\+tools/);
+    assert.match(String(url), /api_key=test-serp-key/);
+    return {
+      ok: true,
+      json: async () => ({
+        organic_results: [
+          { position: 1, title: 'AI Tools', link: 'https://example.com/ai-tools', snippet: 'Best AI tools', date: '2026-04-20' },
+        ],
+        news_results: [
+          { title: 'AI tools launch', link: 'https://news.example.com/ai', snippet: 'Launch', date: '2026-04-21' },
+        ],
+      }),
+    } as unknown as Response;
+  });
+  const serpResult = validateSignalCollection(await serpProvider.collectSignals({ workspaceId: 'ws-test', query: 'ai tools', limit: 2, marketCode: 'US', locale: 'en' }));
+  assert.equal(fetchCalls, 1);
+  assert.equal(serpResult.signals.length, 2);
+  assert.equal(serpResult.signals[0].signalType, 'keyword');
+  assert.equal(serpResult.signals[1].signalType, 'news');
+
+  process.env.SERPAPI_MAX_REQUESTS_PER_MINUTE = '1';
+  SerpApiSearchProvider.resetStateForTests();
+  const quotaProvider = new SerpApiSearchProvider(async () => ({ ok: true, json: async () => ({ organic_results: [] }) } as unknown as Response));
+  await quotaProvider.collectSignals({ workspaceId: 'ws-test', query: 'quota' });
+  await assert.rejects(() => quotaProvider.collectSignals({ workspaceId: 'ws-test', query: 'quota2' }), /quota exceeded/);
+
+  process.env.SERPAPI_MAX_REQUESTS_PER_MINUTE = '30';
+  process.env.SERPAPI_CIRCUIT_FAILURES = '1';
+  process.env.SERPAPI_CIRCUIT_COOLDOWN_MS = '60000';
+  SerpApiSearchProvider.resetStateForTests();
+  const failingProvider = new SerpApiSearchProvider(async () => ({ ok: false, status: 429, json: async () => ({}) } as unknown as Response));
+  await assert.rejects(() => failingProvider.collectSignals({ workspaceId: 'ws-test', query: 'fail' }), /request failed: 429/);
+  await assert.rejects(() => failingProvider.collectSignals({ workspaceId: 'ws-test', query: 'fail2' }), /circuit open/);
+
+  process.env.SERPAPI_CIRCUIT_FAILURES = prevFailures;
+  process.env.SERPAPI_CIRCUIT_COOLDOWN_MS = prevCooldown;
+  process.env.SERPAPI_MAX_REQUESTS_PER_MINUTE = prevQuota;
+  process.env.SERPAPI_TIMEOUT_MS = prevTimeout;
+  process.env.SERPAPI_API_KEY = '';
+  SerpApiSearchProvider.resetStateForTests();
+  await assert.rejects(() => serpProvider.collectSignals({ workspaceId: 'ws-test', query: 'x' }), /SERPAPI_API_KEY is required/);
+  if (prevKey === undefined) delete process.env.SERPAPI_API_KEY; else process.env.SERPAPI_API_KEY = prevKey;
   console.log('provider spec: OK');
 }
 

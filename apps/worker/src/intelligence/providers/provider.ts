@@ -1,5 +1,6 @@
 import { ManualProvider } from './manual.provider';
 import { MockSearchProvider } from './mock-search.provider';
+import { SerpApiSearchProvider } from './serpapi-search.provider';
 import type { CollectedSignal, IntelligenceProvider, ProviderCollectInput, SignalCollectionResult, SignalType } from './types';
 
 export type { CollectedSignal, IntelligenceProvider, ProviderCollectInput, SignalCollectionResult, SignalType };
@@ -7,6 +8,7 @@ export type { CollectedSignal, IntelligenceProvider, ProviderCollectInput, Signa
 const registry = new Map<string, () => IntelligenceProvider>([
   ['manual', () => new ManualProvider()],
   ['mock-search', () => new MockSearchProvider()],
+  ['serpapi-search', () => new SerpApiSearchProvider()],
 ]);
 
 export function registerProvider(providerId: string, factory: () => IntelligenceProvider): void {

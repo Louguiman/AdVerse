@@ -1,6 +1,6 @@
 # ADVERSE — Progress Tracker
 
-**Last updated:** 2026-12-15
+**Last updated:** 2026-12-16
 **Source of truth:** `docs/IMPLEMENTATION_PLAN.md` (follow in order).
 
 ## Status Legend
@@ -13,7 +13,8 @@
 - **Current phase:** Phase 4 — Agent Runtime & Orchestration (registry/gateway/runs/tools/approvals/workflows/memory/ops foundations delivered)
 - **Overall completion (rough):** 40% (foundation + OI MVP + Asset Factory + Publisher MVP + Agent Runtime foundations complete)
 
-## Latest Update (2026-12-15)
+## Latest Update (2026-12-16)
+- [x] P4.5 outcome materialization: opportunity-discovery runs now persist an evaluated opportunity, evidence, and weighted score after human approval, expose refs in run output, emit audit/outbox events, and reuse the same refs on replay; workflow->Asset Factory E2E uses the persisted opportunity.
 - [x] P4.5/P4.6 workflow E2E: integration now covers discovery graph -> active `trend-scout` agent-run wait -> human-review approval -> approved resume -> succeeded, and workflow approval hashes now match API decision-side normalization (`41d4f35`).
 - [x] P4.1c/P4.2/P4.3 Agent eval+run foundations: AI Gateway wired for provider-driven eval execution (`POST /agents/:id/versions/:id/evaluations/run`) and agent-run execution (`agent-run-dispatch` -> worker -> `@adverse/agent-runtime`), with run/step/message/evidence/usage records, `202 Accepted` run create, polling/list/get, cancel/retry, timeout/concurrency/budget guards, and audit/outbox events.
 - [x] P4.4/P4.6 Tool authz + approvals: `agent_tool_calls` (redacted args/result, idempotency, approval binding) + policy-gated execute endpoint; `agent_approvals/approval_events` with hash-bound approve/reject/cancel/expiry/execute and run pause/resume on gated tools.
@@ -35,8 +36,8 @@
 | P1 | Asset Factory | P0 | [~] | 80% (schema+API+verify+rollback+isolation+config/publish-gate/audit tests) |
 | P2 | Publisher Runtime | P0 | [~] | 75% (resolver + Next runtime + SEO routes + e2e + deploy docs) |
 | P3 | OI Hardening | P1 | [~] | 78% (MVP + provider boundary + DLQ/replay + stuck-outbox reconciler) |
-| P4 | Agent Runtime & Orchestration | P1 | [~] | 58% (registry/gateway/runs/tools/approvals/workflows/memory/budget-kill-switches + LangGraph/Postgres checkpointer for non-interrupt graphs; interrupt workflows and control-center pending) |
-| P5 | Monetization & Revenue Engine | P1 | [ ] | 0% |
+| P4 | Agent Runtime & Orchestration | P1 | [~] | 62% (registry/gateway/runs/tools/approvals/workflows/memory/budget-kill-switches + LangGraph/Postgres checkpointer and persisted discovery outcomes; interrupt workflows and control-center pending) |
+| P5 | Monetization & Revenue Engine | P1 | [~] | 8% (foundation schema/API: channels/profiles/provider accounts/assessments, RLS, audit/outbox) |
 | P6 | Analytics & Portfolio Intelligence | P2 | [ ] | 0% |
 | P7 | External Publisher Platform / SaaS | P2 | [ ] | 0% |
 | P8 | Infra, Security & Reliability | P0 parallel | [~] | 10% (local compose only) |
@@ -64,24 +65,26 @@
 - [x] Tool authz/approvals: `agent_tool_calls` + `agent_approvals/approval_events` with schema/policy gate, redaction, idempotency, hash-bound decisions, expiry/cancel, and gated-tool run pause/resume.
 - [x] Workflows: `workflow_definitions/runs/checkpoints` (`1730000013000`), API + worker executor, `@adverse/agent-graph` LangGraph/Postgres checkpointer segments, durable wait nodes for agent-run/approval.
 - [x] Memory/ops: `agent_memory_items/*` (`1730000014000`) scoped ingest/query/version/access logs; `agent_ops_policies` (`1730000015000`) kill switches + budget/usage endpoints and runtime enforcement.
-- [x] Verification (local): typecheck PASS (20/20); ai-gateway + agent-graph specs PASS; worker provider/outbox PASS; API integration PASS including workflow discovery/approval E2E.
+- [x] Workflow outcome materialization: idempotent discovery outcome persistence with evidence/score refs, audit/outbox events, replay-safe checkpoint, and E2E launch of the persisted opportunity.
+- [x] Verification (local): typecheck PASS (20/20); ai-gateway + agent-graph specs PASS; worker provider/outbox/langgraph PASS; API integration PASS including workflow discovery/approval/outcome-materialization and Asset Factory handoff E2E.
 
 ## In Progress / Draft (reconcile first)
 
-- [~] P4.3/P4.4/P4.6: run engine, tool calls, and approvals exist; workflow discovery/approval and run -> gated tool -> approval -> resume -> audit/cost E2E are covered, but outcome/Asset Factory handoff and tighter policy edges remain.
-- [~] P4.5: LangGraph/checkpointer used for graph segments; interrupt/resume-native approval waits and parallel/conditional budget-aware graphs still pending.
-- [~] P4.7: memory ingest/query/versioning, basic prompt-injection quarantine, and shared local embedding generation with backfill CLI delivered; deeper prompt-injection defenses and Control Center Memory Explorer pending.
+- [~] P4.3/P4.4/P4.6: run engine, tool calls, and approvals exist; workflow discovery/approval, run -> gated tool -> approval -> resume -> audit/cost, and materialized opportunity -> review -> launch -> Asset Factory E2E are covered, but tighter policy edges remain.
+- [~] P4.5: LangGraph/checkpointer used for graph segments; discovery graph now supports optional multi-agent wait nodes (`trend-scout`, `keyword-analyst`, `market-analyst`) with durable checkpoints, and outcomes materialize as evaluated opportunities with evidence/score refs (idempotent, audited). Interrupt/resume-native waits and parallel/conditional budget-aware graphs remain pending.
+- [~] P4.7: memory ingest/query/versioning, prompt-injection quarantine (content+metadata/provenance), quarantine-safe retrieval/reactivation block, and shared local embedding generation with backfill CLI delivered; deeper defenses for all untrusted channels and Control Center Memory Explorer pending.
 - [~] P4.8/P4.9: kill switches + budget guards, read-only usage reconciliation, missing-cost backfill, dry-run-first duplicate-usage cleanup, and scheduled approval-timeout sweep exist; activation min-score gate wired, but eval datasets/regression suites, metrics, and Agent Ops UI pending.
-- [~] P3.1/P3.4: mock/manual providers + DLQ/reconcile done; real adapters, quotas/circuit breakers, and cross-workspace provider tests pending.
+- [~] P3.1/P3.4: mock/manual + SerpAPI search adapter behind registry (timeout/quota/circuit config, contract tests) and DLQ/reconcile done; more real provider types, persisted quotas/cost caps, and cross-workspace provider tests pending.
 - [~] P2/P1: publisher/asset-factory MVP pass local tests; real DNS/SSL verification workflow still pending.
 - [ ] P0.1 CI workflow not yet validated on a GitHub runner.
 
 ## Next Actions (ordered)
 
 1. [ ] P0.1 Validate CI workflow on a GitHub runner; fix any CI-only path/env issues.
-2. [~] P4.5/P4.6 Extend Agent Runtime E2E coverage from discovery graph and gated-tool approval/resume with audit/cost assertions to outcome/Asset Factory handoff.
-3. [~] P4.7/P4.8 Add deeper prompt-injection defenses and Agent Ops UI surfacing (min-score gate, injection quarantine, usage reconciliation/cost/duplicate cleanup, approval timeout, and embedding backfill wired).
-4. [ ] P3.1 Add one real OI provider adapter behind the registry with quota/circuit-breaker config and contract tests.
+2. [x] P4.5/P4.6 Extended Agent Runtime E2E coverage from discovery graph and gated-tool approval/resume with audit/cost assertions to outcome materialization and Asset Factory handoff.
+3. [~] P4.7/P4.8 Add deeper prompt-injection defenses and Agent Ops UI surfacing (min-score gate, content+metadata quarantine, quarantine-safe retrieval/reactivation, usage reconciliation/cost/duplicate cleanup, approval timeout, and embedding backfill wired).
+4. [x] P3.1 Added `serpapi-search` OI provider adapter behind registry with env timeout/quota/circuit config and contract tests.
+5. [x] P5.1 Started Monetization foundation: channels/profiles/provider accounts/assessments migration+entities+API (workspace-scoped, recommendation != activation) with integration coverage.
 
 ## Decision Log
 
@@ -94,6 +97,11 @@
 
 ## Recent Progress
 
+- 2026-12-16: P3.1 OI provider: added `serpapi-search` collect adapter (`apps/worker/src/intelligence/providers/serpapi-search.provider.ts`) behind provider registry with fixed endpoint, env key/timeout/quota/circuit settings, and contract tests.
+- 2026-12-16: P4.7 prompt-injection hardening: shared untrusted-text assessor in `@adverse/agent-policy` now scans memory content/metadata/provenance/source fields, quarantined items cannot be reactivated, retrieval excludes quarantined rows with access-log denials, and workflow outcome persistence falls back when agent output is injection-suspected.
+- 2026-12-16: P5.1 monetization foundation: added workspace-RLS schema/entities/API for channels/profiles/provider accounts/assessments (`1730000017000`), secret-ref provider accounts, recommendation-only assessments (no activation), audit/outbox, and integration coverage.
+- 2026-12-16: P4.5 multi-agent discovery waits: `opportunity-discovery` now checkpoints/waits for optional `keyword-analyst` and `market-analyst` agent runs (in addition to `trend-scout`) before human review, while missing unconfigured agents fall through safely.
+- 2026-12-16: P4.5 workflow outcome persistence: discovery workflows now materialize evaluated opportunities with agent-derived evidence, weighted score refs, audit/outbox events, and an idempotent checkpoint marker; replay reuses the same refs, and the E2E handoff launches the persisted opportunity into Asset Factory without auto-approval/publishing (`workflow-outcome.ts`).
 - 2026-12-16: P4.6 gated-tool E2E: added run-linked high-risk tool coverage with approval request/decision/execute/resume, durable artifact cleanup, audit/outbox assertions, and decimal-safe usage totals; fixed approval resume to detach tool calls from deleted steps and made memory access-log audits deterministic (`86b5bdd`).
 - 2026-12-15: P4.8 duplicate usage cleanup: added opt-in `cleanup:duplicate-usage` CLI that soft-deletes exact duplicate usage rows while retaining the oldest row, defaults to dry-run, supports workspace/limit filters, and verifies idempotency with a spec (`7a26652`).
 - 2026-12-15: P4.8 usage cost backfill: added idempotent worker CLI that recomputes zero-cost usage rows from AI Gateway model rates, skips zero-rate/unknown models, supports dry-run/workspace/limit filters, and covers repeat runs with a spec (`218ecda`).
