@@ -17,5 +17,6 @@ export function queueForEvent(eventType: string): string {
   if (eventType === 'opportunity.evaluate_requested') return QUEUES.opportunityScoring;
   if (eventType === 'agent.run_requested') return QUEUES.agentRuns;
   if (eventType === 'workflow.run_requested') return QUEUES.workflowRuns;
+  if (eventType.startsWith('monetization.')) return QUEUES.events;
   return QUEUES.events;
 }

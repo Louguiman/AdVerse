@@ -22,7 +22,8 @@
     "test:approval-timeout": "ts-node --transpile-only src/approval-timeout.spec.ts",
     "test:memory-embedding-backfill": "ts-node --transpile-only src/memory-embedding-backfill.spec.ts",
     "test:usage-cost-backfill": "ts-node --transpile-only src/usage-cost-backfill.spec.ts",
-    "test:duplicate-usage-cleanup": "ts-node --transpile-only src/usage-duplicate-cleanup.spec.ts"
+    "test:duplicate-usage-cleanup": "ts-node --transpile-only src/usage-duplicate-cleanup.spec.ts",
+    "test:routes": "ts-node --transpile-only src/queues/routes.spec.ts"
   },
   "dependencies": {
     "@adverse/agent-graph": "workspace:*",
