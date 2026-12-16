@@ -134,6 +134,29 @@ export class MonetizationService {
     });
   }
 
+  async reviewAssessment(workspaceId: string, assessmentId: string, dto: { status: MonetizationAssessmentStatus; note?: string; metadata?: Record<string, unknown> }, actorId?: string) {
+    return withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (m) => {
+      const repo = m.getRepository(MonetizationAssessment);
+      const row = await repo.findOne({ where: { id: assessmentId, workspaceId } as any });
+      if (!row) throw new NotFoundException('Monetization assessment not found');
+      const allowed: Record<string, MonetizationAssessmentStatus[]> = {
+        [MonetizationAssessmentStatus.DRAFT]: [MonetizationAssessmentStatus.RECOMMENDED, MonetizationAssessmentStatus.REJECTED],
+        [MonetizationAssessmentStatus.RECOMMENDED]: [MonetizationAssessmentStatus.APPROVED, MonetizationAssessmentStatus.REJECTED, MonetizationAssessmentStatus.DRAFT],
+        [MonetizationAssessmentStatus.APPROVED]: [MonetizationAssessmentStatus.REJECTED],
+        [MonetizationAssessmentStatus.REJECTED]: [MonetizationAssessmentStatus.DRAFT],
+      };
+      if (dto.status === row.status) return row;
+      if (!(allowed[row.status] ?? []).includes(dto.status)) throw new BadRequestException(`Invalid assessment transition: ${row.status} -> ${dto.status}`);
+      const from = row.status;
+      row.status = dto.status;
+      row.metadata = { ...(row.metadata ?? {}), review: { by: actorId ?? null, at: new Date().toISOString(), note: dto.note ?? null, ...(dto.metadata ?? {}) }, recommendationOnly: true, activationApproved: dto.status === MonetizationAssessmentStatus.APPROVED };
+      const saved = await repo.save(row);
+      await m.getRepository(AuditLog).insert({ workspaceId, actorId: actorId ?? null, action: 'monetization.assessment_reviewed', resourceType: 'monetization_assessment', resourceId: row.id, metadata: { from, to: dto.status } as any });
+      await m.getRepository(OutboxEvent).insert({ workspaceId, eventType: 'monetization.assessment_reviewed', aggregateType: 'monetization_assessment', aggregateId: row.id, payload: { workspaceId, assessmentId: row.id, from, to: dto.status } } as any);
+      return saved;
+    });
+  }
+
   private defaultRecommendation(asset: Asset | null, dto: CreateAssessmentDto): Record<string, unknown> {
     const suggested = [MonetizationChannelKind.ADS, MonetizationChannelKind.AFFILIATE];
     if ((asset as any)?.type === 'directory' || (asset as any)?.type === 'marketplace') suggested.push(MonetizationChannelKind.LEADGEN);

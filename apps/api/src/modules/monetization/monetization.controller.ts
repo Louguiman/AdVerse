@@ -9,6 +9,7 @@ import type { AuthUser } from '../../common/decorators/current-user.decorator';
 import { RequirePermissions } from '../../common/decorators/require-permissions.decorator';
 import { PERMISSIONS } from '../../common/authz/permissions';
 import { CreateAssessmentDto } from './dto/create-assessment.dto';
+import { ReviewAssessmentDto } from './dto/review-assessment.dto';
 import { CreateChannelConfigurationDto } from './dto/create-channel-configuration.dto';
 import { CreateMonetizationChannelDto } from './dto/create-monetization-channel.dto';
 import { CreateMonetizationProfileDto } from './dto/create-monetization-profile.dto';
@@ -58,4 +59,8 @@ export class MonetizationController {
   @Post('assessments')
   @RequirePermissions(PERMISSIONS.MONETIZATION_MANAGE)
   createAssessment(@WorkspaceId() ws: string, @CurrentUser() user: AuthUser, @Body() dto: CreateAssessmentDto) { return this.monetization.createAssessment(ws, dto, user.userId); }
+
+  @Post('assessments/:assessmentId/review')
+  @RequirePermissions(PERMISSIONS.MONETIZATION_MANAGE)
+  reviewAssessment(@WorkspaceId() ws: string, @CurrentUser() user: AuthUser, @Param('assessmentId') assessmentId: string, @Body() dto: ReviewAssessmentDto) { return this.monetization.reviewAssessment(ws, assessmentId, dto, user.userId); }
 }
