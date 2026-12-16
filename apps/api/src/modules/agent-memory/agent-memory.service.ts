@@ -317,12 +317,14 @@ export class AgentMemoryService {
                  WHEN 2 THEN i.sensitivity IN ('public','internal','confidential')
                  ELSE false
                END)
+         ORDER BY i.created_at DESC
          LIMIT 50`,
         [workspaceId, dto.assetType ?? null, dto.assetId ?? null, maxSensitivity],
       ) as Array<{ id: string; sensitivity: string }>;
       const instructions = await manager.query(
         `SELECT i.id FROM agent_memory_items i
          WHERE i.workspace_id = $1 AND i.deleted_at IS NULL AND i.status = 'active' AND i.kind = 'instruction'
+         ORDER BY i.created_at DESC
          LIMIT 50`,
         [workspaceId],
       ) as Array<{ id: string }>;

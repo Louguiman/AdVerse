@@ -623,6 +623,7 @@ export class AgentRegistryService {
           await m.query(`DELETE FROM agent_run_usage WHERE workspace_id = $1 AND run_id = $2`, [workspaceId, (run as any).id]);
           await m.query(`DELETE FROM agent_run_evidence WHERE workspace_id = $1 AND run_id = $2`, [workspaceId, (run as any).id]);
           await m.query(`DELETE FROM agent_run_messages WHERE workspace_id = $1 AND run_id = $2`, [workspaceId, (run as any).id]);
+          await m.query(`UPDATE agent_tool_calls SET step_id = NULL WHERE workspace_id = $1 AND run_id = $2 AND step_id IS NOT NULL`, [workspaceId, (run as any).id]);
           await m.query(`DELETE FROM agent_run_steps WHERE workspace_id = $1 AND run_id = $2`, [workspaceId, (run as any).id]);
           const evt = await m.getRepository(OutboxEvent).save({ workspaceId, eventType: 'agent.run_requested', aggregateType: 'agent_run', aggregateId: (run as any).id, payload: { workspaceId, runId: (run as any).id, agentDefinitionId: (run as any).agentDefinitionId, agentVersionId: (run as any).agentVersionId, requestedBy: actorId ?? null, resumedAfterApproval: true, approvalId } } as any);
           await m.getRepository(AgentRun).update({ id: (run as any).id } as any, { status: AgentRunStatus.QUEUED, error: null, output: null, startedAt: null, finishedAt: null } as any);
