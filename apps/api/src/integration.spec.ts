@@ -994,6 +994,9 @@ assert.equal(activateDraft.status, 400);
     assert.equal(webhookBody.event.status, 'normalized');
     assert.equal(webhookBody.event.signatureValid, true);
     assert.equal(webhookBody.event.normalizedPayload.amount, '5.00');
+    const reprocess = await req(base, `/api/v1/monetization/events/${(webhookBody as any).event.id}/reprocess`, { method:'POST', headers: authz });
+    assert.equal(reprocess.status, 201);
+    assert.equal((reprocess.body as { status: string }).status, 'normalized');
 
     // P5.3: active ad placement exposed by public resolver (publisher renders consent-gated slot)
     const monDomain = await req(base, `/api/v1/assets/${monAssetBody.id}/domains`, { method:'POST', headers: authz, body: JSON.stringify({ hostname: `mon-${Date.now()}.example.test`, domainType:'primary', isPrimary:true }) });

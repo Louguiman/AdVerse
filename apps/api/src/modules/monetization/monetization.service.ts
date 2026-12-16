@@ -175,6 +175,31 @@ export class MonetizationService {
     return withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, (m) => this.ingestEventWithManager(m, workspaceId, dto, actorId));
   }
 
+  async reprocessEvent(workspaceId: string, eventId: string, actorId?: string) {
+    return withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (m) => {
+      const repo = m.getRepository(MonetizationEvent);
+      const event = await repo.findOne({ where: { id: eventId, workspaceId } as any });
+      if (!event) throw new NotFoundException('Monetization event not found');
+      const normalized = this.normalizeEvent({
+        providerKey: event.providerKey,
+        providerEventId: event.providerEventId,
+        eventType: event.eventType,
+        providerAccountId: event.providerAccountId ?? undefined,
+        signatureValid: event.signatureValid ?? undefined,
+        receivedAt: event.receivedAt?.toISOString(),
+        payload: (event.rawPayload ?? {}) as Record<string, unknown>,
+      });
+      event.normalizedPayload = normalized.payload;
+      event.errorMessage = normalized.error ?? null;
+      event.status = normalized.error ? MonetizationEventStatus.FAILED : MonetizationEventStatus.NORMALIZED;
+      event.processedAt = new Date();
+      const saved = await repo.save(event);
+      await m.getRepository(AuditLog).insert({ workspaceId, actorId: actorId ?? null, action: 'monetization.event_reprocessed', resourceType: 'monetization_event', resourceId: saved.id, metadata: { providerKey: saved.providerKey, status: saved.status } as any });
+      await m.getRepository(OutboxEvent).insert({ workspaceId, eventType: 'monetization.event_reprocessed', aggregateType: 'monetization_event', aggregateId: saved.id, payload: { workspaceId, eventId: saved.id, providerKey: saved.providerKey, providerEventId: saved.providerEventId, status: saved.status } } as any);
+      return saved;
+    });
+  }
+
   private async ingestEventWithManager(m: any, workspaceId: string, dto: IngestMonetizationEventDto, actorId?: string) {
       let providerAccountId: string | null = dto.providerAccountId ?? null;
       if (providerAccountId) {

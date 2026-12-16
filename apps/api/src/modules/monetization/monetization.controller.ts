@@ -84,4 +84,10 @@ export class MonetizationController {
   ingestWebhook(@WorkspaceId() ws: string, @CurrentUser() user: AuthUser, @Param('providerKey') providerKey: string, @Body() dto: IngestMonetizationWebhookDto, @Headers('x-adverse-signature') signature?: string) {
     return this.monetization.ingestWebhook(ws, providerKey, dto, signature, user.userId);
   }
+
+  @Post('events/:eventId/reprocess')
+  @RequirePermissions(PERMISSIONS.MONETIZATION_MANAGE)
+  reprocessEvent(@WorkspaceId() ws: string, @CurrentUser() user: AuthUser, @Param('eventId') eventId: string) {
+    return this.monetization.reprocessEvent(ws, eventId, user.userId);
+  }
 }

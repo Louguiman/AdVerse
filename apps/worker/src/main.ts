@@ -125,6 +125,15 @@ async function main() {
       return res;
     }
 
+    if (eventType === 'monetization.event_reprocessed') {
+      const p = (data.payload ?? {}) as any;
+      const ws = p.workspaceId ?? workspaceId;
+      if (!ws) throw new Error('workspaceId required');
+      const res = await handleMonetizationEventIngested({ workspaceId: ws, eventId: p.eventId ?? aggregateId });
+      console.log('[monetization.reprocess]', res);
+      return res;
+    }
+
     return { ignored: true, eventType };
   };
 
