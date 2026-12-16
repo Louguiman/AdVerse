@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Headers, Param, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Headers, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { MonetizationService } from './monetization.service';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { WorkspaceGuard } from '../../common/guards/workspace.guard';
@@ -12,6 +12,8 @@ import { CreateAssessmentDto } from './dto/create-assessment.dto';
 import { ReviewAssessmentDto } from './dto/review-assessment.dto';
 import { IngestMonetizationEventDto } from './dto/ingest-monetization-event.dto';
 import { IngestMonetizationWebhookDto } from './dto/ingest-monetization-webhook.dto';
+import { CreateMonetizationPlacementDto } from './dto/create-monetization-placement.dto';
+import { UpdateMonetizationPlacementDto } from './dto/update-monetization-placement.dto';
 import { CreateChannelConfigurationDto } from './dto/create-channel-configuration.dto';
 import { CreateMonetizationChannelDto } from './dto/create-monetization-channel.dto';
 import { CreateMonetizationProfileDto } from './dto/create-monetization-profile.dto';
@@ -90,4 +92,16 @@ export class MonetizationController {
   reprocessEvent(@WorkspaceId() ws: string, @CurrentUser() user: AuthUser, @Param('eventId') eventId: string) {
     return this.monetization.reprocessEvent(ws, eventId, user.userId);
   }
+
+  @Get('placements')
+  @RequirePermissions(PERMISSIONS.MONETIZATION_READ)
+  listPlacements(@WorkspaceId() ws: string, @Query('assetId') assetId?: string) { return this.monetization.listPlacements(ws, assetId); }
+
+  @Post('placements')
+  @RequirePermissions(PERMISSIONS.MONETIZATION_MANAGE)
+  createPlacement(@WorkspaceId() ws: string, @CurrentUser() user: AuthUser, @Body() dto: CreateMonetizationPlacementDto) { return this.monetization.createPlacement(ws, dto, user.userId); }
+
+  @Patch('placements/:placementId')
+  @RequirePermissions(PERMISSIONS.MONETIZATION_MANAGE)
+  updatePlacement(@WorkspaceId() ws: string, @CurrentUser() user: AuthUser, @Param('placementId') placementId: string, @Body() dto: UpdateMonetizationPlacementDto) { return this.monetization.updatePlacement(ws, placementId, dto, user.userId); }
 }

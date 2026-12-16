@@ -1,12 +1,14 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { DataSource, IsNull } from 'typeorm';
-import { Asset, AuditLog, MonetizationAssessment, MonetizationAssessmentStatus, MonetizationChannel, MonetizationChannelConfiguration, MonetizationChannelKind, MonetizationChannelStatus, MonetizationEvent, MonetizationEventStatus, MonetizationProfile, MonetizationProviderAccount, OutboxEvent, withWorkspaceContext } from '@adverse/database';
+import { Asset, AuditLog, MonetizationAssessment, MonetizationAssessmentStatus, MonetizationChannel, MonetizationChannelConfiguration, MonetizationChannelKind, MonetizationChannelStatus, MonetizationEvent, MonetizationEventStatus, MonetizationPlacement, MonetizationPlacementPolicyStatus, MonetizationProfile, MonetizationProviderAccount, OutboxEvent, withWorkspaceContext } from '@adverse/database';
 import { CreateAssessmentDto } from './dto/create-assessment.dto';
 import { CreateMonetizationChannelDto } from './dto/create-monetization-channel.dto';
 import { CreateMonetizationProfileDto } from './dto/create-monetization-profile.dto';
 import { CreateProviderAccountDto } from './dto/create-provider-account.dto';
 import { IngestMonetizationEventDto } from './dto/ingest-monetization-event.dto';
 import { IngestMonetizationWebhookDto } from './dto/ingest-monetization-webhook.dto';
+import { CreateMonetizationPlacementDto } from './dto/create-monetization-placement.dto';
+import { UpdateMonetizationPlacementDto } from './dto/update-monetization-placement.dto';
 import { getMonetizationProvider } from './providers/provider';
 
 @Injectable()
@@ -134,6 +136,53 @@ export class MonetizationService {
   }
 
 
+
+  listPlacements(workspaceId: string, assetId?: string) {
+    return withWorkspaceContext(this.dataSource, { workspaceId }, async (m) => {
+      if (assetId) await this.requireAsset(m, workspaceId, assetId);
+      return m.getRepository(MonetizationPlacement).find({ where: { workspaceId, deletedAt: IsNull(), ...(assetId ? { assetId } : {}) } as any, order: { createdAt: 'DESC' } });
+    });
+  }
+
+  createPlacement(workspaceId: string, dto: CreateMonetizationPlacementDto, actorId?: string) {
+    return withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (m) => {
+      await this.requireAsset(m, workspaceId, dto.assetId);
+      const channel = await m.getRepository(MonetizationChannel).findOne({ where: { id: dto.channelId, workspaceId, deletedAt: IsNull() } as any });
+      if (!channel) throw new NotFoundException('Monetization channel not found');
+      if (channel.assetId && channel.assetId !== dto.assetId) throw new BadRequestException('Channel asset scope must match placement asset');
+      const row = await m.getRepository(MonetizationPlacement).save({
+        workspaceId, assetId: dto.assetId, channelId: dto.channelId, key: dto.key,
+        providerKey: dto.providerKey ?? channel.providerKey ?? null,
+        slot: dto.slot, format: dto.format ?? 'banner', position: dto.position ?? 'inline',
+        status: dto.status ?? MonetizationChannelStatus.DRAFT,
+        requiresConsent: dto.requiresConsent ?? true,
+        policyStatus: dto.policyStatus ?? MonetizationPlacementPolicyStatus.UNKNOWN,
+        metadata: dto.metadata ?? {}, createdBy: actorId ?? null,
+      });
+      await m.getRepository(AuditLog).insert({ workspaceId, actorId: actorId ?? null, action: 'monetization.placement_created', resourceType: 'monetization_placement', resourceId: row.id, metadata: { assetId: row.assetId, channelId: row.channelId, slot: row.slot, position: row.position } as any });
+      await m.getRepository(OutboxEvent).insert({ workspaceId, eventType: 'monetization.placement_created', aggregateType: 'monetization_placement', aggregateId: row.id, payload: { workspaceId, placementId: row.id, assetId: row.assetId, status: row.status } } as any);
+      return row;
+    });
+  }
+
+  updatePlacement(workspaceId: string, placementId: string, dto: UpdateMonetizationPlacementDto, actorId?: string) {
+    return withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (m) => {
+      const repo = m.getRepository(MonetizationPlacement);
+      const row = await repo.findOne({ where: { id: placementId, workspaceId, deletedAt: IsNull() } as any });
+      if (!row) throw new NotFoundException('Monetization placement not found');
+      if (dto.slot !== undefined) row.slot = dto.slot;
+      if (dto.format !== undefined) row.format = dto.format;
+      if (dto.position !== undefined) row.position = dto.position;
+      if (dto.status !== undefined) row.status = dto.status;
+      if (dto.requiresConsent !== undefined) row.requiresConsent = dto.requiresConsent;
+      if (dto.policyStatus !== undefined) row.policyStatus = dto.policyStatus;
+      if (dto.metadata !== undefined) row.metadata = { ...(row.metadata ?? {}), ...dto.metadata };
+      const saved = await repo.save(row);
+      await m.getRepository(AuditLog).insert({ workspaceId, actorId: actorId ?? null, action: 'monetization.placement_updated', resourceType: 'monetization_placement', resourceId: row.id, metadata: { status: row.status, policyStatus: row.policyStatus } as any });
+      await m.getRepository(OutboxEvent).insert({ workspaceId, eventType: 'monetization.placement_updated', aggregateType: 'monetization_placement', aggregateId: row.id, payload: { workspaceId, placementId: row.id, status: row.status, policyStatus: row.policyStatus } } as any);
+      return saved;
+    });
+  }
   listEvents(workspaceId: string, assetId?: string) {
     return withWorkspaceContext(this.dataSource, { workspaceId }, async (m) => {
       if (assetId) await this.requireAsset(m, workspaceId, assetId);

@@ -223,3 +223,10 @@ export enum MonetizationEventStatus {
   IGNORED = 'ignored',
   FAILED = 'failed',
 }
+
+export enum MonetizationPlacementPolicyStatus {
+  UNKNOWN = 'unknown',
+  ELIGIBLE = 'eligible',
+  REVIEW = 'review',
+  BLOCKED = 'blocked',
+}
