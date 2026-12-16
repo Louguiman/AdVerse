@@ -71,7 +71,7 @@
 - [~] P4.3/P4.4/P4.6: run engine, tool calls, and approvals exist; workflow discovery/approval E2E is covered, but run -> gated tool -> approval -> resume -> audit/cost acceptance and tighter policy edges remain.
 - [~] P4.5: LangGraph/checkpointer used for graph segments; interrupt/resume-native approval waits and parallel/conditional budget-aware graphs still pending.
 - [~] P4.7: memory ingest/query/versioning, basic prompt-injection quarantine, and shared local embedding generation with backfill CLI delivered; deeper prompt-injection defenses and Control Center Memory Explorer pending.
-- [~] P4.8/P4.9: kill switches + budget guards, read-only usage reconciliation, missing-cost backfill, and scheduled approval-timeout sweep exist; activation min-score gate wired, but eval datasets/regression suites, metrics, duplicate-usage cleanup policy, and Agent Ops UI pending.
+- [~] P4.8/P4.9: kill switches + budget guards, read-only usage reconciliation, missing-cost backfill, dry-run-first duplicate-usage cleanup, and scheduled approval-timeout sweep exist; activation min-score gate wired, but eval datasets/regression suites, metrics, and Agent Ops UI pending.
 - [~] P3.1/P3.4: mock/manual providers + DLQ/reconcile done; real adapters, quotas/circuit breakers, and cross-workspace provider tests pending.
 - [~] P2/P1: publisher/asset-factory MVP pass local tests; real DNS/SSL verification workflow still pending.
 - [ ] P0.1 CI workflow not yet validated on a GitHub runner.
@@ -80,7 +80,7 @@
 
 1. [ ] P0.1 Validate CI workflow on a GitHub runner; fix any CI-only path/env issues.
 2. [~] P4.5/P4.6 Extend Agent Runtime E2E coverage from discovery graph -> approval-bound action -> resume to outcome/Asset Factory handoff, audit/cost assertions, and gated-tool approvals.
-3. [~] P4.7/P4.8 Add deeper prompt-injection defenses and a reviewed duplicate-usage cleanup policy (min-score gate, injection quarantine, usage reconciliation/cost backfill, approval timeout, and embedding backfill wired).
+3. [~] P4.7/P4.8 Add deeper prompt-injection defenses and Agent Ops UI surfacing (min-score gate, injection quarantine, usage reconciliation/cost/duplicate cleanup, approval timeout, and embedding backfill wired).
 4. [ ] P3.1 Add one real OI provider adapter behind the registry with quota/circuit-breaker config and contract tests.
 
 ## Decision Log
@@ -94,6 +94,7 @@
 
 ## Recent Progress
 
+- 2026-12-15: P4.8 duplicate usage cleanup: added opt-in `cleanup:duplicate-usage` CLI that soft-deletes exact duplicate usage rows while retaining the oldest row, defaults to dry-run, supports workspace/limit filters, and verifies idempotency with a spec (`7a26652`).
 - 2026-12-15: P4.8 usage cost backfill: added idempotent worker CLI that recomputes zero-cost usage rows from AI Gateway model rates, skips zero-rate/unknown models, supports dry-run/workspace/limit filters, and covers repeat runs with a spec (`218ecda`).
 - 2026-12-15: P4.7 embedding backfill: shared local-hash embedding helper in `@adverse/database`, idempotent `backfill:memory-embeddings` worker with dry-run/workspace/limit filters, spec coverage, and API integration unchanged (`007ee39`).
 - 2026-12-15: P4.6 approval timeout: added scheduled worker sweep for due pending approvals with transactional status/event/audit/outbox writes, workspace scoping, idempotent repeat passes, `APPROVAL_TIMEOUT_SWEEP_MS`, and spec coverage (`cf145c6`).
