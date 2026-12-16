@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Headers, Param, Post, Query, UseGuards } from '@nestjs/common';
 import { MonetizationService } from './monetization.service';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { WorkspaceGuard } from '../../common/guards/workspace.guard';
@@ -11,6 +11,7 @@ import { PERMISSIONS } from '../../common/authz/permissions';
 import { CreateAssessmentDto } from './dto/create-assessment.dto';
 import { ReviewAssessmentDto } from './dto/review-assessment.dto';
 import { IngestMonetizationEventDto } from './dto/ingest-monetization-event.dto';
+import { IngestMonetizationWebhookDto } from './dto/ingest-monetization-webhook.dto';
 import { CreateChannelConfigurationDto } from './dto/create-channel-configuration.dto';
 import { CreateMonetizationChannelDto } from './dto/create-monetization-channel.dto';
 import { CreateMonetizationProfileDto } from './dto/create-monetization-profile.dto';
@@ -77,4 +78,10 @@ export class MonetizationController {
   @Post('events/ingest')
   @RequirePermissions(PERMISSIONS.MONETIZATION_MANAGE)
   ingestEvent(@WorkspaceId() ws: string, @CurrentUser() user: AuthUser, @Body() dto: IngestMonetizationEventDto) { return this.monetization.ingestEvent(ws, dto, user.userId); }
+
+  @Post('webhooks/:providerKey')
+  @RequirePermissions(PERMISSIONS.MONETIZATION_MANAGE)
+  ingestWebhook(@WorkspaceId() ws: string, @CurrentUser() user: AuthUser, @Param('providerKey') providerKey: string, @Body() dto: IngestMonetizationWebhookDto, @Headers('x-adverse-signature') signature?: string) {
+    return this.monetization.ingestWebhook(ws, providerKey, dto, signature, user.userId);
+  }
 }

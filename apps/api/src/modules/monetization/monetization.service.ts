@@ -1,4 +1,5 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { createHmac, timingSafeEqual } from 'crypto';
 import { DataSource, IsNull } from 'typeorm';
 import { Asset, AuditLog, MonetizationAssessment, MonetizationAssessmentStatus, MonetizationChannel, MonetizationChannelConfiguration, MonetizationChannelKind, MonetizationChannelStatus, MonetizationEvent, MonetizationEventStatus, MonetizationProfile, MonetizationProviderAccount, OutboxEvent, withWorkspaceContext } from '@adverse/database';
 import { CreateAssessmentDto } from './dto/create-assessment.dto';
@@ -6,6 +7,7 @@ import { CreateMonetizationChannelDto } from './dto/create-monetization-channel.
 import { CreateMonetizationProfileDto } from './dto/create-monetization-profile.dto';
 import { CreateProviderAccountDto } from './dto/create-provider-account.dto';
 import { IngestMonetizationEventDto } from './dto/ingest-monetization-event.dto';
+import { IngestMonetizationWebhookDto } from './dto/ingest-monetization-webhook.dto';
 
 @Injectable()
 export class MonetizationService {
@@ -141,8 +143,50 @@ export class MonetizationService {
     });
   }
 
-  async ingestEvent(workspaceId: string, dto: IngestMonetizationEventDto, actorId?: string) {
+
+  async ingestWebhook(workspaceId: string, providerKey: string, dto: IngestMonetizationWebhookDto, signature: string | undefined, actorId?: string) {
     return withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (m) => {
+      if (!dto.providerAccountId) throw new BadRequestException('providerAccountId is required for webhook ingestion');
+      const account = await m.getRepository(MonetizationProviderAccount).findOne({ where: { id: dto.providerAccountId, workspaceId, deletedAt: IsNull() } as any });
+      if (!account) throw new NotFoundException('Provider account not found');
+      if (account.providerKey !== providerKey) throw new BadRequestException('providerAccountId does not match providerKey');
+      const signatureValid = this.verifyWebhookSignature(account.secretRef, dto, signature);
+      if (signatureValid === false) {
+        await m.getRepository(AuditLog).insert({ workspaceId, actorId: actorId ?? null, action: 'monetization.webhook_signature_invalid', resourceType: 'monetization_provider_account', resourceId: account.id, metadata: { providerKey, providerEventId: dto.providerEventId } as any });
+        throw new BadRequestException('Invalid webhook signature');
+      }
+      return this.ingestEventWithManager(m, workspaceId, {
+        providerKey,
+        providerEventId: dto.providerEventId,
+        eventType: dto.eventType,
+        providerAccountId: dto.providerAccountId,
+        signatureValid: signatureValid ?? undefined,
+        receivedAt: dto.receivedAt,
+        payload: dto.payload,
+      }, actorId);
+    });
+  }
+
+  private verifyWebhookSignature(secretRef: string | null, dto: IngestMonetizationWebhookDto, signature: string | undefined): boolean | null {
+    if (!secretRef) return null;
+    if (!secretRef.startsWith('env:')) return null;
+    const envName = secretRef.slice(4);
+    const secret = process.env[envName];
+    if (!secret) throw new BadRequestException(`Webhook secret env var is not configured: ${envName}`);
+    if (!signature) return false;
+    const body = JSON.stringify({ providerEventId: dto.providerEventId, eventType: dto.eventType, payload: dto.payload });
+    const expected = createHmac('sha256', secret).update(body).digest('hex');
+    const a = Buffer.from(expected, 'hex');
+    const b = Buffer.from(signature.replace(/^sha256=/, ''), 'hex');
+    if (a.length !== b.length) return false;
+    return timingSafeEqual(a, b);
+  }
+
+  async ingestEvent(workspaceId: string, dto: IngestMonetizationEventDto, actorId?: string) {
+    return withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, (m) => this.ingestEventWithManager(m, workspaceId, dto, actorId));
+  }
+
+  private async ingestEventWithManager(m: any, workspaceId: string, dto: IngestMonetizationEventDto, actorId?: string) {
       let providerAccountId: string | null = dto.providerAccountId ?? null;
       if (providerAccountId) {
         const account = await m.getRepository(MonetizationProviderAccount).findOne({ where: { id: providerAccountId, workspaceId, deletedAt: IsNull() } as any });
@@ -176,7 +220,6 @@ export class MonetizationService {
       await m.getRepository(AuditLog).insert({ workspaceId, actorId: actorId ?? null, action: 'monetization.event_ingested', resourceType: 'monetization_event', resourceId: row.id, metadata: { providerKey: row.providerKey, eventType: row.eventType, status: row.status, deduped: false } as any });
       await m.getRepository(OutboxEvent).insert({ workspaceId, eventType: 'monetization.event_ingested', aggregateType: 'monetization_event', aggregateId: row.id, payload: { workspaceId, eventId: row.id, providerKey: row.providerKey, providerEventId: row.providerEventId, eventType: row.eventType, status: row.status } } as any);
       return { deduped: false, event: row };
-    });
   }
 
   private normalizeEvent(dto: IngestMonetizationEventDto): { payload: Record<string, unknown>; error?: string } {

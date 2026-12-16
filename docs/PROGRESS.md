@@ -11,9 +11,10 @@
 
 ## Overall Progress
 - **Current phase:** Phase 5 — Monetization & Revenue Engine (foundation + provider ingestion slice delivered; P4 hardening continues)
-- **Overall completion (rough):** 43% (foundation + OI MVP + Asset Factory + Publisher MVP + Agent Runtime foundations + monetization ingestion/placement slice complete)
+- **Overall completion (rough):** 44% (foundation + OI MVP + Asset Factory + Publisher MVP + Agent Runtime foundations + monetization ingestion/webhook/placement slice complete)
 
 ## Latest Update (2026-12-16)
+- [x] P5.2 signed webhook ingestion: `POST /api/v1/monetization/webhooks/:providerKey` verifies HMAC-SHA256 signature when provider account `secretRef=env:<NAME>` (canonical event body), records invalid-signature audit, and stores idempotent normalized event with `signatureValid`; integration covers invalid+valid signature.
 - [x] P5.3 ads placement MVP slice: active ads channels expose consent-gated placements via public site resolver (`1730000017300`), publisher renders no-script `AdSlot` placeholders by position (no click automation/auto-load), integration + publisher e2e cover resolver/publisher rendering.
 - [x] P5.2 provider ingestion foundation: added workspace-RLS `monetization_events` (`1730000017200`) + API ingest/list endpoints with provider-account/asset scope checks, idempotent `(workspace,provider,event)` dedupe, decimal-safe amount normalization, raw+normalized payload storage, audit/outbox (`monetization.event_ingested`), and integration coverage (dedupe/isolation/invalid payload).
 - [x] P4.5 outcome materialization: opportunity-discovery runs now persist an evaluated opportunity, evidence, and weighted score after human approval, expose refs in run output, emit audit/outbox events, and reuse the same refs on replay; workflow->Asset Factory E2E uses the persisted opportunity.
@@ -87,7 +88,7 @@
 3. [~] P4.7/P4.8 Add deeper prompt-injection defenses and Agent Ops UI surfacing (min-score gate, content+metadata quarantine, quarantine-safe retrieval/reactivation, usage reconciliation/cost/duplicate cleanup, approval timeout, and embedding backfill wired).
 4. [x] P3.1 Added `serpapi-search` OI provider adapter behind registry with env timeout/quota/circuit config and contract tests.
 5. [x] P5.1 Started Monetization foundation: channels/profiles/provider accounts/assessments migration+entities+API (workspace-scoped, recommendation != activation) with integration coverage.
-6. [~] P5.2 Next: signed webhook verification, provider adapters, and sync/ingestion/normalization/attribution/reconciliation queues.
+6. [~] P5.2 Next: provider adapters and sync/ingestion/normalization/attribution/reconciliation queues (signed webhook verification done for env-secret HMAC).
 7. [~] P5.3 Next: full placement/unit model + AdSense eligibility/policy hooks + consent-managed script loader (no invalid traffic/click automation).
 
 ## Decision Log

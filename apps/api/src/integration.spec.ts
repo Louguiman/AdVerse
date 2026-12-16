@@ -976,6 +976,25 @@ assert.equal(activateDraft.status, 400);
     assert.equal(badIngest.status, 201);
     assert.equal((badIngest.body as { event: { status: string; errorMessage: string | null } }).event.status, 'failed');
 
+    // signed webhook ingestion (provider-account secretRef=env:..., HMAC SHA256 over canonical body)
+    process.env.MONETIZATION_WEBHOOK_SECRET_TEST = 'test-secret';
+    const signedProvider = await req(base, '/api/v1/monetization/provider-accounts', { method:'POST', headers: authz, body: JSON.stringify({ providerKey:'partner-webhook', name:'Partner Webhook', secretRef:'env:MONETIZATION_WEBHOOK_SECRET_TEST' }) });
+    assert.equal(signedProvider.status, 201);
+    const signedProviderBody = signedProvider.body as { id: string };
+    const webhookPayload = { assetId: monAssetBody.id, amount:'5.00', currency:'usd', externalRef:'wh-1' };
+    const webhookEventId = `wh-evt-${Date.now()}`;
+    const canonical = JSON.stringify({ providerEventId: webhookEventId, eventType: 'payout.reported', payload: webhookPayload });
+    const goodSig = (await import('node:crypto')).createHmac('sha256', 'test-secret').update(canonical).digest('hex');
+    const badSigRes = await req(base, '/api/v1/monetization/webhooks/partner-webhook', { method:'POST', headers: { ...authz, 'x-adverse-signature': 'deadbeef' }, body: JSON.stringify({ providerAccountId: signedProviderBody.id, providerEventId: webhookEventId, eventType:'payout.reported', payload: webhookPayload }) });
+    assert.equal(badSigRes.status, 400);
+    const webhookRes = await req(base, '/api/v1/monetization/webhooks/partner-webhook', { method:'POST', headers: { ...authz, 'x-adverse-signature': goodSig }, body: JSON.stringify({ providerAccountId: signedProviderBody.id, providerEventId: webhookEventId, eventType:'payout.reported', payload: webhookPayload }) });
+    assert.equal(webhookRes.status, 201);
+    const webhookBody = webhookRes.body as { deduped: boolean; event: { status: string; signatureValid: boolean | null; normalizedPayload: { amount: string } } };
+    assert.equal(webhookBody.deduped, false);
+    assert.equal(webhookBody.event.status, 'normalized');
+    assert.equal(webhookBody.event.signatureValid, true);
+    assert.equal(webhookBody.event.normalizedPayload.amount, '5.00');
+
     // P5.3: active ad placement exposed by public resolver (publisher renders consent-gated slot)
     const monDomain = await req(base, `/api/v1/assets/${monAssetBody.id}/domains`, { method:'POST', headers: authz, body: JSON.stringify({ hostname: `mon-${Date.now()}.example.test`, domainType:'primary', isPrimary:true }) });
     assert.equal(monDomain.status, 201);
