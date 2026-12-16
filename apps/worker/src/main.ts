@@ -6,6 +6,7 @@ import { AppDataSource } from '@adverse/database';
 import { handleCollectSignals, handleCompetitorAnalysis, handleEvaluateOpportunity, handleKeywordEnrichment, handleMarketEstimation } from './intelligence/jobs';
 import { handleAgentRunRequested } from './agent-runs';
 import { handleWorkflowRunRequested } from './workflows';
+import { handleMonetizationEventIngested } from './monetization';
 import { clearOutboxError, recordOutboxFailure } from './outbox-failures';
 import { createQueues } from './queues/create';
 import { QUEUES, queueForEvent } from './queues/routes';
@@ -112,6 +113,15 @@ async function main() {
       if (!ws) throw new Error('workspaceId required');
       const res = await handleWorkflowRunRequested({ workspaceId: ws, workflowRunId: p.workflowRunId ?? aggregateId });
       console.log('[workflow.run]', res);
+      return res;
+    }
+
+    if (eventType === 'monetization.event_ingested') {
+      const p = (data.payload ?? {}) as any;
+      const ws = p.workspaceId ?? workspaceId;
+      if (!ws) throw new Error('workspaceId required');
+      const res = await handleMonetizationEventIngested({ workspaceId: ws, eventId: p.eventId ?? aggregateId });
+      console.log('[monetization.event]', res);
       return res;
     }
 

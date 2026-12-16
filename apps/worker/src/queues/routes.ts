@@ -7,6 +7,7 @@ export const QUEUES = {
   opportunityScoring: 'opportunity-scoring',
   agentRuns: 'agent-runs',
   workflowRuns: 'workflow-runs',
+  monetizationSync: 'monetization-sync',
 } as const;
 
 export function queueForEvent(eventType: string): string {
@@ -17,6 +18,6 @@ export function queueForEvent(eventType: string): string {
   if (eventType === 'opportunity.evaluate_requested') return QUEUES.opportunityScoring;
   if (eventType === 'agent.run_requested') return QUEUES.agentRuns;
   if (eventType === 'workflow.run_requested') return QUEUES.workflowRuns;
-  if (eventType.startsWith('monetization.')) return QUEUES.events;
+  if (eventType.startsWith('monetization.')) return QUEUES.monetizationSync;
   return QUEUES.events;
 }
