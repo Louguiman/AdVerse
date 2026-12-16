@@ -68,7 +68,7 @@
 
 ## In Progress / Draft (reconcile first)
 
-- [~] P4.3/P4.4/P4.6: run engine, tool calls, and approvals exist; workflow discovery/approval E2E is covered, but run -> gated tool -> approval -> resume -> audit/cost acceptance and tighter policy edges remain.
+- [~] P4.3/P4.4/P4.6: run engine, tool calls, and approvals exist; workflow discovery/approval and run -> gated tool -> approval -> resume -> audit/cost E2E are covered, but outcome/Asset Factory handoff and tighter policy edges remain.
 - [~] P4.5: LangGraph/checkpointer used for graph segments; interrupt/resume-native approval waits and parallel/conditional budget-aware graphs still pending.
 - [~] P4.7: memory ingest/query/versioning, basic prompt-injection quarantine, and shared local embedding generation with backfill CLI delivered; deeper prompt-injection defenses and Control Center Memory Explorer pending.
 - [~] P4.8/P4.9: kill switches + budget guards, read-only usage reconciliation, missing-cost backfill, dry-run-first duplicate-usage cleanup, and scheduled approval-timeout sweep exist; activation min-score gate wired, but eval datasets/regression suites, metrics, and Agent Ops UI pending.
@@ -79,7 +79,7 @@
 ## Next Actions (ordered)
 
 1. [ ] P0.1 Validate CI workflow on a GitHub runner; fix any CI-only path/env issues.
-2. [~] P4.5/P4.6 Extend Agent Runtime E2E coverage from discovery graph -> approval-bound action -> resume to outcome/Asset Factory handoff, audit/cost assertions, and gated-tool approvals.
+2. [~] P4.5/P4.6 Extend Agent Runtime E2E coverage from discovery graph and gated-tool approval/resume with audit/cost assertions to outcome/Asset Factory handoff.
 3. [~] P4.7/P4.8 Add deeper prompt-injection defenses and Agent Ops UI surfacing (min-score gate, injection quarantine, usage reconciliation/cost/duplicate cleanup, approval timeout, and embedding backfill wired).
 4. [ ] P3.1 Add one real OI provider adapter behind the registry with quota/circuit-breaker config and contract tests.
 
@@ -94,6 +94,7 @@
 
 ## Recent Progress
 
+- 2026-12-16: P4.6 gated-tool E2E: added run-linked high-risk tool coverage with approval request/decision/execute/resume, durable artifact cleanup, audit/outbox assertions, and decimal-safe usage totals; fixed approval resume to detach tool calls from deleted steps and made memory access-log audits deterministic (`86b5bdd`).
 - 2026-12-15: P4.8 duplicate usage cleanup: added opt-in `cleanup:duplicate-usage` CLI that soft-deletes exact duplicate usage rows while retaining the oldest row, defaults to dry-run, supports workspace/limit filters, and verifies idempotency with a spec (`7a26652`).
 - 2026-12-15: P4.8 usage cost backfill: added idempotent worker CLI that recomputes zero-cost usage rows from AI Gateway model rates, skips zero-rate/unknown models, supports dry-run/workspace/limit filters, and covers repeat runs with a spec (`218ecda`).
 - 2026-12-15: P4.7 embedding backfill: shared local-hash embedding helper in `@adverse/database`, idempotent `backfill:memory-embeddings` worker with dry-run/workspace/limit filters, spec coverage, and API integration unchanged (`007ee39`).
