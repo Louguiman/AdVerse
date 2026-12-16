@@ -11,10 +11,11 @@
 
 ## Overall Progress
 - **Current phase:** Phase 5 — Monetization & Revenue Engine (foundation + provider ingestion slice delivered; P4 hardening continues)
-- **Overall completion (rough):** 44% (foundation + OI MVP + Asset Factory + Publisher MVP + Agent Runtime foundations + monetization ingestion/webhook/placement slice complete)
+- **Overall completion (rough):** 45% (foundation + OI MVP + Asset Factory + Publisher MVP + Agent Runtime foundations + monetization ingestion/webhook/placement/policy slice complete)
 
 ## Latest Update (2026-12-16)
-- [x] P5.2 signed webhook ingestion: `POST /api/v1/monetization/webhooks/:providerKey` verifies HMAC-SHA256 signature when provider account `secretRef=env:<NAME>` (canonical event body), records invalid-signature audit, and stores idempotent normalized event with `signatureValid`; integration covers invalid+valid signature.
+- [x] P5.3 placement model/policy: added workspace-RLS `monetization_placements` (`1730000017400`) with policy status, API CRUD/list, resolver excludes blocked placements (falls back to legacy channel config when no placement row), and integration coverage.
+- [x] P5.2 signed webhook ingestion + processing: `POST /api/v1/monetization/webhooks/:providerKey` verifies HMAC-SHA256 via env secret refs (provider adapter), stores idempotent normalized events; worker routes/processes monetization outbox events and supports authorized reprocess (`POST /monetization/events/:id/reprocess`); integration/spec coverage added.
 - [x] P5.3 ads placement MVP slice: active ads channels expose consent-gated placements via public site resolver (`1730000017300`), publisher renders no-script `AdSlot` placeholders by position (no click automation/auto-load), integration + publisher e2e cover resolver/publisher rendering.
 - [x] P5.2 provider ingestion foundation: added workspace-RLS `monetization_events` (`1730000017200`) + API ingest/list endpoints with provider-account/asset scope checks, idempotent `(workspace,provider,event)` dedupe, decimal-safe amount normalization, raw+normalized payload storage, audit/outbox (`monetization.event_ingested`), and integration coverage (dedupe/isolation/invalid payload).
 - [x] P4.5 outcome materialization: opportunity-discovery runs now persist an evaluated opportunity, evidence, and weighted score after human approval, expose refs in run output, emit audit/outbox events, and reuse the same refs on replay; workflow->Asset Factory E2E uses the persisted opportunity.
@@ -40,7 +41,7 @@
 | P2 | Publisher Runtime | P0 | [~] | 75% (resolver + Next runtime + SEO routes + e2e + deploy docs) |
 | P3 | OI Hardening | P1 | [~] | 78% (MVP + provider boundary + DLQ/replay + stuck-outbox reconciler) |
 | P4 | Agent Runtime & Orchestration | P1 | [~] | 62% (registry/gateway/runs/tools/approvals/workflows/memory/budget-kill-switches + LangGraph/Postgres checkpointer and persisted discovery outcomes; interrupt workflows and control-center pending) |
-| P5 | Monetization & Revenue Engine | P1 | [~] | 22% (foundation + idempotent event ingestion + active ads placement resolver/publisher render, consent-gated) |
+| P5 | Monetization & Revenue Engine | P1 | [~] | 26% (foundation + signed/idempotent ingestion + worker processing/reprocess + active ads placement resolver/publisher render, consent-gated) |
 | P6 | Analytics & Portfolio Intelligence | P2 | [ ] | 0% |
 | P7 | External Publisher Platform / SaaS | P2 | [ ] | 0% |
 | P8 | Infra, Security & Reliability | P0 parallel | [~] | 10% (local compose only) |
@@ -88,8 +89,8 @@
 3. [~] P4.7/P4.8 Add deeper prompt-injection defenses and Agent Ops UI surfacing (min-score gate, content+metadata quarantine, quarantine-safe retrieval/reactivation, usage reconciliation/cost/duplicate cleanup, approval timeout, and embedding backfill wired).
 4. [x] P3.1 Added `serpapi-search` OI provider adapter behind registry with env timeout/quota/circuit config and contract tests.
 5. [x] P5.1 Started Monetization foundation: channels/profiles/provider accounts/assessments migration+entities+API (workspace-scoped, recommendation != activation) with integration coverage.
-6. [~] P5.2 Next: provider adapters and sync/ingestion/normalization/attribution/reconciliation queues (signed webhook verification done for env-secret HMAC).
-7. [~] P5.3 Next: full placement/unit model + AdSense eligibility/policy hooks + consent-managed script loader (no invalid traffic/click automation).
+6. [~] P5.2 Next: provider sync/attribution/reconciliation queues + policy-status models (signed webhook + idempotent ingest/reprocess foundation done).
+7. [~] P5.3 Next: AdSense eligibility/policy hooks + consent-managed script loader + reporting units (placement model/policy status done; no invalid traffic/click automation).
 
 ## Decision Log
 
