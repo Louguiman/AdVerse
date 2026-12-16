@@ -278,10 +278,11 @@ async function main() {
     const domainHost = domainBody.hostname;
     const resolved = await req(base, `/api/v1/public/site/resolve?host=${encodeURIComponent(domainHost)}`);
     assert.equal(resolved.status, 200);
-    const resolvedBody = resolved.body as { hostname: string; assetId: string; publication: { isActive?: boolean; configVersion: number } };
+    const resolvedBody = resolved.body as { hostname: string; assetId: string; publication: { isActive?: boolean; configVersion: number }; monetization?: { placements?: unknown[] } };
     assert.equal(resolvedBody.hostname, domainHost);
     assert.equal(resolvedBody.assetId, launchedBody.asset.id);
     assert.equal(resolvedBody.publication.configVersion, 1);
+    assert.deepEqual(resolvedBody.monetization?.placements ?? [], []);
     const unknown = await req(base, `/api/v1/public/site/resolve?host=unknown.example.com`);
     assert.equal(unknown.status, 404);
 
@@ -933,7 +934,7 @@ assert.equal(activateDraft.status, 400);
     const monChannels = await req(base, `/api/v1/monetization/channels?assetId=${monAssetBody.id}`, { headers: authz });
     assert.equal(monChannels.status, 200);
     assert.ok((monChannels.body as Array<{ id: string }>).some((c) => c.id === monChannelBody.id));
-    const monConfig = await req(base, `/api/v1/monetization/channels/${monChannelBody.id}/configurations`, { method:'POST', headers: authz, body: JSON.stringify({ providerAccountId: monProviderBody.id, status:'draft', config:{ placement:'home_hero' } }) });
+    const monConfig = await req(base, `/api/v1/monetization/channels/${monChannelBody.id}/configurations`, { method:'POST', headers: authz, body: JSON.stringify({ providerAccountId: monProviderBody.id, status:'draft', config:{ placement:'home_hero', slot:'home-hero-1', position:'hero', format:'banner', requiresConsent:true } }) });
     assert.equal(monConfig.status, 201);
     const monConfigBody = monConfig.body as { version: number; channelId: string };
     assert.equal(monConfigBody.version, 2);
@@ -947,6 +948,50 @@ assert.equal(activateDraft.status, 400);
     // cross-workspace isolation
     assert.equal((await req(base, '/api/v1/monetization/channels', { headers: authz2 })).status, 200);
     assert.equal(((await req(base, '/api/v1/monetization/channels', { headers: authz2 })).body as unknown[]).length, 0);
+    // P5.2 provider ingestion: idempotent + normalized + auditable + isolated
+    const eventId = `evt-${Date.now()}`;
+    const ingest = await req(base, '/api/v1/monetization/events/ingest', { method:'POST', headers: authz, body: JSON.stringify({ providerKey:'adsense', providerAccountId: monProviderBody.id, providerEventId:eventId, eventType:'payout.reported', signatureValid:true, payload:{ assetId: monAssetBody.id, channelId: monChannelBody.id, amount:'12.50', currency:'usd', externalRef:'payout-1' } }) });
+    assert.equal(ingest.status, 201);
+    const ingestBody = ingest.body as { deduped: boolean; event: { id: string; status: string; normalizedPayload: { amount: string; currency: string; assetId: string } } };
+    assert.equal(ingestBody.deduped, false);
+    assert.equal(ingestBody.event.status, 'normalized');
+    assert.equal(ingestBody.event.normalizedPayload.amount, '12.50');
+    assert.equal(ingestBody.event.normalizedPayload.currency, 'USD');
+    assert.equal(ingestBody.event.normalizedPayload.assetId, monAssetBody.id);
+    const ingestDup = await req(base, '/api/v1/monetization/events/ingest', { method:'POST', headers: authz, body: JSON.stringify({ providerKey:'adsense', providerEventId:eventId, eventType:'payout.reported', payload:{ assetId: monAssetBody.id, amount:'12.50', currency:'usd' } }) });
+    assert.equal(ingestDup.status, 201);
+    assert.equal((ingestDup.body as { deduped: boolean; event: { id: string } }).deduped, true);
+    assert.equal((ingestDup.body as { deduped: boolean; event: { id: string } }).event.id, ingestBody.event.id);
+    const events = await req(base, `/api/v1/monetization/events?assetId=${monAssetBody.id}`, { headers: authz });
+    assert.equal(events.status, 200);
+    const eventsBody = events.body as Array<{ providerEventId: string }>;
+    assert.equal(eventsBody.filter((e) => e.providerEventId === eventId).length, 1);
+    const eventRows = (await ds.query(`SELECT id FROM monetization_events WHERE workspace_id=$1 AND provider_event_id=$2`, [workspaceId, eventId])) as Array<{ id: string }>;
+    assert.equal(eventRows.length, 1);
+    const eventOutbox = (await ds.query(`SELECT event_type FROM outbox_events WHERE workspace_id=$1 AND aggregate_type='monetization_event' AND aggregate_id=$2 ORDER BY created_at ASC`, [workspaceId, eventRows[0].id])) as Array<{ event_type: string }>;
+    assert.deepEqual(eventOutbox.map((r) => r.event_type), ['monetization.event_ingested']);
+    assert.equal((await req(base, '/api/v1/monetization/events', { headers: authz2 })).status, 200);
+    assert.equal(((await req(base, '/api/v1/monetization/events', { headers: authz2 })).body as unknown[]).length, 0);
+    const badIngest = await req(base, '/api/v1/monetization/events/ingest', { method:'POST', headers: authz, body: JSON.stringify({ providerKey:'adsense', providerEventId:`bad-${Date.now()}`, eventType:'payout.reported', payload:{ amount: {} } }) });
+    assert.equal(badIngest.status, 201);
+    assert.equal((badIngest.body as { event: { status: string; errorMessage: string | null } }).event.status, 'failed');
+
+    // P5.3: active ad placement exposed by public resolver (publisher renders consent-gated slot)
+    const monDomain = await req(base, `/api/v1/assets/${monAssetBody.id}/domains`, { method:'POST', headers: authz, body: JSON.stringify({ hostname: `mon-${Date.now()}.example.test`, domainType:'primary', isPrimary:true }) });
+    assert.equal(monDomain.status, 201);
+    const monDomainBody = monDomain.body as { id: string; hostname: string };
+    assert.equal((await req(base, `/api/v1/domains/${monDomainBody.id}/verify`, { method:'POST', headers: authz })).status, 201);
+    assert.equal((await req(base, `/api/v1/assets/${monAssetBody.id}/config-versions`, { method:'POST', headers: authz, body: JSON.stringify({ config:{ hero:'monetized' } }) })).status, 201);
+    assert.equal((await req(base, `/api/v1/assets/${monAssetBody.id}/pages`, { method:'POST', headers: authz, body: JSON.stringify({ slug:'home', title:'Home', pageType:'home', status:'published', content:{ blocks:[{type:'hero',title:'Monetized'}] } }) })).status, 201);
+    assert.equal((await req(base, `/api/v1/assets/${monAssetBody.id}/publish`, { method:'POST', headers: authz })).status, 201);
+    const monResolved = await req(base, `/api/v1/public/site/resolve?host=${encodeURIComponent(monDomainBody.hostname)}`);
+    assert.equal(monResolved.status, 200);
+    const monResolvedBody = monResolved.body as { monetization?: { placements?: Array<{ key: string; slot: string; position: string; requiresConsent: boolean; provider?: string }> } };
+    assert.equal(monResolvedBody.monetization?.placements?.length, 1);
+    assert.equal(monResolvedBody.monetization?.placements?.[0]?.slot, 'home-hero-1');
+    assert.equal(monResolvedBody.monetization?.placements?.[0]?.position, 'hero');
+    assert.equal(monResolvedBody.monetization?.placements?.[0]?.requiresConsent, true);
+    assert.equal(monResolvedBody.monetization?.placements?.[0]?.provider, 'adsense');
 
     // logout
     const logout = await req(base, '/api/v1/auth/logout', {

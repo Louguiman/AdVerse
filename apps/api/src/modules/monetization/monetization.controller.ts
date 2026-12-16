@@ -10,6 +10,7 @@ import { RequirePermissions } from '../../common/decorators/require-permissions.
 import { PERMISSIONS } from '../../common/authz/permissions';
 import { CreateAssessmentDto } from './dto/create-assessment.dto';
 import { ReviewAssessmentDto } from './dto/review-assessment.dto';
+import { IngestMonetizationEventDto } from './dto/ingest-monetization-event.dto';
 import { CreateChannelConfigurationDto } from './dto/create-channel-configuration.dto';
 import { CreateMonetizationChannelDto } from './dto/create-monetization-channel.dto';
 import { CreateMonetizationProfileDto } from './dto/create-monetization-profile.dto';
@@ -68,4 +69,12 @@ export class MonetizationController {
   @Post('assessments/:assessmentId/review')
   @RequirePermissions(PERMISSIONS.MONETIZATION_MANAGE)
   reviewAssessment(@WorkspaceId() ws: string, @CurrentUser() user: AuthUser, @Param('assessmentId') assessmentId: string, @Body() dto: ReviewAssessmentDto) { return this.monetization.reviewAssessment(ws, assessmentId, dto, user.userId); }
+
+  @Get('events')
+  @RequirePermissions(PERMISSIONS.MONETIZATION_READ)
+  listEvents(@WorkspaceId() ws: string, @Query('assetId') assetId?: string) { return this.monetization.listEvents(ws, assetId); }
+
+  @Post('events/ingest')
+  @RequirePermissions(PERMISSIONS.MONETIZATION_MANAGE)
+  ingestEvent(@WorkspaceId() ws: string, @CurrentUser() user: AuthUser, @Body() dto: IngestMonetizationEventDto) { return this.monetization.ingestEvent(ws, dto, user.userId); }
 }

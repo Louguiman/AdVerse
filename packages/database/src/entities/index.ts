@@ -67,3 +67,5 @@ export * from './monetization/monetization-profile.entity';
 export * from './monetization/monetization-provider-account.entity';
 export * from './monetization/monetization-channel-configuration.entity';
 export * from './monetization/monetization-assessment.entity';
+
+export { MonetizationEvent } from './monetization/monetization-event.entity';

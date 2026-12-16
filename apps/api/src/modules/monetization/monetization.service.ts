@@ -1,10 +1,11 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { DataSource, IsNull } from 'typeorm';
-import { Asset, AuditLog, MonetizationAssessment, MonetizationAssessmentStatus, MonetizationChannel, MonetizationChannelConfiguration, MonetizationChannelKind, MonetizationChannelStatus, MonetizationProfile, MonetizationProviderAccount, OutboxEvent, withWorkspaceContext } from '@adverse/database';
+import { Asset, AuditLog, MonetizationAssessment, MonetizationAssessmentStatus, MonetizationChannel, MonetizationChannelConfiguration, MonetizationChannelKind, MonetizationChannelStatus, MonetizationEvent, MonetizationEventStatus, MonetizationProfile, MonetizationProviderAccount, OutboxEvent, withWorkspaceContext } from '@adverse/database';
 import { CreateAssessmentDto } from './dto/create-assessment.dto';
 import { CreateMonetizationChannelDto } from './dto/create-monetization-channel.dto';
 import { CreateMonetizationProfileDto } from './dto/create-monetization-profile.dto';
 import { CreateProviderAccountDto } from './dto/create-provider-account.dto';
+import { IngestMonetizationEventDto } from './dto/ingest-monetization-event.dto';
 
 @Injectable()
 export class MonetizationService {
@@ -130,6 +131,83 @@ export class MonetizationService {
     });
   }
 
+
+  listEvents(workspaceId: string, assetId?: string) {
+    return withWorkspaceContext(this.dataSource, { workspaceId }, async (m) => {
+      if (assetId) await this.requireAsset(m, workspaceId, assetId);
+      const qb = m.getRepository(MonetizationEvent).createQueryBuilder('e').where('e.workspace_id = :workspaceId', { workspaceId }).orderBy('e.received_at', 'DESC').limit(200);
+      if (assetId) qb.andWhere(`(e.normalized_payload ->> 'assetId') = :assetId`, { assetId });
+      return qb.getMany();
+    });
+  }
+
+  async ingestEvent(workspaceId: string, dto: IngestMonetizationEventDto, actorId?: string) {
+    return withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (m) => {
+      let providerAccountId: string | null = dto.providerAccountId ?? null;
+      if (providerAccountId) {
+        const account = await m.getRepository(MonetizationProviderAccount).findOne({ where: { id: providerAccountId, workspaceId, deletedAt: IsNull() } as any });
+        if (!account) throw new NotFoundException('Provider account not found');
+        if (account.providerKey !== dto.providerKey) throw new BadRequestException('providerAccountId does not match providerKey');
+      }
+      const assetId = typeof dto.payload?.assetId === 'string' ? dto.payload.assetId : undefined;
+      if (assetId) await this.requireAsset(m, workspaceId, assetId);
+      const repo = m.getRepository(MonetizationEvent);
+      const existing = await repo.findOne({ where: { workspaceId, providerKey: dto.providerKey, providerEventId: dto.providerEventId } as any });
+      if (existing) {
+        await m.getRepository(AuditLog).insert({ workspaceId, actorId: actorId ?? null, action: 'monetization.event_deduped', resourceType: 'monetization_event', resourceId: existing.id, metadata: { providerKey: dto.providerKey, providerEventId: dto.providerEventId } as any });
+        return { deduped: true, event: existing };
+      }
+      const normalized = this.normalizeEvent(dto);
+      const status = normalized.error ? MonetizationEventStatus.FAILED : MonetizationEventStatus.NORMALIZED;
+      const row = await repo.save({
+        workspaceId,
+        providerKey: dto.providerKey,
+        providerAccountId,
+        providerEventId: dto.providerEventId,
+        eventType: dto.eventType,
+        status,
+        signatureValid: dto.signatureValid ?? null,
+        rawPayload: dto.payload ?? {},
+        normalizedPayload: normalized.payload,
+        errorMessage: normalized.error ?? null,
+        receivedAt: dto.receivedAt ? new Date(dto.receivedAt) : new Date(),
+        processedAt: new Date(),
+      });
+      await m.getRepository(AuditLog).insert({ workspaceId, actorId: actorId ?? null, action: 'monetization.event_ingested', resourceType: 'monetization_event', resourceId: row.id, metadata: { providerKey: row.providerKey, eventType: row.eventType, status: row.status, deduped: false } as any });
+      await m.getRepository(OutboxEvent).insert({ workspaceId, eventType: 'monetization.event_ingested', aggregateType: 'monetization_event', aggregateId: row.id, payload: { workspaceId, eventId: row.id, providerKey: row.providerKey, providerEventId: row.providerEventId, eventType: row.eventType, status: row.status } } as any);
+      return { deduped: false, event: row };
+    });
+  }
+
+  private normalizeEvent(dto: IngestMonetizationEventDto): { payload: Record<string, unknown>; error?: string } {
+    const payload = dto.payload ?? {};
+    const amountRaw = payload.amount ?? payload.value ?? payload.revenue ?? null;
+    let amount: string | null = null;
+    if (amountRaw != null) {
+      if (typeof amountRaw === 'number') {
+        if (!Number.isFinite(amountRaw)) return { payload: { providerKey: dto.providerKey, eventType: dto.eventType }, error: 'Invalid amount/value in payload' };
+        amount = String(amountRaw);
+      } else if (typeof amountRaw === 'string' && /^-?\d+(\.\d+)?$/.test(amountRaw.trim())) {
+        amount = amountRaw.trim();
+      } else {
+        return { payload: { providerKey: dto.providerKey, eventType: dto.eventType }, error: 'Invalid amount/value in payload' };
+      }
+    }
+    return {
+      payload: {
+        providerKey: dto.providerKey,
+        eventType: dto.eventType,
+        providerAccountId: dto.providerAccountId ?? null,
+        assetId: typeof payload.assetId === 'string' ? payload.assetId : null,
+        channelId: typeof payload.channelId === 'string' ? payload.channelId : null,
+        externalRef: typeof payload.externalRef === 'string' ? payload.externalRef : typeof payload.id === 'string' ? payload.id : null,
+        amount,
+        currency: typeof payload.currency === 'string' ? payload.currency.toUpperCase() : null,
+        occurredAt: typeof payload.occurredAt === 'string' ? payload.occurredAt : null,
+        source: 'provider_webhook',
+      },
+    };
+  }
   listAssessments(workspaceId: string, assetId?: string) {
     return withWorkspaceContext(this.dataSource, { workspaceId }, async (m) => {
       if (assetId) await this.requireAsset(m, workspaceId, assetId);

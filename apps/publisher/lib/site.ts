@@ -7,6 +7,16 @@ export type PublishedPage = {
   sortOrder?: number;
 };
 
+export type MonetizationPlacement = {
+  key: string;
+  provider?: string;
+  slot?: string;
+  format?: string;
+  position?: string;
+  enabled?: boolean;
+  requiresConsent?: boolean;
+};
+
 export type PublishedSite = {
   hostname: string;
   assetId: string;
@@ -19,6 +29,7 @@ export type PublishedSite = {
   theme?: { key: string; name: string; tokens?: Record<string, unknown>; blueprint?: Record<string, unknown> } | null;
   publication: { configVersion: number; publishedAt?: string; snapshot?: { pages?: PublishedPage[] } };
   pages?: PublishedPage[];
+  monetization?: { placements?: MonetizationPlacement[] };
 };
 
 const API_BASE = process.env.ADVERSE_API_BASE_URL ?? 'http://127.0.0.1:3000/api/v1';
@@ -47,7 +58,7 @@ export function getPages(site: PublishedSite): PublishedPage[] {
   return [...pages].sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
 }
 
-export function getSiteHost(): string {
-  // next/headers imported by callers; keep this pure helper for tests
-  return '';
+export function getPlacements(site: PublishedSite, position: string): MonetizationPlacement[] {
+  const placements = site.monetization?.placements ?? [];
+  return placements.filter((p) => p && p.enabled !== false && (p.position ?? 'inline') === position && typeof p.slot === 'string' && p.slot.length > 0);
 }

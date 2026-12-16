@@ -1,5 +1,6 @@
 export * from './enums/database.enums';
 export * from './entities';
+export { MonetizationEvent } from './entities/monetization/monetization-event.entity';
 export * from './data-source';
 export * from './naming/snake-case.strategy';
 export * from './seeds/system-roles.seed';

@@ -14,3 +14,7 @@ a{color:inherit} .wrap{max-width:980px;margin:0 auto;padding:24px}
 .footer{margin-top:40px;padding:24px 0;border-top:1px solid var(--border);color:var(--muted);font-size:13px}
 .badge{display:inline-block;font-size:12px;padding:3px 8px;border:1px solid var(--border);border-radius:999px;color:var(--muted);margin-bottom:10px}
 .empty{padding:40px 0;color:var(--muted)}
+
+.ad-slot{margin:18px 0;padding:14px 16px;border:1px dashed #cfc7b8;background:#f6f2ea;border-radius:8px}
+.ad-label{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-bottom:8px}
+.ad-box{min-height:72px;display:flex;align-items:center;justify-content:center;color:#555;font-size:14px;text-align:center}

@@ -2,7 +2,8 @@ import { headers } from 'next/headers';
 import { notFound } from 'next/navigation';
 import Link from 'next/link';
 import type { Metadata } from 'next';
-import { getPages, normalizeHost, resolveSite } from '@/lib/site';
+import { getPages, getPlacements, normalizeHost, resolveSite } from '@/lib/site';
+import { AdSlot } from '@/components/ad-slot';
 
 export const revalidate = 60;
 
@@ -48,7 +49,9 @@ export default async function HomePage() {
         <div className="badge">{site.type}</div>
         <h1>{heroTitle}</h1>
         <p className="lead">{heroBody}</p>
+        {getPlacements(site, 'hero').map((p) => <AdSlot key={p.key} slot={p.slot!} provider={p.provider} format={p.format} consentGranted={false} />)}
       </section>
+      {getPlacements(site, 'inline').map((p) => <AdSlot key={p.key} slot={p.slot!} provider={p.provider} format={p.format} consentGranted={false} />)}
       {pages.length > 0 ? (
         <section className="grid">
           {pages.filter((p) => p.slug !== 'home').map((p) => (

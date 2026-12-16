@@ -10,10 +10,12 @@
 - `[!]` blocked
 
 ## Overall Progress
-- **Current phase:** Phase 4 — Agent Runtime & Orchestration (registry/gateway/runs/tools/approvals/workflows/memory/ops foundations delivered)
-- **Overall completion (rough):** 40% (foundation + OI MVP + Asset Factory + Publisher MVP + Agent Runtime foundations complete)
+- **Current phase:** Phase 5 — Monetization & Revenue Engine (foundation + provider ingestion slice delivered; P4 hardening continues)
+- **Overall completion (rough):** 43% (foundation + OI MVP + Asset Factory + Publisher MVP + Agent Runtime foundations + monetization ingestion/placement slice complete)
 
 ## Latest Update (2026-12-16)
+- [x] P5.3 ads placement MVP slice: active ads channels expose consent-gated placements via public site resolver (`1730000017300`), publisher renders no-script `AdSlot` placeholders by position (no click automation/auto-load), integration + publisher e2e cover resolver/publisher rendering.
+- [x] P5.2 provider ingestion foundation: added workspace-RLS `monetization_events` (`1730000017200`) + API ingest/list endpoints with provider-account/asset scope checks, idempotent `(workspace,provider,event)` dedupe, decimal-safe amount normalization, raw+normalized payload storage, audit/outbox (`monetization.event_ingested`), and integration coverage (dedupe/isolation/invalid payload).
 - [x] P4.5 outcome materialization: opportunity-discovery runs now persist an evaluated opportunity, evidence, and weighted score after human approval, expose refs in run output, emit audit/outbox events, and reuse the same refs on replay; workflow->Asset Factory E2E uses the persisted opportunity.
 - [x] P4.5/P4.6 workflow E2E: integration now covers discovery graph -> active `trend-scout` agent-run wait -> human-review approval -> approved resume -> succeeded, and workflow approval hashes now match API decision-side normalization (`41d4f35`).
 - [x] P4.1c/P4.2/P4.3 Agent eval+run foundations: AI Gateway wired for provider-driven eval execution (`POST /agents/:id/versions/:id/evaluations/run`) and agent-run execution (`agent-run-dispatch` -> worker -> `@adverse/agent-runtime`), with run/step/message/evidence/usage records, `202 Accepted` run create, polling/list/get, cancel/retry, timeout/concurrency/budget guards, and audit/outbox events.
@@ -37,7 +39,7 @@
 | P2 | Publisher Runtime | P0 | [~] | 75% (resolver + Next runtime + SEO routes + e2e + deploy docs) |
 | P3 | OI Hardening | P1 | [~] | 78% (MVP + provider boundary + DLQ/replay + stuck-outbox reconciler) |
 | P4 | Agent Runtime & Orchestration | P1 | [~] | 62% (registry/gateway/runs/tools/approvals/workflows/memory/budget-kill-switches + LangGraph/Postgres checkpointer and persisted discovery outcomes; interrupt workflows and control-center pending) |
-| P5 | Monetization & Revenue Engine | P1 | [~] | 8% (foundation schema/API: channels/profiles/provider accounts/assessments, RLS, audit/outbox) |
+| P5 | Monetization & Revenue Engine | P1 | [~] | 22% (foundation + idempotent event ingestion + active ads placement resolver/publisher render, consent-gated) |
 | P6 | Analytics & Portfolio Intelligence | P2 | [ ] | 0% |
 | P7 | External Publisher Platform / SaaS | P2 | [ ] | 0% |
 | P8 | Infra, Security & Reliability | P0 parallel | [~] | 10% (local compose only) |
@@ -85,6 +87,8 @@
 3. [~] P4.7/P4.8 Add deeper prompt-injection defenses and Agent Ops UI surfacing (min-score gate, content+metadata quarantine, quarantine-safe retrieval/reactivation, usage reconciliation/cost/duplicate cleanup, approval timeout, and embedding backfill wired).
 4. [x] P3.1 Added `serpapi-search` OI provider adapter behind registry with env timeout/quota/circuit config and contract tests.
 5. [x] P5.1 Started Monetization foundation: channels/profiles/provider accounts/assessments migration+entities+API (workspace-scoped, recommendation != activation) with integration coverage.
+6. [~] P5.2 Next: signed webhook verification, provider adapters, and sync/ingestion/normalization/attribution/reconciliation queues.
+7. [~] P5.3 Next: full placement/unit model + AdSense eligibility/policy hooks + consent-managed script loader (no invalid traffic/click automation).
 
 ## Decision Log
 

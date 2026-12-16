@@ -216,3 +216,10 @@ export enum MonetizationAssessmentStatus {
   APPROVED = 'approved',
   REJECTED = 'rejected',
 }
+
+export enum MonetizationEventStatus {
+  RECEIVED = 'received',
+  NORMALIZED = 'normalized',
+  IGNORED = 'ignored',
+  FAILED = 'failed',
+}

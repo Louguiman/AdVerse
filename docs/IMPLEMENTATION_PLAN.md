@@ -113,8 +113,8 @@
 ### Phase 5 — Monetization & Revenue Engine (P1, Sprints 15-21, Module 05)
 **Goal:** measurable, attributable, compliant monetization.
 - [ ] P5.1 Foundation: channels/profiles/assessments/providers/provider_accounts/channel_configurations (secret refs). Versioned scoring; recommendation != activation.
-- [ ] P5.2 Provider framework: ads/affiliate/billing/webhook adapters; raw payload store (restricted) + normalized records; signature verification; idempotent ingestion; sync/ingestion/normalization/attribution/posting/reconciliation queues.
-- [ ] P5.3 Advertising MVP: placements/units/reports/policy status; AdSense first (eligibility-aware); publisher-rendered placement components; consent hooks; no invalid traffic/click automation.
+- [~] P5.2 Provider framework: raw payload + normalized monetization events stored (`monetization_events`), idempotent ingest/list API with provider-account/asset scope checks, audit/outbox; signature verification, adapters, and sync/normalization/attribution/posting/reconciliation queues pending.
+- [~] P5.3 Advertising MVP: active ads placements exposed by public resolver and rendered by publisher as consent-gated no-script slots; placement/unit/report/policy-status models, AdSense eligibility checks, and consent-managed loader pending; no invalid traffic/click automation.
 - [ ] P5.4 Affiliate MVP: programs/accounts/campaigns/links/clicks/conversions/commissions/payouts; redirect/click capture; webhook/API ingestion; pending/approved/reversed/paid; dedupe by provider tx id; disclosure.
 - [ ] P5.5 Attribution + finance ledger: double-entry immutable ledger; decimal+currency; separate estimated/confirmed/approved/payable/paid/cash-received; explicit versioned cost allocation; profitability APIs (gross/net/direct/allocated/contribution/operating margin/cashflow/receivables).
 - [ ] P5.6 Sponsorships & leads: advertisers/campaigns/placements/creatives/deliveries/invoices; leads/recipients/events with consent/validation/qualification/accept/reject/dispute/retention.

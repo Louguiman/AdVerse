@@ -64,6 +64,7 @@ import { MonetizationProfile } from './entities/monetization/monetization-profil
 import { MonetizationProviderAccount } from './entities/monetization/monetization-provider-account.entity';
 import { MonetizationChannelConfiguration } from './entities/monetization/monetization-channel-configuration.entity';
 import { MonetizationAssessment } from './entities/monetization/monetization-assessment.entity';
+import { MonetizationEvent } from './entities/monetization/monetization-event.entity';
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) {
@@ -135,6 +136,7 @@ export const AppDataSource = new DataSource({
     MonetizationProviderAccount,
     MonetizationChannelConfiguration,
     MonetizationAssessment,
+    MonetizationEvent,
   ],
   migrations: ['src/migrations/*.ts'],
   migrationsTableName: 'typeorm_migrations',

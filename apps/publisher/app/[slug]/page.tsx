@@ -2,7 +2,8 @@ import { headers } from 'next/headers';
 import { notFound } from 'next/navigation';
 import Link from 'next/link';
 import type { Metadata } from 'next';
-import { getPages, normalizeHost, resolveSite } from '@/lib/site';
+import { getPages, getPlacements, normalizeHost, resolveSite } from '@/lib/site';
+import { AdSlot } from '@/components/ad-slot';
 
 export const revalidate = 60;
 
@@ -38,6 +39,7 @@ export default async function SitePage({ params }: { params: { slug: string } })
       <article className="content">
         <div className="meta">{page.pageType}</div>
         <h1>{page.title}</h1>
+        {getPlacements(site, 'content_top').map((p) => <AdSlot key={p.key} slot={p.slot!} provider={p.provider} format={p.format} consentGranted={false} />)}
         {blocks.length > 0 ? blocks.map((b, i) => (
           <section key={i}>
             {b.title ? <h2>{String(b.title)}</h2> : null}
@@ -45,6 +47,7 @@ export default async function SitePage({ params }: { params: { slug: string } })
             {b.html ? <div dangerouslySetInnerHTML={{ __html: String(b.html) }} /> : null}
           </section>
         )) : <p>{String((page.content as any)?.body ?? (page.seo as any)?.description ?? 'No content yet.')}</p>}
+        {getPlacements(site, 'content_bottom').map((p) => <AdSlot key={p.key} slot={p.slot!} provider={p.provider} format={p.format} consentGranted={false} />)}
       </article>
       <footer className="footer">Powered by ADVERSE · v{site.publication?.configVersion ?? 1} · {host}</footer>
     </main>
