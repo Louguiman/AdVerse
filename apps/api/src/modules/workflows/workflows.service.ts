@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { AuditLog, OutboxEvent, WorkflowCheckpoint, WorkflowDefinition, WorkflowRun, withWorkspaceContext } from '@adverse/database';
+import { assessUntrustedText } from '@adverse/agent-policy';
 
 @Injectable()
 export class WorkflowsService {
@@ -41,6 +42,8 @@ export class WorkflowsService {
     return withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (m) => {
       const def = await m.getRepository(WorkflowDefinition).findOne({ where: { id: definitionId } as any });
       if (!def) throw new NotFoundException('Workflow definition not found');
+      const injection = assessUntrustedText(JSON.stringify(dto.input ?? {}), { maxLength: 12000 });
+      if (injection.suspected) throw new BadRequestException(`Prompt injection suspected in workflow input (${injection.signals.join(',')})`);
       const run = await m.getRepository(WorkflowRun).save({ workspaceId, definitionId, status: 'queued', currentNode: 'start', input: dto.input ?? {}, output: null, error: null, requestedBy: actorId ?? null, metadata: { graphKey: (def as any).graphKey } } as any);
       await m.getRepository(WorkflowCheckpoint).save({ workspaceId, runId: (run as any).id, sequence: 0, nodeKey: 'start', state: { input: dto.input ?? {}, refs: [] }, metadata: { kind: 'input' } } as any);
       const evt = await m.getRepository(OutboxEvent).save({ workspaceId, eventType: 'workflow.run_requested', aggregateType: 'workflow_run', aggregateId: (run as any).id, payload: { workspaceId, workflowRunId: (run as any).id, definitionId, graphKey: (def as any).graphKey } } as any);
