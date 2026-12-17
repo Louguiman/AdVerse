@@ -704,14 +704,18 @@ export class AgentRegistryService {
         let approval: any = null;
         if (decision.reason === 'APPROVAL_REQUIRED') {
           const payload = { toolKey, input: dto.input ?? {}, runId: dto.runId ?? null };
+          const riskLevel = String((tool as any).riskLevel ?? 'high');
+          const expiresInMinutes = defaultApprovalExpiryMinutes({ actionType: 'tool.execute', riskLevel });
+          const expiresAt = new Date(Date.now() + expiresInMinutes * 60_000);
           approval = await m.getRepository(AgentApproval).save({
             workspaceId, runId: dto.runId ?? null, toolCallId: (denied as any).id, actionType: 'tool.execute',
             resourceType: 'agent_tool', resourceId: toolKey, status: AgentApprovalStatus.PENDING,
-            riskLevel: String((tool as any).riskLevel ?? 'high'), payload, payloadHash: this.hashApprovalPayload(payload),
-            reason: 'Tool execution requires approval', requestedBy: actorId ?? null, metadata: { toolCallId: (denied as any).id },
+            riskLevel, payload, payloadHash: this.hashApprovalPayload(payload),
+            reason: 'Tool execution requires approval', requestedBy: actorId ?? null, expiresAt,
+            metadata: { toolCallId: (denied as any).id, expiresInMinutes },
           } as any);
           await m.getRepository(AgentApprovalEvent).save({ workspaceId, approvalId: (approval as any).id, eventType: 'requested', actorId: actorId ?? null, payload: { toolKey, toolCallId: (denied as any).id } } as any);
-          await m.getRepository(OutboxEvent).insert({ workspaceId, eventType: 'agent.approval_requested', aggregateType: 'agent_approval', aggregateId: (approval as any).id, payload: { approvalId: (approval as any).id, actionType: 'tool.execute', toolKey, toolCallId: (denied as any).id } as any } as any);
+          await m.getRepository(OutboxEvent).insert({ workspaceId, eventType: 'agent.approval_requested', aggregateType: 'agent_approval', aggregateId: (approval as any).id, payload: { approvalId: (approval as any).id, actionType: 'tool.execute', toolKey, toolCallId: (denied as any).id } } as any);
         }
         await m.getRepository(AuditLog).insert({ workspaceId, actorId: actorId ?? null, action: 'agent_tool.denied', resourceType: 'agent_tool_call', resourceId: (denied as any).id, metadata: { toolKey, reason: decision.reason, approvalId: (approval as any)?.id ?? null } as any } as any);
         return { deduped: false, toolCall: denied, approval };
