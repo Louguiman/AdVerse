@@ -120,7 +120,26 @@ importers:
         version: 5.9.3
 
   apps/control-center:
+    dependencies:
+      next:
+        specifier: 14.2.25
+        version: 14.2.25(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      react:
+        specifier: 18.3.1
+        version: 18.3.1
+      react-dom:
+        specifier: 18.3.1
+        version: 18.3.1(react@18.3.1)
     devDependencies:
+      '@types/node':
+        specifier: ^22.10.2
+        version: 22.20.8
+      '@types/react':
+        specifier: ^18.3.12
+        version: 18.3.32
+      '@types/react-dom':
+        specifier: ^18.3.1
+        version: 18.3.7(@types/react@18.3.32)
       typescript:
         specifier: ^5.7.2
         version: 5.9.3

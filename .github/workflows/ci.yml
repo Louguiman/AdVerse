@@ -66,6 +66,7 @@ jobs:
           pnpm --filter @adverse/api typecheck
           pnpm --filter @adverse/worker typecheck
           pnpm --filter @adverse/publisher typecheck
+          pnpm --filter @adverse/control-center typecheck
       - name: Migration smoke (clean DB)
         run: |
           pnpm --filter @adverse/database migration:run
@@ -86,6 +87,8 @@ jobs:
         run: pnpm --filter @adverse/publisher build
       - name: Publisher e2e
         run: pnpm --filter @adverse/publisher test:e2e
+      - name: Control Center build
+        run: pnpm --filter @adverse/control-center build
       - name: Dependency audit (high+)
         run: pnpm audit --audit-level=high
         continue-on-error: true

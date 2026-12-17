@@ -1,6 +1,6 @@
 # ADVERSE — Progress Tracker
 
-**Last updated:** 2026-12-16
+**Last updated:** 2026-12-17
 **Source of truth:** `docs/IMPLEMENTATION_PLAN.md` (follow in order).
 
 ## Status Legend
@@ -13,7 +13,9 @@
 - **Current phase:** Phase 5 — Monetization & Revenue Engine (foundation + provider ingestion slice delivered; P4 hardening continues)
 - **Overall completion (rough):** 45% (foundation + OI MVP + Asset Factory + Publisher MVP + Agent Runtime foundations + monetization ingestion/webhook/placement/policy slice complete)
 
-## Latest Update (2026-12-16)
+## Latest Update (2026-12-17)
+- [x] P4.9 Control Center Agent Ops: replaced the control-center stub with an internal Next.js polling console over existing workspace-scoped APIs (auth/workspace selector, Agent Directory, Run Inspector, Workflow runs/templates, Approval Inbox, Cost Center, Memory Explorer, Evaluation Lab), audited action forms for approval/run/workflow/memory mutations, and CI typecheck/build coverage.
+- [x] P4.7/P4.8 prompt-injection request guards: agent/API/workflow run creation rejects injection-suspected goal/input, with runtime block retained as defense-in-depth and API integration coverage.
 - [x] P5.3 placement model/policy: added workspace-RLS `monetization_placements` (`1730000017400`) with policy status, API CRUD/list, resolver excludes blocked placements (falls back to legacy channel config when no placement row), and integration coverage.
 - [x] P5.2 signed webhook ingestion + processing: `POST /api/v1/monetization/webhooks/:providerKey` verifies HMAC-SHA256 via env secret refs (provider adapter), stores idempotent normalized events; worker routes/processes monetization outbox events and supports authorized reprocess (`POST /monetization/events/:id/reprocess`); integration/spec coverage added.
 - [x] P5.3 ads placement MVP slice: active ads channels expose consent-gated placements via public site resolver (`1730000017300`), publisher renders no-script `AdSlot` placeholders by position (no click automation/auto-load), integration + publisher e2e cover resolver/publisher rendering.
@@ -40,7 +42,7 @@
 | P1 | Asset Factory | P0 | [~] | 80% (schema+API+verify+rollback+isolation+config/publish-gate/audit tests) |
 | P2 | Publisher Runtime | P0 | [~] | 75% (resolver + Next runtime + SEO routes + e2e + deploy docs) |
 | P3 | OI Hardening | P1 | [~] | 78% (MVP + provider boundary + DLQ/replay + stuck-outbox reconciler) |
-| P4 | Agent Runtime & Orchestration | P1 | [~] | 62% (registry/gateway/runs/tools/approvals/workflows/memory/budget-kill-switches + LangGraph/Postgres checkpointer and persisted discovery outcomes; interrupt workflows and control-center pending) |
+| P4 | Agent Runtime & Orchestration | P1 | [~] | 66% (registry/gateway/runs/tools/approvals/workflows/memory/budget-kill-switches + LangGraph/Postgres checkpointer, persisted discovery outcomes, and polling Control Center; interrupt workflows and richer eval datasets pending) |
 | P5 | Monetization & Revenue Engine | P1 | [~] | 26% (foundation + signed/idempotent ingestion + worker processing/reprocess + active ads placement resolver/publisher render, consent-gated) |
 | P6 | Analytics & Portfolio Intelligence | P2 | [ ] | 0% |
 | P7 | External Publisher Platform / SaaS | P2 | [ ] | 0% |
@@ -77,7 +79,7 @@
 - [~] P4.3/P4.4/P4.6: run engine, tool calls, and approvals exist; workflow discovery/approval, run -> gated tool -> approval -> resume -> audit/cost, and materialized opportunity -> review -> launch -> Asset Factory E2E are covered, but tighter policy edges remain.
 - [~] P4.5: LangGraph/checkpointer used for graph segments; discovery graph now supports optional multi-agent wait nodes (`trend-scout`, `keyword-analyst`, `market-analyst`) with durable checkpoints, and outcomes materialize as evaluated opportunities with evidence/score refs (idempotent, audited). Interrupt/resume-native waits and parallel/conditional budget-aware graphs remain pending.
 - [~] P4.7: memory ingest/query/versioning, prompt-injection quarantine (content+metadata/provenance), quarantine-safe retrieval/reactivation block, and shared local embedding generation with backfill CLI delivered; deeper defenses for all untrusted channels and Control Center Memory Explorer pending.
-- [~] P4.8/P4.9: kill switches + budget guards, read-only usage reconciliation, missing-cost backfill, dry-run-first duplicate-usage cleanup, and scheduled approval-timeout sweep exist; activation min-score gate wired, but eval datasets/regression suites, metrics, and Agent Ops UI pending.
+- [~] P4.8: kill switches + budget guards, read-only usage reconciliation, missing-cost backfill, dry-run-first duplicate-usage cleanup, and scheduled approval-timeout sweep exist; activation min-score gate wired, but eval datasets/regression suites and prod metrics pending. P4.9 polling Agent Ops UI is delivered.
 - [~] P3.1/P3.4: mock/manual + SerpAPI search adapter behind registry (timeout/quota/circuit config, contract tests) and DLQ/reconcile done; more real provider types, persisted quotas/cost caps, and cross-workspace provider tests pending.
 - [~] P2/P1: publisher/asset-factory MVP pass local tests; real DNS/SSL verification workflow still pending.
 - [ ] P0.1 CI workflow not yet validated on a GitHub runner.
@@ -86,7 +88,7 @@
 
 1. [ ] P0.1 Validate CI workflow on a GitHub runner; fix any CI-only path/env issues.
 2. [x] P4.5/P4.6 Extended Agent Runtime E2E coverage from discovery graph and gated-tool approval/resume with audit/cost assertions to outcome materialization and Asset Factory handoff.
-3. [~] P4.7/P4.8 Add deeper prompt-injection defenses and Agent Ops UI surfacing (min-score gate, content+metadata quarantine, quarantine-safe retrieval/reactivation, usage reconciliation/cost/duplicate cleanup, approval timeout, and embedding backfill wired).
+3. [x] P4.7/P4.8/P4.9 Added deeper prompt-injection defenses and Agent Ops UI surfacing (min-score gate, content+metadata quarantine, quarantine-safe retrieval/reactivation, usage reconciliation/cost/duplicate cleanup, approval timeout, embedding backfill, and polling Control Center wired).
 4. [x] P3.1 Added `serpapi-search` OI provider adapter behind registry with env timeout/quota/circuit config and contract tests.
 5. [x] P5.1 Started Monetization foundation: channels/profiles/provider accounts/assessments migration+entities+API (workspace-scoped, recommendation != activation) with integration coverage.
 6. [~] P5.2 Next: provider sync/attribution/reconciliation queues + policy-status models (signed webhook + idempotent ingest/reprocess foundation done).
@@ -103,6 +105,7 @@
 
 ## Recent Progress
 
+- 2026-12-17: P4.9 Control Center: `apps/control-center` is now a Next.js internal app with bearer-cookie auth/workspace switching, 15-second polling, workspace-scoped read views for agents/runs/workflows/approvals/cost/memory/evaluations, and audited action forms for approval decisions/run retry-cancel/workflow resume-cancel/memory status. Verification: control-center typecheck PASS and `next build` PASS; CI now typechecks and builds it.
 - 2026-12-16: P4.7 runtime hardening: agent runs now block prompt-injection-suspected goal/input before model execution (audit/outbox failure recorded) with integration coverage; approval requests use action-specific default expiry.
 - 2026-12-16: P4.6 approval expiry defaults: action-specific default expiry now applied when approvals are created (API default + agent-runtime tool approvals + workflow human-review), with integration assertions for tool and workflow approvals.
 - 2026-12-16: P3.1 OI provider: added `serpapi-search` collect adapter (`apps/worker/src/intelligence/providers/serpapi-search.provider.ts`) behind provider registry with fixed endpoint, env key/timeout/quota/circuit settings, and contract tests.
