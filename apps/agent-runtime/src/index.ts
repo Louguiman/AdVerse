@@ -1,7 +1,7 @@
 import { AIGateway, InMemoryBudgetGuard, createAdaptersFromEnv, DEFAULT_REGISTRY } from '@adverse/ai-gateway';
 import { createHash } from 'node:crypto';
 import { AgentRun, AgentRunStatus, AgentRunStepStatus, AgentMessageRole, AgentVersion, AgentDefinition, AgentModelPolicy, AgentRunStep, AgentRunMessage, AgentRunUsage, AgentRunEvidence, AgentToolDefinition, AgentToolCall, AgentApproval, AgentApprovalEvent, AgentApprovalStatus, AgentOpsPolicy, AuditLog, OutboxEvent, withWorkspaceContext } from '@adverse/database';
-import { assessUntrustedText, canExecuteToolNow, decimalUsdToMicros, evaluateAgentOpsRun } from '@adverse/agent-policy';
+import { assessUntrustedText, canExecuteToolNow, decimalUsdToMicros, defaultApprovalExpiryMinutes, evaluateAgentOpsRun } from '@adverse/agent-policy';
 import { validateJsonSchema } from '@adverse/ai-gateway';
 export type RunDataSource = any;
 
@@ -236,7 +236,10 @@ async function maybeExecuteDeclaredTool(m: any, args: { workspaceId: string; run
     const call = await m.getRepository(AgentToolCall).save({ workspaceId: args.workspaceId, runId: args.runId, stepId: args.stepId, toolDefinitionId: (tool as any).id, toolKey, status: 'denied', idempotencyKey: `${args.runId}:${toolKey}:approval:${payloadHash.slice(0,12)}`, inputRedacted: { keys: [] }, errorCode: decision.reason ?? 'DENIED', errorMessage: decision.reason ?? 'denied', requestedBy: (args.run as any).requestedBy ?? null, finishedAt: new Date(), metadata: { source: 'agent_runtime' } } as any);
     let approvalId: string | null = null;
     if (decision.reason === 'APPROVAL_REQUIRED') {
-      const approval = await m.getRepository(AgentApproval).save({ workspaceId: args.workspaceId, runId: args.runId, toolCallId: (call as any).id, actionType: 'tool.execute', resourceType: 'agent_tool', resourceId: toolKey, status: AgentApprovalStatus.PENDING, riskLevel: String((tool as any).riskLevel ?? 'high'), payload, payloadHash, reason: 'Tool execution requires approval', requestedBy: (args.run as any).requestedBy ?? null, metadata: { toolCallId: (call as any).id, source: 'agent_runtime' } } as any);
+      const riskLevel = String((tool as any).riskLevel ?? 'high');
+      const expiresInMinutes = defaultApprovalExpiryMinutes({ actionType: 'tool.execute', riskLevel });
+      const expiresAt = new Date(Date.now() + expiresInMinutes * 60_000);
+      const approval = await m.getRepository(AgentApproval).save({ workspaceId: args.workspaceId, runId: args.runId, toolCallId: (call as any).id, actionType: 'tool.execute', resourceType: 'agent_tool', resourceId: toolKey, status: AgentApprovalStatus.PENDING, riskLevel, payload, payloadHash, reason: 'Tool execution requires approval', requestedBy: (args.run as any).requestedBy ?? null, expiresAt, metadata: { toolCallId: (call as any).id, source: 'agent_runtime', expiresInMinutes } } as any);
       approvalId = (approval as any).id;
       await m.getRepository(AgentApprovalEvent).save({ workspaceId: args.workspaceId, approvalId, eventType: 'requested', actorId: (args.run as any).requestedBy ?? null, payload: { toolKey, toolCallId: (call as any).id } } as any);
       await m.getRepository(OutboxEvent).insert({ workspaceId: args.workspaceId, eventType: 'agent.approval_requested', aggregateType: 'agent_approval', aggregateId: approvalId, payload: { approvalId, actionType: 'tool.execute', toolKey, toolCallId: (call as any).id, runId: args.runId } } as any);

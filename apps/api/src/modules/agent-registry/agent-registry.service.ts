@@ -26,7 +26,7 @@ import {
 import { AgentRunStatus } from '@adverse/database';
 import { validateAgentVersion } from './validation';
 import { bestPassingEvaluationScore, isPassingEvaluation, parseEvaluationScore } from '@adverse/agent-domain';
-import { canExecuteToolNow, evaluateActivationPolicy } from '@adverse/agent-policy';
+import { canExecuteToolNow, defaultApprovalExpiryMinutes, evaluateActivationPolicy } from '@adverse/agent-policy';
 import { getApiEnv } from '../../config/env';
 import { CreateAgentDefinitionDto } from './dto/create-agent-definition.dto';
 import { CreateAgentVersionDto } from './dto/create-agent-version.dto';
@@ -545,7 +545,12 @@ export class AgentRegistryService {
     return withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (m) => {
       const payload = dto.payload ?? {};
       const payloadHash = this.hashApprovalPayload(payload);
-      const expiresAt = dto.expiresInMinutes ? new Date(Date.now() + Number(dto.expiresInMinutes) * 60_000) : null;
+      const riskLevel = dto.riskLevel ?? 'high';
+      const expiresInMinutes = dto.expiresInMinutes !== undefined
+        ? Number(dto.expiresInMinutes)
+        : defaultApprovalExpiryMinutes({ actionType: dto.actionType, riskLevel });
+      if (!Number.isFinite(expiresInMinutes) || expiresInMinutes <= 0) throw new BadRequestException('expiresInMinutes must be a positive number');
+      const expiresAt = new Date(Date.now() + expiresInMinutes * 60_000);
       const row = await m.getRepository(AgentApproval).save({
         workspaceId,
         runId: dto.runId ?? null,
@@ -554,13 +559,13 @@ export class AgentRegistryService {
         resourceType: dto.resourceType,
         resourceId: dto.resourceId ?? null,
         status: AgentApprovalStatus.PENDING,
-        riskLevel: dto.riskLevel ?? 'high',
+        riskLevel,
         payload,
         payloadHash,
         reason: dto.reason ?? null,
         requestedBy: actorId ?? null,
         expiresAt,
-        metadata: {},
+        metadata: { expiresInMinutes },
       } as any);
       await m.getRepository(AgentApprovalEvent).save({ workspaceId, approvalId: (row as any).id, eventType: 'requested', actorId: actorId ?? null, payload: { actionType: dto.actionType, payloadHash } } as any);
       await m.getRepository(AuditLog).insert({ workspaceId, actorId: actorId ?? null, action: 'agent_approval.requested', resourceType: 'agent_approval', resourceId: (row as any).id, metadata: { actionType: dto.actionType, payloadHash } as any } as any);

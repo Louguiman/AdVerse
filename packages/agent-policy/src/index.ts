@@ -84,6 +84,21 @@ export function canExecuteToolNow(input: { enabled: boolean; requiresApproval?: 
   return { allowed: true };
 }
 
+export function defaultApprovalExpiryMinutes(input: { actionType: string; riskLevel?: ToolRiskLevel | string | null }): number {
+  const risk = String(input.riskLevel ?? 'medium').toLowerCase();
+  if (input.actionType === 'workflow.human_review') return risk === 'critical' ? 60 : risk === 'high' ? 240 : 1440;
+  if (input.actionType === 'tool.execute') {
+    if (risk === 'critical') return 30;
+    if (risk === 'high') return 60;
+    if (risk === 'medium') return 240;
+    return 1440;
+  }
+  if (risk === 'critical') return 30;
+  if (risk === 'high') return 60;
+  if (risk === 'medium') return 240;
+  return 1440;
+}
+
 export function decimalUsdToMicros(value: string | number | null | undefined): bigint | null {
   if (value == null) return null;
   const text = String(value);

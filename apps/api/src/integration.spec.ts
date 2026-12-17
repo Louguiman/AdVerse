@@ -316,8 +316,10 @@ async function main() {
     assert.ok(Array.isArray(toolCalls.body));
     const approval = await req(base, '/api/v1/agents/approvals', { method:'POST', headers: authz, body: JSON.stringify({ actionType:'tool.execute', resourceType:'agent_tool', resourceId:gatedBody.key, payload:{ toolKey:gatedBody.key, input:{ assetId:'x' } }, reason:'test approval' }) });
     assert.equal(approval.status, 201);
-    const approvalBody = approval.body as { id: string; status: string; payloadHash: string };
+    const approvalBody = approval.body as { id: string; status: string; payloadHash: string; expiresAt: string | null; metadata?: { expiresInMinutes?: number } };
     assert.equal(approvalBody.status, 'pending');
+    assert.ok(approvalBody.expiresAt);
+    assert.equal(approvalBody.metadata?.expiresInMinutes, 60);
     const approvalGet = await req(base, `/api/v1/agents/approvals/${approvalBody.id}`, { headers: authz });
     assert.equal(approvalGet.status, 200);
     const approve = await req(base, `/api/v1/agents/approvals/${approvalBody.id}/approve`, { method:'POST', headers: authz, body: JSON.stringify({ reason:'ok', payloadHash: approvalBody.payloadHash }) });
@@ -606,10 +608,13 @@ assert.equal(activateDraft.status, 400);
 
     const wfApproval = await req(base, `/api/v1/agents/approvals/${waitingApprovalBody.output.approvalId}`, { headers: authz4 });
     assert.equal(wfApproval.status, 200);
-    assert.equal((wfApproval.body as { actionType: string; status: string }).actionType, 'workflow.human_review');
-    assert.equal((wfApproval.body as { status: string }).status, 'pending');
+    const wfApprovalBody = wfApproval.body as { actionType: string; status: string; expiresAt: string | null; metadata?: { expiresInMinutes?: number }; payloadHash: string };
+    assert.equal(wfApprovalBody.actionType, 'workflow.human_review');
+    assert.equal(wfApprovalBody.status, 'pending');
+    assert.ok(wfApprovalBody.expiresAt);
+    assert.equal(wfApprovalBody.metadata?.expiresInMinutes, 1440);
 
-    const wfApprove = await req(base, `/api/v1/agents/approvals/${waitingApprovalBody.output.approvalId}/approve`, { method:'POST', headers: authz4, body: JSON.stringify({ reason:'approved in e2e', payloadHash:(wfApproval.body as { payloadHash:string }).payloadHash }) });
+    const wfApprove = await req(base, `/api/v1/agents/approvals/${waitingApprovalBody.output.approvalId}/approve`, { method:'POST', headers: authz4, body: JSON.stringify({ reason:'approved in e2e', payloadHash:wfApprovalBody.payloadHash }) });
     assert.equal(wfApprove.status, 201);
 
     await withWorkspaceContext(ds, { workspaceId: ws4Id }, async (_m) => {
@@ -733,11 +738,13 @@ assert.equal(activateDraft.status, 400);
 
     const gatedApproval = await req(base, `/api/v1/agents/approvals/${approvalId}`, { headers: authz5 });
     assert.equal(gatedApproval.status, 200);
-    const gatedApprovalBody = gatedApproval.body as { id: string; status: string; actionType: string; runId: string | null; payloadHash: string };
+    const gatedApprovalBody = gatedApproval.body as { id: string; status: string; actionType: string; runId: string | null; payloadHash: string; expiresAt: string | null; metadata?: { expiresInMinutes?: number } };
     assert.equal(gatedApprovalBody.id, approvalId);
     assert.equal(gatedApprovalBody.status, 'pending');
     assert.equal(gatedApprovalBody.actionType, 'tool.execute');
     assert.equal(gatedApprovalBody.runId, gatedRunBody.runId);
+    assert.ok(gatedApprovalBody.expiresAt);
+    assert.equal(gatedApprovalBody.metadata?.expiresInMinutes, 60);
     const gatedApprove = await req(base, `/api/v1/agents/approvals/${approvalId}/approve`, { method:'POST', headers: authz5, body: JSON.stringify({ reason:'approved in e2e', payloadHash:gatedApprovalBody.payloadHash }) });
     assert.equal(gatedApprove.status, 201);
     assert.equal((gatedApprove.body as { status: string }).status, 'approved');

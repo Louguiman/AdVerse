@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { AppDataSource, AuditLog, OutboxEvent, WorkflowCheckpoint, WorkflowDefinition, WorkflowRun, AgentDefinition, AgentRun, AgentRunStatus, AgentApproval, AgentApprovalEvent, AgentApprovalStatus, withWorkspaceContext } from '@adverse/database';
 import { createBuiltinGraph } from '@adverse/agent-graph';
+import { defaultApprovalExpiryMinutes } from '@adverse/agent-policy';
 import { runLangGraphWorkflow } from './langgraph-runtime';
 import { materializeWorkflowOutcome } from './workflow-outcome';
 
@@ -223,7 +224,10 @@ export async function handleWorkflowRunRequested(params: { workspaceId: string; 
               return v;
             };
             const payloadHash = createHash('sha256').update(JSON.stringify(normalize(payload))).digest('hex');
-            const approval = await m.getRepository(AgentApproval).save({ workspaceId, runId: null, toolCallId: null, actionType: 'workflow.human_review', resourceType: 'workflow_run', resourceId: workflowRunId, status: AgentApprovalStatus.PENDING, riskLevel: 'medium', payload, payloadHash, reason: 'Human review required before workflow completion', requestedBy: (run as any)?.requestedBy ?? null, metadata: { graphKey, node } } as any);
+            const riskLevel = 'medium';
+            const expiresInMinutes = defaultApprovalExpiryMinutes({ actionType: 'workflow.human_review', riskLevel });
+            const expiresAt = new Date(Date.now() + expiresInMinutes * 60_000);
+            const approval = await m.getRepository(AgentApproval).save({ workspaceId, runId: null, toolCallId: null, actionType: 'workflow.human_review', resourceType: 'workflow_run', resourceId: workflowRunId, status: AgentApprovalStatus.PENDING, riskLevel, payload, payloadHash, reason: 'Human review required before workflow completion', requestedBy: (run as any)?.requestedBy ?? null, expiresAt, metadata: { graphKey, node, expiresInMinutes } } as any);
             await m.getRepository(AgentApprovalEvent).save({ workspaceId, approvalId: (approval as any).id, eventType: 'requested', actorId: (run as any)?.requestedBy ?? null, payload: { workflowRunId, node } } as any);
             await m.getRepository(OutboxEvent).insert({ workspaceId, eventType: 'agent.approval_requested', aggregateType: 'agent_approval', aggregateId: (approval as any).id, payload: { approvalId: (approval as any).id, actionType: 'workflow.human_review', workflowRunId } } as any);
             state = { ...state, humanReviewApprovalId: (approval as any).id };
