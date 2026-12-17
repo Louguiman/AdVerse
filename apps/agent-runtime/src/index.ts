@@ -112,12 +112,21 @@ export async function executeAgentRun(params: RunAgentParams) {
 
     const system = `You are ${def ? String((def as any).name) : 'an ADVERSE agent'}. Objective: ${String((version as any).objective ?? '')}. Instructions: ${String((version as any).instructions ?? '')}`.slice(0, 6000);
     const user = asText((run as any).input ?? {});
+    const inputAssessment = assessUntrustedText(`${String((run as any).goal ?? '')}\n${user}`, { maxLength: 12000 });
     let seq = 0;
     const msgRepo = m.getRepository(AgentRunMessage);
     await msgRepo.save({ workspaceId, runId, stepId: (step as any).id, sequence: seq++, role: AgentMessageRole.SYSTEM, content: system, payload: {} } as any);
-    await msgRepo.save({ workspaceId, runId, stepId: (step as any).id, sequence: seq++, role: AgentMessageRole.USER, content: user, payload: {} } as any);
+    await msgRepo.save({ workspaceId, runId, stepId: (step as any).id, sequence: seq++, role: AgentMessageRole.USER, content: user, payload: { promptInjectionSuspected: inputAssessment.suspected, promptInjectionSignals: inputAssessment.signals } } as any);
 
     try {
+      if (inputAssessment.suspected) {
+        const err = `Prompt injection suspected in run input (${inputAssessment.signals.join(',')})`;
+        await m.getRepository(AgentRunStep).update({ id: (step as any).id } as any, { status: AgentRunStepStatus.FAILED, error: err, finishedAt: new Date() } as any);
+        await runRepo.update({ id: runId } as any, { status: AgentRunStatus.FAILED, error: err, finishedAt: new Date() } as any);
+        await m.getRepository(AuditLog).insert({ workspaceId, actorId: (run as any).requestedBy ?? null, action: 'agent_run.blocked_prompt_injection', resourceType: 'agent_run', resourceId: runId, metadata: { signals: inputAssessment.signals } as any } as any);
+        await m.getRepository(OutboxEvent).insert({ workspaceId, eventType: 'agent.run_failed', aggregateType: 'agent_run', aggregateId: runId, payload: { workspaceId, runId, agentDefinitionId: (run as any).agentDefinitionId ?? null, agentVersionId: (run as any).agentVersionId, error: err, reason: 'prompt_injection_suspected' } as any } as any);
+        return { runId, status: 'failed', blocked: 'prompt_injection_suspected' };
+      }
       const gateway = new AIGateway({ adapters: createAdaptersFromEnv(process.env), registry: DEFAULT_REGISTRY, budget: new InMemoryBudgetGuard(budgetMicros < 0n ? 0n : budgetMicros), timeoutMs: maxMs });
       const result = await gateway.execute(
         {

@@ -103,6 +103,7 @@
 
 ## Recent Progress
 
+- 2026-12-16: P4.7 runtime hardening: agent runs now block prompt-injection-suspected goal/input before model execution (audit/outbox failure recorded) with integration coverage; approval requests use action-specific default expiry.
 - 2026-12-16: P4.6 approval expiry defaults: action-specific default expiry now applied when approvals are created (API default + agent-runtime tool approvals + workflow human-review), with integration assertions for tool and workflow approvals.
 - 2026-12-16: P3.1 OI provider: added `serpapi-search` collect adapter (`apps/worker/src/intelligence/providers/serpapi-search.provider.ts`) behind provider registry with fixed endpoint, env key/timeout/quota/circuit settings, and contract tests.
 - 2026-12-16: P4.7 prompt-injection hardening: shared untrusted-text assessor in `@adverse/agent-policy` now scans memory content/metadata/provenance/source fields, quarantined items cannot be reactivated, retrieval excludes quarantined rows with access-log denials, and workflow outcome persistence falls back when agent output is injection-suspected.
