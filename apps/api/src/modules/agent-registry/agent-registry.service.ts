@@ -26,7 +26,7 @@ import {
 import { AgentRunStatus } from '@adverse/database';
 import { validateAgentVersion } from './validation';
 import { bestPassingEvaluationScore, isPassingEvaluation, parseEvaluationScore } from '@adverse/agent-domain';
-import { canExecuteToolNow, defaultApprovalExpiryMinutes, evaluateActivationPolicy } from '@adverse/agent-policy';
+import { assessUntrustedText, canExecuteToolNow, defaultApprovalExpiryMinutes, evaluateActivationPolicy } from '@adverse/agent-policy';
 import { getApiEnv } from '../../config/env';
 import { CreateAgentDefinitionDto } from './dto/create-agent-definition.dto';
 import { CreateAgentVersionDto } from './dto/create-agent-version.dto';
@@ -815,6 +815,8 @@ export class AgentRegistryService {
       const agent = await m.getRepository(AgentDefinition).findOne({ where: { id: agentId } as any });
       if (!agent) throw new NotFoundException('Agent definition not found');
       if (String((agent as any).status) === AgentDefinitionStatus.ARCHIVED) throw new BadRequestException('Agent definition is archived');
+      const injection = assessUntrustedText(`${dto.goal ?? ''}\n${JSON.stringify(dto.input ?? {})}`, { maxLength: 12000 });
+      if (injection.suspected) throw new BadRequestException(`Prompt injection suspected in run input (${injection.signals.join(',')})`);
       const versionId = dto.agentVersionId ?? ((agent as any).currentVersionId as string | null);
       if (!versionId) throw new BadRequestException('Agent has no active/current version');
       const version = await m.getRepository(AgentVersion).findOne({ where: { id: versionId, agentDefinitionId: agentId } as any });
