@@ -14,6 +14,7 @@ export class MonetizationPlacement extends BaseEntity {
   @Column({ type: 'varchar', length: 120 }) slot!: string;
   @Column({ type: 'varchar', length: 60, default: 'banner' }) format!: string;
   @Column({ type: 'varchar', length: 60, default: 'inline' }) position!: string;
+  @Column({ name: 'reporting_unit', type: 'varchar', length: 80, nullable: true }) reportingUnit!: string | null;
   @Column({ type: 'enum', enum: MonetizationChannelStatus, enumName: 'monetization_channel_status_enum', default: MonetizationChannelStatus.DRAFT }) status!: MonetizationChannelStatus;
   @Column({ name: 'requires_consent', type: 'boolean', default: true }) requiresConsent!: boolean;
   @Column({ name: 'policy_status', type: 'enum', enum: MonetizationPlacementPolicyStatus, enumName: 'monetization_placement_policy_status_enum', default: MonetizationPlacementPolicyStatus.UNKNOWN }) policyStatus!: MonetizationPlacementPolicyStatus;

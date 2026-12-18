@@ -23,6 +23,7 @@ import { RequestMonetizationSyncDto } from './dto/request-monetization-sync.dto'
 import { RecordMonetizationPolicyDecisionDto } from './dto/record-monetization-policy-decision.dto';
 import { ListMonetizationAttributionsDto } from './dto/list-monetization-attributions.dto';
 import { ReconciliationWindowDto } from './dto/reconciliation-window.dto';
+import { EvaluateAdPlacementDto } from './dto/evaluate-ad-placement.dto';
 
 @UseGuards(JwtAuthGuard, WorkspaceGuard, PermissionsGuard)
 @Controller('monetization')
@@ -150,6 +151,11 @@ export class MonetizationController {
   @Patch('placements/:placementId')
   @RequirePermissions(PERMISSIONS.MONETIZATION_MANAGE)
   updatePlacement(@WorkspaceId() ws: string, @CurrentUser() user: AuthUser, @Param('placementId') placementId: string, @Body() dto: UpdateMonetizationPlacementDto) { return this.monetization.updatePlacement(ws, placementId, dto, user.userId); }
+
+  @Post('placements/:placementId/eligibility')
+  @HttpCode(200)
+  @RequirePermissions(PERMISSIONS.MONETIZATION_MANAGE)
+  evaluateAdsEligibility(@WorkspaceId() ws: string, @CurrentUser() user: AuthUser, @Param('placementId') placementId: string, @Body() dto: EvaluateAdPlacementDto) { return this.monetization.evaluateAdsEligibility(ws, placementId, dto, user.userId); }
 
   @Get('policy-decisions')
   @RequirePermissions(PERMISSIONS.MONETIZATION_READ)

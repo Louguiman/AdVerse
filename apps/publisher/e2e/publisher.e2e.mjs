@@ -35,7 +35,7 @@ function startMockApi(port) {
     seoConfig: { title: 'E2E Site', description: 'E2E description' },
     theme: null,
     publication: { configVersion: 3, publishedAt: new Date().toISOString() },
-    monetization: { placements: [{ key: 'home-hero', provider: 'adsense', slot: 'home-hero-1', format: 'banner', position: 'hero', enabled: true, requiresConsent: true }] },
+    monetization: { placements: [{ key: 'home-hero', provider: 'adsense', slot: 'home-hero-1', format: 'banner', position: 'hero', enabled: true, requiresConsent: true, policyStatus: 'eligible', reportingUnit: 'home-hero-1' }] },
     pages: [
       {
         slug: 'home',
@@ -133,6 +133,10 @@ async function main() {
     assert.ok(home.body.includes('E2E Hero'), 'home should render the hero block');
     assert.ok(home.body.includes('data-ad-slot="home-hero-1"'), 'home should render configured ad slot');
     assert.ok(home.body.includes('data-consent="required"'), 'ad slot must be consent-gated by default');
+    assert.ok(home.body.includes('data-policy-status="eligible"'), 'ad slot should carry evaluated policy status');
+    assert.ok(home.body.includes('data-reporting-unit="home-hero-1"'), 'ad slot should carry its reporting unit');
+    assert.ok(home.body.includes('data-ad-loader="consent-managed"'), 'ad slot should use the consent-managed loader');
+    assert.ok(home.body.includes('Enable ads'), 'user-initiated consent control should render');
 
     const about = await request(publisherPort, '/about', SITE_HOST);
     assert.equal(about.status, 200);

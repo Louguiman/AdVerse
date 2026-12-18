@@ -1,6 +1,6 @@
 # ADVERSE — Progress Tracker
 
-**Last updated:** 2026-12-17
+**Last updated:** 2026-12-18
 **Source of truth:** `docs/IMPLEMENTATION_PLAN.md` (follow in order).
 
 ## Status Legend
@@ -10,10 +10,11 @@
 - `[!]` blocked
 
 ## Overall Progress
-- **Current phase:** Phase 5 — Monetization & Revenue Engine (P5.2 provider framework complete; P5.3 advertising MVP next)
-- **Overall completion (rough):** 47% (foundation + OI MVP + Asset Factory + Publisher MVP + Agent Runtime foundations + monetization ingestion/webhook/placement/policy/attribution/posting/reconciliation slice complete)
+- **Current phase:** Phase 5 — Monetization & Revenue Engine (P5.3 advertising MVP complete; P5.4 affiliate MVP next)
+- **Overall completion (rough):** 49% (foundation + OI MVP + Asset Factory + Publisher MVP + Agent Runtime foundations + monetization ingestion/webhook/placement/policy/attribution/posting/reconciliation + advertising eligibility/consent/reporting slice complete)
 
 ## Latest Update (2026-12-18)
+- [x] P5.3 advertising MVP completion: added `reporting_unit` to placements (`1730000017800`) and public resolver, `POST /monetization/placements/:placementId/eligibility` with audited AdSense checks and optional policy decision application, consent-managed publisher loader with user-initiated opt-in, reporting-unit rendering, and integration/e2e coverage.
 - [x] P5.2 attribution/posting/reconciliation completion: added workspace-RLS `monetization_attributions` (`1730000017700`), queued attribution/posting/reconciliation requests, idempotent worker handlers with audit/outbox, scoped list/report APIs with decimal-safe totals, provider fetch adapter contract, and integration/spec coverage.
 - [x] P5.2 policy-status decision models: added workspace-RLS `monetization_policy_decisions` (`1730000017600`), scoped decision record/list APIs with idempotent upsert by subject/policy, outbox/worker application to placement `policy_status`, audited apply/dedupe, and integration/spec coverage.
 - [x] P5.2 provider sync request lifecycle: added workspace-RLS `monetization_sync_runs` (`1730000017500`), idempotent `POST /monetization/provider-accounts/:id/sync` (202 + one outbox event per window), `GET /monetization/sync-runs`, and a worker handler that records requested -> running -> succeeded with auditable adapter-pending completion.
@@ -36,7 +37,7 @@
 - [x] P3.1/P3.4 tests: provider contract spec now covers registry validation, case-insensitive selection, custom registration, capabilities and result-schema rejection; outbox spec covers event-type filter, per-workspace limit, replay idempotency, final-attempt dead-lettering, and cross-workspace isolation (same event type in another workspace is never replayed).
 - [x] P0.5 Permission-negative coverage: integration spec now verifies analyst (read-only) is allowed `agents.read` routes but denied `workspace.read` and manage routes (`portfolios/assets/agents/tools/model-policies`), plus agent registry cross-workspace 404.
 - [x] P0.1/P0.2: env validation, request-id + request logging, structured HTTP error filter, health/readiness. CI includes Postgres/Redis, migration smoke, typecheck, worker/provider/outbox/langgraph/ai-gateway/agent-graph specs, integration, publisher build+e2e, audit+secret scan.
-- [x] Verification (local): typecheck PASS (20/20); `@adverse/ai-gateway` spec PASS; `@adverse/agent-graph` spec PASS; worker provider/outbox specs PASS; API integration PASS (`AGENT_REGISTRY_ENABLED=true`); migrations applied through `1730000016000-AddOutboxProcessedAt`.
+- [x] Verification (local): typecheck PASS (20/20); `@adverse/ai-gateway` spec PASS; `@adverse/agent-graph` spec PASS; worker provider/outbox/monetization specs PASS; API integration PASS (`AGENT_REGISTRY_ENABLED=true`); migrations applied through `1730000017800-AddMonetizationPlacementReportingUnits`.
 
 ## Phase Summary
 
@@ -47,7 +48,7 @@
 | P2 | Publisher Runtime | P0 | [~] | 75% (resolver + Next runtime + SEO routes + e2e + deploy docs) |
 | P3 | OI Hardening | P1 | [~] | 78% (MVP + provider boundary + DLQ/replay + stuck-outbox reconciler) |
 | P4 | Agent Runtime & Orchestration | P1 | [~] | 66% (registry/gateway/runs/tools/approvals/workflows/memory/budget-kill-switches + LangGraph/Postgres checkpointer, persisted discovery outcomes, and polling Control Center; interrupt workflows and richer eval datasets pending) |
-| P5 | Monetization & Revenue Engine | P1 | [~] | 36% (foundation + signed/idempotent ingestion + worker processing/reprocess + provider sync/policy decisions + attribution/posting/reconciliation queues + active ads placement resolver/publisher render, consent-gated) |
+| P5 | Monetization & Revenue Engine | P1 | [~] | 41% (foundation + signed/idempotent ingestion + worker processing/reprocess + provider sync/policy decisions + attribution/posting/reconciliation queues + active ads placements with eligibility checks, consent-managed loader, and reporting units) |
 | P6 | Analytics & Portfolio Intelligence | P2 | [ ] | 0% |
 | P7 | External Publisher Platform / SaaS | P2 | [ ] | 0% |
 | P8 | Infra, Security & Reliability | P0 parallel | [~] | 10% (local compose only) |
@@ -96,7 +97,7 @@
 4. [x] P3.1 Added `serpapi-search` OI provider adapter behind registry with env timeout/quota/circuit config and contract tests.
 5. [x] P5.1 Started Monetization foundation: channels/profiles/provider accounts/assessments migration+entities+API (workspace-scoped, recommendation != activation) with integration coverage.
 6. [x] P5.2 Complete: signed webhook/idempotent ingest/reprocess, stage-aware outbox dispatch, provider sync lifecycle, policy decisions, attribution/posting/reconciliation queues, read-only reconciliation reports, and provider fetch adapter contract; provider-specific fetch implementations blocked on credentials/legal approval.
-7. [~] P5.3 Next: AdSense eligibility/policy hooks + consent-managed script loader + reporting units (placement model/policy status done; no invalid traffic/click automation).
+7. [x] P5.3 AdSense eligibility/policy hooks + consent-managed script loader + reporting units; no invalid traffic/click automation.
 
 ## Decision Log
 

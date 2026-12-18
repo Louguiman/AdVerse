@@ -49,9 +49,9 @@ export default async function HomePage() {
         <div className="badge">{site.type}</div>
         <h1>{heroTitle}</h1>
         <p className="lead">{heroBody}</p>
-        {getPlacements(site, 'hero').map((p) => <AdSlot key={p.key} slot={p.slot!} provider={p.provider} format={p.format} consentGranted={false} />)}
+        {getPlacements(site, 'hero').map((p) => <AdSlot key={p.key} slot={p.slot!} provider={p.provider} format={p.format} requiresConsent={p.requiresConsent} policyStatus={p.policyStatus} reportingUnit={p.reportingUnit} />)}
       </section>
-      {getPlacements(site, 'inline').map((p) => <AdSlot key={p.key} slot={p.slot!} provider={p.provider} format={p.format} consentGranted={false} />)}
+      {getPlacements(site, 'inline').map((p) => <AdSlot key={p.key} slot={p.slot!} provider={p.provider} format={p.format} requiresConsent={p.requiresConsent} policyStatus={p.policyStatus} reportingUnit={p.reportingUnit} />)}
       {pages.length > 0 ? (
         <section className="grid">
           {pages.filter((p) => p.slug !== 'home').map((p) => (

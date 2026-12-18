@@ -11,6 +11,7 @@ import { CreateMonetizationPlacementDto } from './dto/create-monetization-placem
 import { UpdateMonetizationPlacementDto } from './dto/update-monetization-placement.dto';
 import { RequestMonetizationSyncDto } from './dto/request-monetization-sync.dto';
 import { RecordMonetizationPolicyDecisionDto } from './dto/record-monetization-policy-decision.dto';
+import { EvaluateAdPlacementDto } from './dto/evaluate-ad-placement.dto';
 import { ListMonetizationAttributionsDto } from './dto/list-monetization-attributions.dto';
 import { ReconciliationWindowDto } from './dto/reconciliation-window.dto';
 import { getMonetizationProvider } from './providers/provider';
@@ -194,12 +195,13 @@ export class MonetizationService {
         workspaceId, assetId: dto.assetId, channelId: dto.channelId, key: dto.key,
         providerKey: dto.providerKey ?? channel.providerKey ?? null,
         slot: dto.slot, format: dto.format ?? 'banner', position: dto.position ?? 'inline',
+        reportingUnit: dto.reportingUnit ?? dto.key,
         status: dto.status ?? MonetizationChannelStatus.DRAFT,
         requiresConsent: dto.requiresConsent ?? true,
         policyStatus: dto.policyStatus ?? MonetizationPlacementPolicyStatus.UNKNOWN,
         metadata: dto.metadata ?? {}, createdBy: actorId ?? null,
       });
-      await m.getRepository(AuditLog).insert({ workspaceId, actorId: actorId ?? null, action: 'monetization.placement_created', resourceType: 'monetization_placement', resourceId: row.id, metadata: { assetId: row.assetId, channelId: row.channelId, slot: row.slot, position: row.position } as any });
+      await m.getRepository(AuditLog).insert({ workspaceId, actorId: actorId ?? null, action: 'monetization.placement_created', resourceType: 'monetization_placement', resourceId: row.id, metadata: { assetId: row.assetId, channelId: row.channelId, slot: row.slot, position: row.position, reportingUnit: row.reportingUnit } as any });
       await m.getRepository(OutboxEvent).insert({ workspaceId, eventType: 'monetization.placement_created', aggregateType: 'monetization_placement', aggregateId: row.id, payload: { workspaceId, placementId: row.id, assetId: row.assetId, status: row.status } } as any);
       return row;
     });
@@ -213,15 +215,53 @@ export class MonetizationService {
       if (dto.slot !== undefined) row.slot = dto.slot;
       if (dto.format !== undefined) row.format = dto.format;
       if (dto.position !== undefined) row.position = dto.position;
+      if (dto.reportingUnit !== undefined) row.reportingUnit = dto.reportingUnit;
       if (dto.status !== undefined) row.status = dto.status;
       if (dto.requiresConsent !== undefined) row.requiresConsent = dto.requiresConsent;
       if (dto.policyStatus !== undefined) row.policyStatus = dto.policyStatus;
       if (dto.metadata !== undefined) row.metadata = { ...(row.metadata ?? {}), ...dto.metadata };
       const saved = await repo.save(row);
-      await m.getRepository(AuditLog).insert({ workspaceId, actorId: actorId ?? null, action: 'monetization.placement_updated', resourceType: 'monetization_placement', resourceId: row.id, metadata: { status: row.status, policyStatus: row.policyStatus } as any });
+      await m.getRepository(AuditLog).insert({ workspaceId, actorId: actorId ?? null, action: 'monetization.placement_updated', resourceType: 'monetization_placement', resourceId: row.id, metadata: { status: row.status, policyStatus: row.policyStatus, reportingUnit: row.reportingUnit } as any });
       await m.getRepository(OutboxEvent).insert({ workspaceId, eventType: 'monetization.placement_updated', aggregateType: 'monetization_placement', aggregateId: row.id, payload: { workspaceId, placementId: row.id, status: row.status, policyStatus: row.policyStatus } } as any);
       return saved;
     });
+  }
+
+  async evaluateAdsEligibility(workspaceId: string, placementId: string, dto: EvaluateAdPlacementDto, actorId?: string) {
+    const result = await withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (m) => {
+      const placement = await m.getRepository(MonetizationPlacement).findOne({ where: { id: placementId, workspaceId, deletedAt: IsNull() } as any });
+      if (!placement) throw new NotFoundException('Monetization placement not found');
+      const channel = await m.getRepository(MonetizationChannel).findOne({ where: { id: placement.channelId, workspaceId, deletedAt: IsNull() } as any });
+      if (!channel) throw new NotFoundException('Monetization channel not found');
+      const domainRows = await m.query(`SELECT 1 FROM domains WHERE workspace_id=$1 AND asset_id=$2 AND verification_status='verified' LIMIT 1`, [workspaceId, placement.assetId]);
+      const publicationRows = await m.query(`SELECT 1 FROM asset_publications WHERE workspace_id=$1 AND asset_id=$2 AND is_active=true LIMIT 1`, [workspaceId, placement.assetId]);
+      const checks = [
+        { key: 'provider', passed: placement.providerKey === 'adsense' || channel.providerKey === 'adsense', detail: 'Adsense provider key required' },
+        { key: 'active_channel', passed: channel.status === MonetizationChannelStatus.ACTIVE && channel.kind === MonetizationChannelKind.ADS, detail: 'Channel must be active and ads-kind' },
+        { key: 'active_placement', passed: placement.status === MonetizationChannelStatus.ACTIVE, detail: 'Placement must be active' },
+        { key: 'verified_domain', passed: domainRows.length > 0, detail: 'Asset must have a verified domain' },
+        { key: 'published_asset', passed: publicationRows.length > 0, detail: 'Asset must have an active publication' },
+        { key: 'consent_managed', passed: placement.requiresConsent === true, detail: 'Consent gate must be enabled' },
+        { key: 'reporting_unit', passed: typeof placement.reportingUnit === 'string' && placement.reportingUnit.length > 0, detail: 'Reporting unit must be set' },
+        { key: 'policy', passed: placement.policyStatus !== MonetizationPlacementPolicyStatus.BLOCKED && placement.policyStatus !== MonetizationPlacementPolicyStatus.REVIEW, detail: 'Placement policy must not be blocked or in review' },
+      ];
+      const eligible = checks.every((check) => check.passed);
+      const status = eligible ? MonetizationPolicyDecisionStatus.ELIGIBLE : placement.policyStatus === MonetizationPlacementPolicyStatus.BLOCKED ? MonetizationPolicyDecisionStatus.BLOCKED : MonetizationPolicyDecisionStatus.REVIEW;
+      await m.getRepository(AuditLog).insert({ workspaceId, actorId: actorId ?? null, action: 'monetization.adsense_eligibility_evaluated', resourceType: 'monetization_placement', resourceId: placement.id, metadata: { eligible, status, checks } as any });
+      return { placementId: placement.id, eligible, status, checks };
+    });
+    if (!dto.recordDecision) return result;
+    const failed = result.checks.filter((check) => !check.passed).map((check) => check.key);
+    const recorded = await this.recordPolicyDecision(workspaceId, {
+      subjectType: 'placement',
+      subjectId: placementId,
+      policyKey: 'adsense-eligibility',
+      status: result.status,
+      reason: failed.length > 0 ? `Failed checks: ${failed.join(', ')}` : 'All AdSense eligibility checks passed',
+      evidence: { provider: 'adsense', checks: result.checks },
+      evaluatedAt: new Date().toISOString(),
+    }, actorId);
+    return { ...result, decision: recorded.decision, eventId: recorded.eventId };
   }
 
   private async requirePolicySubject(manager: any, workspaceId: string, subjectType: string, subjectId: string) {

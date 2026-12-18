@@ -17,4 +17,7 @@ a{color:inherit} .wrap{max-width:980px;margin:0 auto;padding:24px}
 
 .ad-slot{margin:18px 0;padding:14px 16px;border:1px dashed #cfc7b8;background:#f6f2ea;border-radius:8px}
 .ad-label{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-bottom:8px}
-.ad-box{min-height:72px;display:flex;align-items:center;justify-content:center;color:#555;font-size:14px;text-align:center}
+.ad-box{min-height:72px;display:flex;align-items:center;justify-content:center;gap:12px;color:#555;font-size:14px;text-align:center}
+.ad-box button,.consent-banner button{font:inherit;font-size:13px;padding:6px 10px;border:1px solid var(--accent);border-radius:6px;background:transparent;color:var(--accent);cursor:pointer}
+.consent-banner{position:fixed;left:0;right:0;bottom:0;display:flex;align-items:center;justify-content:center;gap:14px;padding:10px 16px;background:#1a1a18;color:#fff;font-size:14px}
+.consent-banner button{border-color:#fff;color:#fff}

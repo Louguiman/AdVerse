@@ -15,6 +15,8 @@ export type MonetizationPlacement = {
   position?: string;
   enabled?: boolean;
   requiresConsent?: boolean;
+  policyStatus?: string;
+  reportingUnit?: string;
 };
 
 export type PublishedSite = {
