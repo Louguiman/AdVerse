@@ -224,6 +224,13 @@ export enum MonetizationEventStatus {
   FAILED = 'failed',
 }
 
+export enum MonetizationSyncRunStatus {
+  REQUESTED = 'requested',
+  RUNNING = 'running',
+  SUCCEEDED = 'succeeded',
+  FAILED = 'failed',
+}
+
 export enum MonetizationPlacementPolicyStatus {
   UNKNOWN = 'unknown',
   ELIGIBLE = 'eligible',

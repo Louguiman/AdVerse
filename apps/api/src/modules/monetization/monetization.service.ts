@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { DataSource, IsNull } from 'typeorm';
-import { Asset, AuditLog, MonetizationAssessment, MonetizationAssessmentStatus, MonetizationChannel, MonetizationChannelConfiguration, MonetizationChannelKind, MonetizationChannelStatus, MonetizationEvent, MonetizationEventStatus, MonetizationPlacement, MonetizationPlacementPolicyStatus, MonetizationProfile, MonetizationProviderAccount, OutboxEvent, withWorkspaceContext } from '@adverse/database';
+import { Asset, AuditLog, MonetizationAssessment, MonetizationAssessmentStatus, MonetizationChannel, MonetizationChannelConfiguration, MonetizationChannelKind, MonetizationChannelStatus, MonetizationEvent, MonetizationEventStatus, MonetizationPlacement, MonetizationPlacementPolicyStatus, MonetizationProfile, MonetizationProviderAccount, MonetizationSyncRun, MonetizationSyncRunStatus, OutboxEvent, withWorkspaceContext } from '@adverse/database';
 import { CreateAssessmentDto } from './dto/create-assessment.dto';
 import { CreateMonetizationChannelDto } from './dto/create-monetization-channel.dto';
 import { CreateMonetizationProfileDto } from './dto/create-monetization-profile.dto';
@@ -9,6 +9,7 @@ import { IngestMonetizationEventDto } from './dto/ingest-monetization-event.dto'
 import { IngestMonetizationWebhookDto } from './dto/ingest-monetization-webhook.dto';
 import { CreateMonetizationPlacementDto } from './dto/create-monetization-placement.dto';
 import { UpdateMonetizationPlacementDto } from './dto/update-monetization-placement.dto';
+import { RequestMonetizationSyncDto } from './dto/request-monetization-sync.dto';
 import { getMonetizationProvider } from './providers/provider';
 
 @Injectable()
@@ -135,7 +136,43 @@ export class MonetizationService {
     });
   }
 
+  listProviderSyncRuns(workspaceId: string, providerAccountId?: string) {
+    return withWorkspaceContext(this.dataSource, { workspaceId }, (m) => m.getRepository(MonetizationSyncRun).find({ where: { workspaceId, ...(providerAccountId ? { providerAccountId } : {}) } as any, order: { createdAt: 'DESC' } }));
+  }
 
+  requestProviderSync(workspaceId: string, providerAccountId: string, dto: RequestMonetizationSyncDto, actorId?: string) {
+    return withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (m) => {
+      const account = await m.getRepository(MonetizationProviderAccount).findOne({ where: { id: providerAccountId, workspaceId, deletedAt: IsNull() } as any });
+      if (!account) throw new NotFoundException('Provider account not found');
+      const now = new Date();
+      const windowStart = dto.windowStart ? new Date(dto.windowStart) : new Date(now.getTime() - 24 * 60 * 60 * 1000);
+      const windowEnd = dto.windowEnd ? new Date(dto.windowEnd) : now;
+      if (!Number.isFinite(windowStart.getTime()) || !Number.isFinite(windowEnd.getTime()) || windowStart >= windowEnd) throw new BadRequestException('Invalid sync window');
+      if (windowEnd.getTime() - windowStart.getTime() > 31 * 24 * 60 * 60 * 1000) throw new BadRequestException('Sync window cannot exceed 31 days');
+      const idempotencyKey = `${providerAccountId}:${windowStart.toISOString()}:${windowEnd.toISOString()}`;
+      const runRepo = m.getRepository(MonetizationSyncRun);
+      const existing = await runRepo.findOne({ where: { workspaceId, idempotencyKey } as any });
+      if (existing) {
+        await m.getRepository(AuditLog).insert({ workspaceId, actorId: actorId ?? null, action: 'monetization.sync_request_deduped', resourceType: 'monetization_sync_run', resourceId: existing.id, metadata: { providerAccountId, idempotencyKey } as any });
+        return { deduped: true, syncRun: existing, eventId: existing.requestedEventId };
+      }
+      const run = await runRepo.save({
+        workspaceId, providerAccountId, providerKey: account.providerKey, idempotencyKey,
+        windowStart, windowEnd, status: MonetizationSyncRunStatus.REQUESTED,
+        lastCursorAt: null, eventsReceived: 0, eventsIngested: 0, eventsDeduped: 0,
+        errorMessage: null, requestedBy: actorId ?? null, requestedEventId: null,
+        startedAt: null, finishedAt: null, metadata: {},
+      } as any);
+      const outbox = await m.getRepository(OutboxEvent).save({
+        workspaceId, eventType: 'monetization.sync_requested', aggregateType: 'monetization_sync_run', aggregateId: run.id,
+        payload: { workspaceId, syncRunId: run.id, providerAccountId, providerKey: account.providerKey, windowStart: windowStart.toISOString(), windowEnd: windowEnd.toISOString() },
+      } as any);
+      run.requestedEventId = outbox.id;
+      const saved = await runRepo.save(run);
+      await m.getRepository(AuditLog).insert({ workspaceId, actorId: actorId ?? null, action: 'monetization.sync_requested', resourceType: 'monetization_sync_run', resourceId: saved.id, metadata: { providerAccountId, providerKey: account.providerKey, windowStart: windowStart.toISOString(), windowEnd: windowEnd.toISOString() } as any });
+      return { deduped: false, syncRun: saved, eventId: outbox.id };
+    });
+  }
 
   listPlacements(workspaceId: string, assetId?: string) {
     return withWorkspaceContext(this.dataSource, { workspaceId }, async (m) => {

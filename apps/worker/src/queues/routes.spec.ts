@@ -8,6 +8,7 @@ assert.equal(queueForEvent('workflow.run_requested'), QUEUES.workflowRuns);
 const monetizationEventTypes = [
   'monetization.event_ingested',
   'monetization.event_reprocessed',
+  'monetization.sync_requested',
   'monetization.channel_status_changed',
   'monetization.channel_config_versioned',
   'monetization.placement_created',

@@ -70,3 +70,4 @@ export * from './monetization/monetization-assessment.entity';
 
 export { MonetizationEvent } from './monetization/monetization-event.entity';
 export { MonetizationPlacement } from './monetization/monetization-placement.entity';
+export { MonetizationSyncRun } from './monetization/monetization-sync-run.entity';

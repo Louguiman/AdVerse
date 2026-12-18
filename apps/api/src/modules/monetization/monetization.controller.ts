@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Headers, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Headers, HttpCode, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { MonetizationService } from './monetization.service';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { WorkspaceGuard } from '../../common/guards/workspace.guard';
@@ -19,6 +19,7 @@ import { CreateMonetizationChannelDto } from './dto/create-monetization-channel.
 import { CreateMonetizationProfileDto } from './dto/create-monetization-profile.dto';
 import { CreateProviderAccountDto } from './dto/create-provider-account.dto';
 import { UpdateChannelStatusDto } from './dto/update-channel-status.dto';
+import { RequestMonetizationSyncDto } from './dto/request-monetization-sync.dto';
 
 @UseGuards(JwtAuthGuard, WorkspaceGuard, PermissionsGuard)
 @Controller('monetization')
@@ -60,6 +61,15 @@ export class MonetizationController {
   @Post('provider-accounts')
   @RequirePermissions(PERMISSIONS.MONETIZATION_MANAGE)
   createProviderAccount(@WorkspaceId() ws: string, @CurrentUser() user: AuthUser, @Body() dto: CreateProviderAccountDto) { return this.monetization.createProviderAccount(ws, dto, user.userId); }
+
+  @Get('sync-runs')
+  @RequirePermissions(PERMISSIONS.MONETIZATION_READ)
+  listProviderSyncRuns(@WorkspaceId() ws: string, @Query('providerAccountId') providerAccountId?: string) { return this.monetization.listProviderSyncRuns(ws, providerAccountId); }
+
+  @Post('provider-accounts/:providerAccountId/sync')
+  @HttpCode(202)
+  @RequirePermissions(PERMISSIONS.MONETIZATION_MANAGE)
+  requestProviderSync(@WorkspaceId() ws: string, @CurrentUser() user: AuthUser, @Param('providerAccountId') providerAccountId: string, @Body() dto: RequestMonetizationSyncDto) { return this.monetization.requestProviderSync(ws, providerAccountId, dto, user.userId); }
 
   @Get('assessments')
   @RequirePermissions(PERMISSIONS.MONETIZATION_READ)

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { AppDataSource, MonetizationEvent, MonetizationEventStatus, withWorkspaceContext } from '@adverse/database';
+import { AppDataSource, MonetizationEvent, MonetizationEventStatus, MonetizationProviderAccount, MonetizationProviderAccountStatus, MonetizationSyncRun, MonetizationSyncRunStatus, withWorkspaceContext } from '@adverse/database';
 import { handleMonetizationOutboxEvent } from './monetization';
 
 async function insertWorkspace(slug: string): Promise<string> {
@@ -51,6 +51,65 @@ async function main() {
     const row = (await AppDataSource.query(`SELECT status, processed_at FROM monetization_events WHERE id=$1`, [eventId]))[0] as { status: string; processed_at: Date | null };
     assert.equal(row.status, 'normalized');
     assert.ok(row.processed_at);
+
+    const providerAccountId = randomUUID();
+    const syncRunId = randomUUID();
+    const windowStart = new Date(Date.now() - 60 * 60 * 1000);
+    const windowEnd = new Date();
+    await withWorkspaceContext(AppDataSource, { workspaceId }, async (m) => {
+      await m.getRepository(MonetizationProviderAccount).insert({
+        id: providerAccountId,
+        workspaceId,
+        providerKey: 'adsense',
+        name: 'Spec AdSense',
+        status: MonetizationProviderAccountStatus.CONNECTED,
+        secretRef: null,
+        config: {},
+        metadata: {},
+        createdBy: null,
+        deletedAt: null,
+      } as any);
+      await m.getRepository(MonetizationSyncRun).insert({
+        id: syncRunId,
+        workspaceId,
+        providerAccountId,
+        providerKey: 'adsense',
+        idempotencyKey: `${providerAccountId}:spec`,
+        windowStart,
+        windowEnd,
+        status: MonetizationSyncRunStatus.REQUESTED,
+        lastCursorAt: null,
+        eventsReceived: 0,
+        eventsIngested: 0,
+        eventsDeduped: 0,
+        errorMessage: null,
+        requestedBy: null,
+        requestedEventId: randomUUID(),
+        startedAt: null,
+        finishedAt: null,
+        metadata: {},
+      } as any);
+    });
+    const syncFirst = await handleMonetizationOutboxEvent({
+      eventType: 'monetization.sync_requested',
+      workspaceId,
+      aggregateId: syncRunId,
+      payload: { workspaceId, syncRunId },
+    });
+    assert.equal(syncFirst.outcome, 'processed');
+    assert.equal(syncFirst.status, 'succeeded');
+    assert.equal(syncFirst.syncRunId, syncRunId);
+    const syncSecond = await handleMonetizationOutboxEvent({
+      eventType: 'monetization.sync_requested',
+      workspaceId,
+      aggregateId: syncRunId,
+      payload: { workspaceId, syncRunId },
+    });
+    assert.equal(syncSecond.outcome, 'already_processed');
+    const syncRow = (await AppDataSource.query(`SELECT status, last_cursor_at, events_received FROM monetization_sync_runs WHERE id=$1`, [syncRunId]))[0] as { status: string; last_cursor_at: Date | null; events_received: number };
+    assert.equal(syncRow.status, 'succeeded');
+    assert.ok(syncRow.last_cursor_at);
+    assert.equal(syncRow.events_received, 0);
 
     for (const eventType of [
       'monetization.channel_status_changed',
