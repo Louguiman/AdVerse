@@ -9,6 +9,7 @@ const monetizationEventTypes = [
   'monetization.event_ingested',
   'monetization.event_reprocessed',
   'monetization.sync_requested',
+  'monetization.policy_decision_recorded',
   'monetization.channel_status_changed',
   'monetization.channel_config_versioned',
   'monetization.placement_created',

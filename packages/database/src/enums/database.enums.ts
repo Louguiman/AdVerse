@@ -231,6 +231,13 @@ export enum MonetizationSyncRunStatus {
   FAILED = 'failed',
 }
 
+export enum MonetizationPolicyDecisionStatus {
+  UNKNOWN = 'unknown',
+  ELIGIBLE = 'eligible',
+  REVIEW = 'review',
+  BLOCKED = 'blocked',
+}
+
 export enum MonetizationPlacementPolicyStatus {
   UNKNOWN = 'unknown',
   ELIGIBLE = 'eligible',

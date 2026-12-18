@@ -14,6 +14,7 @@
 - **Overall completion (rough):** 45% (foundation + OI MVP + Asset Factory + Publisher MVP + Agent Runtime foundations + monetization ingestion/webhook/placement/policy slice complete)
 
 ## Latest Update (2026-12-18)
+- [x] P5.2 policy-status decision models: added workspace-RLS `monetization_policy_decisions` (`1730000017600`), scoped decision record/list APIs with idempotent upsert by subject/policy, outbox/worker application to placement `policy_status`, audited apply/dedupe, and integration/spec coverage.
 - [x] P5.2 provider sync request lifecycle: added workspace-RLS `monetization_sync_runs` (`1730000017500`), idempotent `POST /monetization/provider-accounts/:id/sync` (202 + one outbox event per window), `GET /monetization/sync-runs`, and a worker handler that records requested -> running -> succeeded with auditable adapter-pending completion.
 - [x] P5.2 stage-aware monetization outbox: every emitted `monetization.*` event now has an explicit worker outcome (event processing or acknowledged lifecycle event), unknown monetization events fail loudly, ingest/reprocess leave `processed_at` null for the worker, and CI runs monetization/route specs.
 - [x] P4.9 Control Center Agent Ops: replaced the control-center stub with an internal Next.js polling console over existing workspace-scoped APIs (auth/workspace selector, Agent Directory, Run Inspector, Workflow runs/templates, Approval Inbox, Cost Center, Memory Explorer, Evaluation Lab), audited action forms for approval/run/workflow/memory mutations, and CI typecheck/build coverage.
@@ -93,7 +94,7 @@
 3. [x] P4.7/P4.8/P4.9 Added deeper prompt-injection defenses and Agent Ops UI surfacing (min-score gate, content+metadata quarantine, quarantine-safe retrieval/reactivation, usage reconciliation/cost/duplicate cleanup, approval timeout, embedding backfill, and polling Control Center wired).
 4. [x] P3.1 Added `serpapi-search` OI provider adapter behind registry with env timeout/quota/circuit config and contract tests.
 5. [x] P5.1 Started Monetization foundation: channels/profiles/provider accounts/assessments migration+entities+API (workspace-scoped, recommendation != activation) with integration coverage.
-6. [~] P5.2 Next: attribution/reconciliation queues + policy-status models (signed webhook, idempotent ingest/reprocess, stage-aware outbox dispatch, and provider sync request lifecycle done).
+6. [~] P5.2 Next: attribution/reconciliation queues + real provider fetch adapters (signed webhook, idempotent ingest/reprocess, stage-aware outbox dispatch, provider sync request lifecycle, and policy-status decision models done).
 7. [~] P5.3 Next: AdSense eligibility/policy hooks + consent-managed script loader + reporting units (placement model/policy status done; no invalid traffic/click automation).
 
 ## Decision Log
@@ -107,6 +108,7 @@
 
 ## Recent Progress
 
+- 2026-12-18: P5.2 policy decisions: `POST /api/v1/monetization/policy-decisions` records a workspace-scoped, versioned policy decision for a placement/channel/asset/provider account with dedupe by evaluation time; the worker applies placement decisions to `monetization_placements.policy_status`, emits `monetization.placement_updated`, and records idempotent audit/outbox state. Verification: migration applied, worker typecheck, monetization spec, route spec, API typecheck, and API integration PASS.
 - 2026-12-18: P5.2 provider sync requests: `POST /api/v1/monetization/provider-accounts/:id/sync` creates a deduped workspace-scoped sync run and a single `monetization.sync_requested` outbox event; the worker transitions the run to succeeded with cursor/count metadata and audit logging while real provider fetching remains adapter-pending. Verification: migration applied, worker typecheck, monetization spec, route spec, API typecheck, and API integration PASS.
 - 2026-12-17: P5.2 stage-aware dispatch: `handleMonetizationOutboxEvent` explicitly handles `event_ingested`/`event_reprocessed` and acknowledges channel/config/placement/assessment lifecycle events; unrecognized `monetization.*` types now throw instead of being silently ignored. API ingest/reprocess no longer set `processed_at`, so the worker can mark event completion idempotently. Verification: worker typecheck, monetization spec, route spec, API typecheck, and API integration PASS; CI now runs `test:monetization` and `test:routes`.
 - 2026-12-17: P4.9 Control Center: `apps/control-center` is now a Next.js internal app with bearer-cookie auth/workspace switching, 15-second polling, workspace-scoped read views for agents/runs/workflows/approvals/cost/memory/evaluations, and audited action forms for approval decisions/run retry-cancel/workflow resume-cancel/memory status. Verification: control-center typecheck PASS and `next build` PASS; CI now typechecks and builds it.

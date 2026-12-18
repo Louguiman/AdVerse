@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { DataSource, IsNull } from 'typeorm';
-import { Asset, AuditLog, MonetizationAssessment, MonetizationAssessmentStatus, MonetizationChannel, MonetizationChannelConfiguration, MonetizationChannelKind, MonetizationChannelStatus, MonetizationEvent, MonetizationEventStatus, MonetizationPlacement, MonetizationPlacementPolicyStatus, MonetizationProfile, MonetizationProviderAccount, MonetizationSyncRun, MonetizationSyncRunStatus, OutboxEvent, withWorkspaceContext } from '@adverse/database';
+import { Asset, AuditLog, MonetizationAssessment, MonetizationAssessmentStatus, MonetizationChannel, MonetizationChannelConfiguration, MonetizationChannelKind, MonetizationChannelStatus, MonetizationEvent, MonetizationEventStatus, MonetizationPlacement, MonetizationPlacementPolicyStatus, MonetizationPolicyDecision, MonetizationPolicyDecisionStatus, MonetizationProfile, MonetizationProviderAccount, MonetizationSyncRun, MonetizationSyncRunStatus, OutboxEvent, withWorkspaceContext } from '@adverse/database';
 import { CreateAssessmentDto } from './dto/create-assessment.dto';
 import { CreateMonetizationChannelDto } from './dto/create-monetization-channel.dto';
 import { CreateMonetizationProfileDto } from './dto/create-monetization-profile.dto';
@@ -10,6 +10,7 @@ import { IngestMonetizationWebhookDto } from './dto/ingest-monetization-webhook.
 import { CreateMonetizationPlacementDto } from './dto/create-monetization-placement.dto';
 import { UpdateMonetizationPlacementDto } from './dto/update-monetization-placement.dto';
 import { RequestMonetizationSyncDto } from './dto/request-monetization-sync.dto';
+import { RecordMonetizationPolicyDecisionDto } from './dto/record-monetization-policy-decision.dto';
 import { getMonetizationProvider } from './providers/provider';
 
 @Injectable()
@@ -220,6 +221,81 @@ export class MonetizationService {
       return saved;
     });
   }
+
+  private async requirePolicySubject(manager: any, workspaceId: string, subjectType: string, subjectId: string) {
+    if (subjectType === 'placement') {
+      const subject = await manager.getRepository(MonetizationPlacement).findOne({ where: { id: subjectId, workspaceId, deletedAt: IsNull() } as any });
+      if (!subject) throw new NotFoundException('Monetization placement not found');
+      return subject;
+    }
+    if (subjectType === 'channel') {
+      const subject = await manager.getRepository(MonetizationChannel).findOne({ where: { id: subjectId, workspaceId, deletedAt: IsNull() } as any });
+      if (!subject) throw new NotFoundException('Monetization channel not found');
+      return subject;
+    }
+    if (subjectType === 'provider_account') {
+      const subject = await manager.getRepository(MonetizationProviderAccount).findOne({ where: { id: subjectId, workspaceId, deletedAt: IsNull() } as any });
+      if (!subject) throw new NotFoundException('Provider account not found');
+      return subject;
+    }
+    const subject = await this.requireAsset(manager, workspaceId, subjectId);
+    if (!subject) throw new NotFoundException('Asset not found');
+    return subject;
+  }
+
+  listPolicyDecisions(workspaceId: string, subjectType?: string, subjectId?: string) {
+    return withWorkspaceContext(this.dataSource, { workspaceId }, (m) => m.getRepository(MonetizationPolicyDecision).find({ where: { workspaceId, ...(subjectType ? { subjectType } : {}), ...(subjectId ? { subjectId } : {}) } as any, order: { evaluatedAt: 'DESC' } }));
+  }
+
+  recordPolicyDecision(workspaceId: string, dto: RecordMonetizationPolicyDecisionDto, actorId?: string) {
+    return withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (m) => {
+      await this.requirePolicySubject(m, workspaceId, dto.subjectType, dto.subjectId);
+      const evaluatedAt = dto.evaluatedAt ? new Date(dto.evaluatedAt) : new Date();
+      const expiresAt = dto.expiresAt ? new Date(dto.expiresAt) : null;
+      if (!Number.isFinite(evaluatedAt.getTime()) || (expiresAt && !Number.isFinite(expiresAt.getTime()))) throw new BadRequestException('Invalid policy decision dates');
+      const repo = m.getRepository(MonetizationPolicyDecision);
+      const existing = await repo.findOne({ where: { workspaceId, subjectType: dto.subjectType, subjectId: dto.subjectId, policyKey: dto.policyKey } as any });
+      if (existing && existing.evaluatedAt >= evaluatedAt) {
+        await m.getRepository(AuditLog).insert({ workspaceId, actorId: actorId ?? null, action: 'monetization.policy_decision_deduped', resourceType: 'monetization_policy_decision', resourceId: existing.id, metadata: { subjectType: dto.subjectType, subjectId: dto.subjectId, policyKey: dto.policyKey } as any });
+        return { deduped: true, decision: existing, eventId: existing.recordedEventId };
+      }
+      const saved = await repo.save(existing ? {
+        ...existing,
+        status: dto.status ?? MonetizationPolicyDecisionStatus.UNKNOWN,
+        reason: dto.reason ?? null,
+        evidence: dto.evidence ?? {},
+        version: existing.version + 1,
+        evaluatedAt,
+        expiresAt,
+        decidedBy: actorId ?? null,
+        appliedAt: null,
+        recordedEventId: null,
+      } as any : {
+        workspaceId,
+        subjectType: dto.subjectType,
+        subjectId: dto.subjectId,
+        policyKey: dto.policyKey,
+        status: dto.status ?? MonetizationPolicyDecisionStatus.UNKNOWN,
+        reason: dto.reason ?? null,
+        evidence: dto.evidence ?? {},
+        version: 1,
+        evaluatedAt,
+        expiresAt,
+        decidedBy: actorId ?? null,
+        recordedEventId: null,
+        appliedAt: null,
+      } as any);
+      const outbox = await m.getRepository(OutboxEvent).save({
+        workspaceId, eventType: 'monetization.policy_decision_recorded', aggregateType: 'monetization_policy_decision', aggregateId: saved.id,
+        payload: { workspaceId, decisionId: saved.id, subjectType: saved.subjectType, subjectId: saved.subjectId, policyKey: saved.policyKey, status: saved.status, version: saved.version },
+      } as any);
+      saved.recordedEventId = outbox.id;
+      const final = await repo.save(saved);
+      await m.getRepository(AuditLog).insert({ workspaceId, actorId: actorId ?? null, action: existing ? 'monetization.policy_decision_updated' : 'monetization.policy_decision_recorded', resourceType: 'monetization_policy_decision', resourceId: final.id, metadata: { subjectType: final.subjectType, subjectId: final.subjectId, policyKey: final.policyKey, status: final.status, version: final.version } as any });
+      return { deduped: false, decision: final, eventId: outbox.id };
+    });
+  }
+
   listEvents(workspaceId: string, assetId?: string) {
     return withWorkspaceContext(this.dataSource, { workspaceId }, async (m) => {
       if (assetId) await this.requireAsset(m, workspaceId, assetId);

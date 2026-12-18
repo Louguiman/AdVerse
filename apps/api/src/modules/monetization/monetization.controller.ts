@@ -20,6 +20,7 @@ import { CreateMonetizationProfileDto } from './dto/create-monetization-profile.
 import { CreateProviderAccountDto } from './dto/create-provider-account.dto';
 import { UpdateChannelStatusDto } from './dto/update-channel-status.dto';
 import { RequestMonetizationSyncDto } from './dto/request-monetization-sync.dto';
+import { RecordMonetizationPolicyDecisionDto } from './dto/record-monetization-policy-decision.dto';
 
 @UseGuards(JwtAuthGuard, WorkspaceGuard, PermissionsGuard)
 @Controller('monetization')
@@ -114,4 +115,12 @@ export class MonetizationController {
   @Patch('placements/:placementId')
   @RequirePermissions(PERMISSIONS.MONETIZATION_MANAGE)
   updatePlacement(@WorkspaceId() ws: string, @CurrentUser() user: AuthUser, @Param('placementId') placementId: string, @Body() dto: UpdateMonetizationPlacementDto) { return this.monetization.updatePlacement(ws, placementId, dto, user.userId); }
+
+  @Get('policy-decisions')
+  @RequirePermissions(PERMISSIONS.MONETIZATION_READ)
+  listPolicyDecisions(@WorkspaceId() ws: string, @Query('subjectType') subjectType?: string, @Query('subjectId') subjectId?: string) { return this.monetization.listPolicyDecisions(ws, subjectType, subjectId); }
+
+  @Post('policy-decisions')
+  @RequirePermissions(PERMISSIONS.MONETIZATION_MANAGE)
+  recordPolicyDecision(@WorkspaceId() ws: string, @CurrentUser() user: AuthUser, @Body() dto: RecordMonetizationPolicyDecisionDto) { return this.monetization.recordPolicyDecision(ws, dto, user.userId); }
 }

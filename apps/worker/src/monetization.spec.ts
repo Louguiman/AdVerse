@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { AppDataSource, MonetizationEvent, MonetizationEventStatus, MonetizationProviderAccount, MonetizationProviderAccountStatus, MonetizationSyncRun, MonetizationSyncRunStatus, withWorkspaceContext } from '@adverse/database';
+import { AppDataSource, MonetizationEvent, MonetizationEventStatus, MonetizationPolicyDecision, MonetizationPolicyDecisionStatus, MonetizationProviderAccount, MonetizationProviderAccountStatus, MonetizationSyncRun, MonetizationSyncRunStatus, withWorkspaceContext } from '@adverse/database';
 import { handleMonetizationOutboxEvent } from './monetization';
 
 async function insertWorkspace(slug: string): Promise<string> {
@@ -110,6 +110,45 @@ async function main() {
     assert.equal(syncRow.status, 'succeeded');
     assert.ok(syncRow.last_cursor_at);
     assert.equal(syncRow.events_received, 0);
+
+    const decisionId = randomUUID();
+    await withWorkspaceContext(AppDataSource, { workspaceId }, async (m) => {
+      await m.getRepository(MonetizationPolicyDecision).insert({
+        id: decisionId,
+        workspaceId,
+        subjectType: 'asset',
+        subjectId: randomUUID(),
+        policyKey: 'policy-spec',
+        status: MonetizationPolicyDecisionStatus.REVIEW,
+        reason: null,
+        evidence: {},
+        version: 1,
+        evaluatedAt: new Date(),
+        expiresAt: null,
+        decidedBy: null,
+        recordedEventId: randomUUID(),
+        appliedAt: null,
+      } as any);
+    });
+    const decisionFirst = await handleMonetizationOutboxEvent({
+      eventType: 'monetization.policy_decision_recorded',
+      workspaceId,
+      aggregateId: decisionId,
+      payload: { workspaceId, decisionId },
+    });
+    assert.equal(decisionFirst.outcome, 'processed');
+    assert.equal(decisionFirst.status, 'review');
+    assert.equal(decisionFirst.decisionId, decisionId);
+    const decisionSecond = await handleMonetizationOutboxEvent({
+      eventType: 'monetization.policy_decision_recorded',
+      workspaceId,
+      aggregateId: decisionId,
+      payload: { workspaceId, decisionId },
+    });
+    assert.equal(decisionSecond.outcome, 'already_processed');
+    const decisionRow = (await AppDataSource.query(`SELECT status, applied_at FROM monetization_policy_decisions WHERE id=$1`, [decisionId]))[0] as { status: string; applied_at: Date | null };
+    assert.equal(decisionRow.status, 'review');
+    assert.ok(decisionRow.applied_at);
 
     for (const eventType of [
       'monetization.channel_status_changed',
