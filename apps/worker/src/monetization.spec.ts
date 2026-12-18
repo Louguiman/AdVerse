@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { AppDataSource, MonetizationEvent, MonetizationEventStatus, MonetizationPolicyDecision, MonetizationPolicyDecisionStatus, MonetizationProviderAccount, MonetizationProviderAccountStatus, MonetizationSyncRun, MonetizationSyncRunStatus, withWorkspaceContext } from '@adverse/database';
+import { AppDataSource, MonetizationAttribution, MonetizationAttributionStatus, MonetizationEvent, MonetizationEventStatus, MonetizationPolicyDecision, MonetizationPolicyDecisionStatus, MonetizationProviderAccount, MonetizationProviderAccountStatus, MonetizationSyncRun, MonetizationSyncRunStatus, withWorkspaceContext } from '@adverse/database';
 import { handleMonetizationOutboxEvent } from './monetization';
 
 async function insertWorkspace(slug: string): Promise<string> {
@@ -150,7 +150,77 @@ async function main() {
     assert.equal(decisionRow.status, 'review');
     assert.ok(decisionRow.applied_at);
 
+    const attributionId = randomUUID();
+    await withWorkspaceContext(AppDataSource, { workspaceId }, async (m) => {
+      await m.getRepository(MonetizationAttribution).insert({
+        id: attributionId,
+        workspaceId,
+        eventId,
+        assetId: null,
+        channelId: null,
+        placementId: null,
+        attributionKey: `spec-${attributionId}`,
+        attributionType: 'direct',
+        amount: '2.5000',
+        currency: 'USD',
+        confidence: '1.0000',
+        status: MonetizationAttributionStatus.CONFIRMED,
+        source: 'spec',
+        metadata: {},
+        createdBy: null,
+        postedAt: null,
+      } as any);
+    });
+    const postingFirst = await handleMonetizationOutboxEvent({
+      eventType: 'monetization.posting_requested',
+      workspaceId,
+      aggregateId: attributionId,
+      payload: { workspaceId, attributionId },
+    });
+    assert.equal(postingFirst.outcome, 'processed');
+    assert.equal(postingFirst.status, 'posted');
+    assert.equal(postingFirst.attributionId, attributionId);
+    const postingSecond = await handleMonetizationOutboxEvent({
+      eventType: 'monetization.posting_requested',
+      workspaceId,
+      aggregateId: attributionId,
+      payload: { workspaceId, attributionId },
+    });
+    assert.equal(postingSecond.outcome, 'already_processed');
+    const postingRow = (await AppDataSource.query(`SELECT status, posted_at FROM monetization_attributions WHERE id=$1`, [attributionId]))[0] as { status: string; posted_at: Date | null };
+    assert.equal(postingRow.status, 'posted');
+    assert.ok(postingRow.posted_at);
+
+    const reconciliationEventId = randomUUID();
+    await withWorkspaceContext(AppDataSource, { workspaceId }, async (m) => {
+      await m.getRepository(MonetizationEvent).insert({
+        id: reconciliationEventId,
+        workspaceId,
+        providerKey: 'adsense',
+        providerAccountId: null,
+        providerEventId: `recon-${reconciliationEventId.slice(0, 8)}`,
+        eventType: 'payout.reported',
+        status: MonetizationEventStatus.NORMALIZED,
+        signatureValid: true,
+        rawPayload: { amount: '3.00' },
+        normalizedPayload: { amount: '3.00', currency: 'USD' },
+        errorMessage: null,
+        receivedAt: new Date(),
+        processedAt: null,
+      } as any);
+    });
+    const reconciliation = await handleMonetizationOutboxEvent({
+      eventType: 'monetization.reconciliation_requested',
+      workspaceId,
+      aggregateId: workspaceId,
+      payload: { workspaceId, windowStart: new Date(Date.now() - 60 * 60 * 1000).toISOString(), windowEnd: new Date().toISOString() },
+    });
+    assert.equal(reconciliation.outcome, 'processed');
+    assert.equal(reconciliation.status, 'completed');
+
     for (const eventType of [
+      'monetization.attribution_recorded',
+      'monetization.posting_completed',
       'monetization.channel_status_changed',
       'monetization.channel_config_versioned',
       'monetization.placement_created',

@@ -1039,6 +1039,57 @@ assert.equal(activateDraft.status, 400);
     assert.equal(reprocessBody.status, 'normalized');
     assert.equal(reprocessBody.processedAt, null);
 
+    // P5.2 attribution + posting + reconciliation: worker applies queued money events idempotently
+    const attributionRequest = await req(base, `/api/v1/monetization/events/${ingestBody.event.id}/attribute`, { method:'POST', headers: authz });
+    assert.equal(attributionRequest.status, 202);
+    assert.equal((attributionRequest.body as { deduped: boolean }).deduped, false);
+    const attributionRequestDup = await req(base, `/api/v1/monetization/events/${ingestBody.event.id}/attribute`, { method:'POST', headers: authz });
+    assert.equal((attributionRequestDup.body as { deduped: boolean }).deduped, true);
+    const attributionApplied = await handleMonetizationOutboxEvent({ eventType:'monetization.attribution_requested', workspaceId, aggregateId: ingestBody.event.id, payload: { workspaceId, eventId: ingestBody.event.id } });
+    assert.equal(attributionApplied.outcome, 'processed');
+    assert.equal(attributionApplied.status, 'confirmed');
+    const attributionAppliedAgain = await handleMonetizationOutboxEvent({ eventType:'monetization.attribution_requested', workspaceId, aggregateId: ingestBody.event.id, payload: { workspaceId, eventId: ingestBody.event.id } });
+    assert.equal(attributionAppliedAgain.outcome, 'already_processed');
+    const attributions = await req(base, `/api/v1/monetization/attributions?eventId=${ingestBody.event.id}`, { headers: authz });
+    assert.equal(attributions.status, 200);
+    const attributionBody = (attributions.body as Array<{ id: string; amount: string; currency: string; status: string; assetId: string }>);
+    assert.equal(attributionBody.length, 1);
+    assert.equal(attributionBody[0].amount, '12.5000');
+    assert.equal(attributionBody[0].currency, 'USD');
+    assert.equal(attributionBody[0].status, 'confirmed');
+    assert.equal(attributionBody[0].assetId, monAssetBody.id);
+    assert.equal(((await req(base, `/api/v1/monetization/attributions?eventId=${ingestBody.event.id}`, { headers: authz2 })).body as unknown[]).length, 0);
+    assert.equal((await req(base, `/api/v1/monetization/events/${ingestBody.event.id}/attribute`, { method:'POST', headers: authz2 })).status, 404);
+
+    const postingRequest = await req(base, `/api/v1/monetization/attributions/${attributionBody[0].id}/post`, { method:'POST', headers: authz });
+    assert.equal(postingRequest.status, 202);
+    assert.equal((postingRequest.body as { deduped: boolean }).deduped, false);
+    const postingApplied = await handleMonetizationOutboxEvent({ eventType:'monetization.posting_requested', workspaceId, aggregateId: attributionBody[0].id, payload: { workspaceId, attributionId: attributionBody[0].id } });
+    assert.equal(postingApplied.outcome, 'processed');
+    assert.equal(postingApplied.status, 'posted');
+    const postingAppliedAgain = await handleMonetizationOutboxEvent({ eventType:'monetization.posting_requested', workspaceId, aggregateId: attributionBody[0].id, payload: { workspaceId, attributionId: attributionBody[0].id } });
+    assert.equal(postingAppliedAgain.outcome, 'already_processed');
+    const postedAttribution = (await ds.query(`SELECT status, posted_at FROM monetization_attributions WHERE id=$1`, [attributionBody[0].id])) as Array<{ status: string; posted_at: Date | null }>;
+    assert.equal(postedAttribution[0].status, 'posted');
+    assert.ok(postedAttribution[0].posted_at);
+
+    const reconWindow = { windowStart: new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString(), windowEnd: new Date().toISOString() };
+    const reconReport = await req(base, `/api/v1/monetization/reconciliation?assetId=${monAssetBody.id}&windowStart=${encodeURIComponent(reconWindow.windowStart)}&windowEnd=${encodeURIComponent(reconWindow.windowEnd)}`, { headers: authz });
+    assert.equal(reconReport.status, 200);
+    const reconBody = reconReport.body as { events: { byStatus: Record<string, number> }; attributions: { byStatus: Record<string, number>; amountByCurrency: Array<{ currency: string; amount: string }> }; syncRuns: { byStatus: unknown[] } };
+    assert.ok((reconBody.events.byStatus.normalized ?? 0) >= 1);
+    assert.ok((reconBody.attributions.byStatus.posted ?? 0) >= 1);
+    assert.ok(reconBody.attributions.amountByCurrency.some((r) => r.currency === 'USD' && Number(r.amount) >= 12.5));
+    assert.ok(Array.isArray(reconBody.syncRuns.byStatus));
+    const reconRequest = await req(base, '/api/v1/monetization/reconciliation/requests', { method:'POST', headers: authz, body: JSON.stringify({ ...reconWindow }) });
+    assert.equal(reconRequest.status, 202);
+    assert.equal((reconRequest.body as { deduped: boolean }).deduped, false);
+    const reconRequestDup = await req(base, '/api/v1/monetization/reconciliation/requests', { method:'POST', headers: authz, body: JSON.stringify({ ...reconWindow }) });
+    assert.equal((reconRequestDup.body as { deduped: boolean }).deduped, true);
+    const reconApplied = await handleMonetizationOutboxEvent({ eventType:'monetization.reconciliation_requested', workspaceId, aggregateId: workspaceId, payload: { workspaceId, ...reconWindow } });
+    assert.equal(reconApplied.outcome, 'processed');
+    assert.equal(reconApplied.status, 'completed');
+
     // P5.3: active ad placement exposed by public resolver (publisher renders consent-gated slot)
     const monDomain = await req(base, `/api/v1/assets/${monAssetBody.id}/domains`, { method:'POST', headers: authz, body: JSON.stringify({ hostname: `mon-${Date.now()}.example.test`, domainType:'primary', isPrimary:true }) });
     assert.equal(monDomain.status, 201);

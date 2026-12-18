@@ -21,6 +21,8 @@ import { CreateProviderAccountDto } from './dto/create-provider-account.dto';
 import { UpdateChannelStatusDto } from './dto/update-channel-status.dto';
 import { RequestMonetizationSyncDto } from './dto/request-monetization-sync.dto';
 import { RecordMonetizationPolicyDecisionDto } from './dto/record-monetization-policy-decision.dto';
+import { ListMonetizationAttributionsDto } from './dto/list-monetization-attributions.dto';
+import { ReconciliationWindowDto } from './dto/reconciliation-window.dto';
 
 @UseGuards(JwtAuthGuard, WorkspaceGuard, PermissionsGuard)
 @Controller('monetization')
@@ -102,6 +104,39 @@ export class MonetizationController {
   @RequirePermissions(PERMISSIONS.MONETIZATION_MANAGE)
   reprocessEvent(@WorkspaceId() ws: string, @CurrentUser() user: AuthUser, @Param('eventId') eventId: string) {
     return this.monetization.reprocessEvent(ws, eventId, user.userId);
+  }
+
+  @Post('events/:eventId/attribute')
+  @HttpCode(202)
+  @RequirePermissions(PERMISSIONS.MONETIZATION_MANAGE)
+  requestAttribution(@WorkspaceId() ws: string, @CurrentUser() user: AuthUser, @Param('eventId') eventId: string) {
+    return this.monetization.requestAttribution(ws, eventId, user.userId);
+  }
+
+  @Get('attributions')
+  @RequirePermissions(PERMISSIONS.MONETIZATION_READ)
+  listAttributions(@WorkspaceId() ws: string, @Query() dto: ListMonetizationAttributionsDto) {
+    return this.monetization.listAttributions(ws, dto);
+  }
+
+  @Post('attributions/:attributionId/post')
+  @HttpCode(202)
+  @RequirePermissions(PERMISSIONS.MONETIZATION_MANAGE)
+  requestPosting(@WorkspaceId() ws: string, @CurrentUser() user: AuthUser, @Param('attributionId') attributionId: string) {
+    return this.monetization.requestPosting(ws, attributionId, user.userId);
+  }
+
+  @Get('reconciliation')
+  @RequirePermissions(PERMISSIONS.MONETIZATION_READ)
+  reconciliationReport(@WorkspaceId() ws: string, @Query() dto: ReconciliationWindowDto) {
+    return this.monetization.reconciliationReport(ws, dto);
+  }
+
+  @Post('reconciliation/requests')
+  @HttpCode(202)
+  @RequirePermissions(PERMISSIONS.MONETIZATION_MANAGE)
+  requestReconciliation(@WorkspaceId() ws: string, @CurrentUser() user: AuthUser, @Body() dto: ReconciliationWindowDto) {
+    return this.monetization.requestReconciliation(ws, dto, user.userId);
   }
 
   @Get('placements')

@@ -10,10 +10,11 @@
 - `[!]` blocked
 
 ## Overall Progress
-- **Current phase:** Phase 5 — Monetization & Revenue Engine (foundation + provider ingestion slice delivered; P4 hardening continues)
-- **Overall completion (rough):** 45% (foundation + OI MVP + Asset Factory + Publisher MVP + Agent Runtime foundations + monetization ingestion/webhook/placement/policy slice complete)
+- **Current phase:** Phase 5 — Monetization & Revenue Engine (P5.2 provider framework complete; P5.3 advertising MVP next)
+- **Overall completion (rough):** 47% (foundation + OI MVP + Asset Factory + Publisher MVP + Agent Runtime foundations + monetization ingestion/webhook/placement/policy/attribution/posting/reconciliation slice complete)
 
 ## Latest Update (2026-12-18)
+- [x] P5.2 attribution/posting/reconciliation completion: added workspace-RLS `monetization_attributions` (`1730000017700`), queued attribution/posting/reconciliation requests, idempotent worker handlers with audit/outbox, scoped list/report APIs with decimal-safe totals, provider fetch adapter contract, and integration/spec coverage.
 - [x] P5.2 policy-status decision models: added workspace-RLS `monetization_policy_decisions` (`1730000017600`), scoped decision record/list APIs with idempotent upsert by subject/policy, outbox/worker application to placement `policy_status`, audited apply/dedupe, and integration/spec coverage.
 - [x] P5.2 provider sync request lifecycle: added workspace-RLS `monetization_sync_runs` (`1730000017500`), idempotent `POST /monetization/provider-accounts/:id/sync` (202 + one outbox event per window), `GET /monetization/sync-runs`, and a worker handler that records requested -> running -> succeeded with auditable adapter-pending completion.
 - [x] P5.2 stage-aware monetization outbox: every emitted `monetization.*` event now has an explicit worker outcome (event processing or acknowledged lifecycle event), unknown monetization events fail loudly, ingest/reprocess leave `processed_at` null for the worker, and CI runs monetization/route specs.
@@ -46,7 +47,7 @@
 | P2 | Publisher Runtime | P0 | [~] | 75% (resolver + Next runtime + SEO routes + e2e + deploy docs) |
 | P3 | OI Hardening | P1 | [~] | 78% (MVP + provider boundary + DLQ/replay + stuck-outbox reconciler) |
 | P4 | Agent Runtime & Orchestration | P1 | [~] | 66% (registry/gateway/runs/tools/approvals/workflows/memory/budget-kill-switches + LangGraph/Postgres checkpointer, persisted discovery outcomes, and polling Control Center; interrupt workflows and richer eval datasets pending) |
-| P5 | Monetization & Revenue Engine | P1 | [~] | 26% (foundation + signed/idempotent ingestion + worker processing/reprocess + active ads placement resolver/publisher render, consent-gated) |
+| P5 | Monetization & Revenue Engine | P1 | [~] | 36% (foundation + signed/idempotent ingestion + worker processing/reprocess + provider sync/policy decisions + attribution/posting/reconciliation queues + active ads placement resolver/publisher render, consent-gated) |
 | P6 | Analytics & Portfolio Intelligence | P2 | [ ] | 0% |
 | P7 | External Publisher Platform / SaaS | P2 | [ ] | 0% |
 | P8 | Infra, Security & Reliability | P0 parallel | [~] | 10% (local compose only) |
@@ -94,7 +95,7 @@
 3. [x] P4.7/P4.8/P4.9 Added deeper prompt-injection defenses and Agent Ops UI surfacing (min-score gate, content+metadata quarantine, quarantine-safe retrieval/reactivation, usage reconciliation/cost/duplicate cleanup, approval timeout, embedding backfill, and polling Control Center wired).
 4. [x] P3.1 Added `serpapi-search` OI provider adapter behind registry with env timeout/quota/circuit config and contract tests.
 5. [x] P5.1 Started Monetization foundation: channels/profiles/provider accounts/assessments migration+entities+API (workspace-scoped, recommendation != activation) with integration coverage.
-6. [~] P5.2 Next: attribution/reconciliation queues + real provider fetch adapters (signed webhook, idempotent ingest/reprocess, stage-aware outbox dispatch, provider sync request lifecycle, and policy-status decision models done).
+6. [x] P5.2 Complete: signed webhook/idempotent ingest/reprocess, stage-aware outbox dispatch, provider sync lifecycle, policy decisions, attribution/posting/reconciliation queues, read-only reconciliation reports, and provider fetch adapter contract; provider-specific fetch implementations blocked on credentials/legal approval.
 7. [~] P5.3 Next: AdSense eligibility/policy hooks + consent-managed script loader + reporting units (placement model/policy status done; no invalid traffic/click automation).
 
 ## Decision Log

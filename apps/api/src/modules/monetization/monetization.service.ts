@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { DataSource, IsNull } from 'typeorm';
-import { Asset, AuditLog, MonetizationAssessment, MonetizationAssessmentStatus, MonetizationChannel, MonetizationChannelConfiguration, MonetizationChannelKind, MonetizationChannelStatus, MonetizationEvent, MonetizationEventStatus, MonetizationPlacement, MonetizationPlacementPolicyStatus, MonetizationPolicyDecision, MonetizationPolicyDecisionStatus, MonetizationProfile, MonetizationProviderAccount, MonetizationSyncRun, MonetizationSyncRunStatus, OutboxEvent, withWorkspaceContext } from '@adverse/database';
+import { Asset, AuditLog, MonetizationAssessment, MonetizationAssessmentStatus, MonetizationAttribution, MonetizationAttributionStatus, MonetizationChannel, MonetizationChannelConfiguration, MonetizationChannelKind, MonetizationChannelStatus, MonetizationEvent, MonetizationEventStatus, MonetizationPlacement, MonetizationPlacementPolicyStatus, MonetizationPolicyDecision, MonetizationPolicyDecisionStatus, MonetizationProfile, MonetizationProviderAccount, MonetizationSyncRun, MonetizationSyncRunStatus, OutboxEvent, withWorkspaceContext } from '@adverse/database';
 import { CreateAssessmentDto } from './dto/create-assessment.dto';
 import { CreateMonetizationChannelDto } from './dto/create-monetization-channel.dto';
 import { CreateMonetizationProfileDto } from './dto/create-monetization-profile.dto';
@@ -11,6 +11,8 @@ import { CreateMonetizationPlacementDto } from './dto/create-monetization-placem
 import { UpdateMonetizationPlacementDto } from './dto/update-monetization-placement.dto';
 import { RequestMonetizationSyncDto } from './dto/request-monetization-sync.dto';
 import { RecordMonetizationPolicyDecisionDto } from './dto/record-monetization-policy-decision.dto';
+import { ListMonetizationAttributionsDto } from './dto/list-monetization-attributions.dto';
+import { ReconciliationWindowDto } from './dto/reconciliation-window.dto';
 import { getMonetizationProvider } from './providers/provider';
 
 @Injectable()
@@ -305,6 +307,94 @@ export class MonetizationService {
     });
   }
 
+  listAttributions(workspaceId: string, dto: ListMonetizationAttributionsDto) {
+    return withWorkspaceContext(this.dataSource, { workspaceId }, async (m) => {
+      if (dto.assetId) await this.requireAsset(m, workspaceId, dto.assetId);
+      return m.getRepository(MonetizationAttribution).find({
+        where: { workspaceId, ...(dto.eventId ? { eventId: dto.eventId } : {}), ...(dto.assetId ? { assetId: dto.assetId } : {}), ...(dto.status ? { status: dto.status } : {}) } as any,
+        order: { createdAt: 'DESC' },
+        take: 200,
+      });
+    });
+  }
+
+  requestAttribution(workspaceId: string, eventId: string, actorId?: string) {
+    return withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (m) => {
+      const event = await m.getRepository(MonetizationEvent).findOne({ where: { id: eventId, workspaceId } as any });
+      if (!event) throw new NotFoundException('Monetization event not found');
+      const outboxRepo = m.getRepository(OutboxEvent);
+      const existing = await outboxRepo.findOne({ where: { workspaceId, eventType: 'monetization.attribution_requested', aggregateId: event.id } as any, order: { createdAt: 'DESC' } });
+      if (existing) return { deduped: true, eventId: existing.id, event };
+      await m.getRepository(AuditLog).insert({ workspaceId, actorId: actorId ?? null, action: 'monetization.attribution_requested', resourceType: 'monetization_event', resourceId: event.id, metadata: { providerKey: event.providerKey, status: event.status } as any });
+      const outbox = await outboxRepo.insert({ workspaceId, eventType: 'monetization.attribution_requested', aggregateType: 'monetization_event', aggregateId: event.id, payload: { workspaceId, eventId: event.id, providerKey: event.providerKey } } as any);
+      return { deduped: false, eventId: outbox.identifiers[0]?.id as string | undefined, event };
+    });
+  }
+
+  requestPosting(workspaceId: string, attributionId: string, actorId?: string) {
+    return withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (m) => {
+      const attribution = await m.getRepository(MonetizationAttribution).findOne({ where: { id: attributionId, workspaceId } as any });
+      if (!attribution) throw new NotFoundException('Monetization attribution not found');
+      if (attribution.status === MonetizationAttributionStatus.POSTED || attribution.postedAt) return { deduped: true, eventId: null, attribution };
+      const outboxRepo = m.getRepository(OutboxEvent);
+      const existing = await outboxRepo.findOne({ where: { workspaceId, eventType: 'monetization.posting_requested', aggregateId: attribution.id } as any, order: { createdAt: 'DESC' } });
+      if (existing) return { deduped: true, eventId: existing.id, attribution };
+      await m.getRepository(AuditLog).insert({ workspaceId, actorId: actorId ?? null, action: 'monetization.posting_requested', resourceType: 'monetization_attribution', resourceId: attribution.id, metadata: { status: attribution.status, currency: attribution.currency } as any });
+      const outbox = await outboxRepo.insert({ workspaceId, eventType: 'monetization.posting_requested', aggregateType: 'monetization_attribution', aggregateId: attribution.id, payload: { workspaceId, attributionId: attribution.id, eventId: attribution.eventId } } as any);
+      return { deduped: false, eventId: outbox.identifiers[0]?.id as string | undefined, attribution };
+    });
+  }
+
+  reconciliationReport(workspaceId: string, dto: ReconciliationWindowDto) {
+    const { assetId, windowStart, windowEnd } = this.normalizeReconciliationWindow(dto);
+    return withWorkspaceContext(this.dataSource, { workspaceId }, async (m) => {
+      if (assetId) await this.requireAsset(m, workspaceId, assetId);
+      const params: unknown[] = [workspaceId, windowStart, windowEnd];
+      const assetEventClause = assetId ? ` AND (e.normalized_payload ->> 'assetId') = $4` : '';
+      const assetAttributionClause = assetId ? ` AND a.asset_id = $4` : '';
+      if (assetId) params.push(assetId);
+      const syncParams = params.slice(0, 3);
+      const eventRows = await m.query(`SELECT e.status::text AS status, count(*)::int AS count FROM monetization_events e WHERE e.workspace_id = $1 AND e.received_at >= $2 AND e.received_at <= $3${assetEventClause} GROUP BY e.status`, params);
+      const eventRevenueRows = await m.query(`SELECT COALESCE(e.normalized_payload ->> 'currency', 'XXX') AS currency, SUM((e.normalized_payload ->> 'amount')::numeric)::text AS amount FROM monetization_events e WHERE e.workspace_id = $1 AND e.status = 'normalized' AND e.received_at >= $2 AND e.received_at <= $3 AND (e.normalized_payload ->> 'amount') ~ '^-?[0-9]+(\\.[0-9]+)?$'${assetEventClause} GROUP BY 1 ORDER BY 1`, params);
+      const attributionRows = await m.query(`SELECT a.status::text AS status, count(*)::int AS count FROM monetization_attributions a JOIN monetization_events e ON e.workspace_id = a.workspace_id AND e.id = a.event_id WHERE a.workspace_id = $1 AND e.received_at >= $2 AND e.received_at <= $3${assetAttributionClause} GROUP BY a.status`, params);
+      const attributionRevenueRows = await m.query(`SELECT a.currency, SUM(a.amount)::text AS amount FROM monetization_attributions a JOIN monetization_events e ON e.workspace_id = a.workspace_id AND e.id = a.event_id WHERE a.workspace_id = $1 AND e.received_at >= $2 AND e.received_at <= $3${assetAttributionClause} GROUP BY a.currency ORDER BY a.currency`, params);
+      const missingRows = await m.query(`SELECT count(*)::int AS count FROM monetization_events e WHERE e.workspace_id = $1 AND e.status = 'normalized' AND e.received_at >= $2 AND e.received_at <= $3${assetEventClause} AND NOT EXISTS (SELECT 1 FROM monetization_attributions a WHERE a.workspace_id = e.workspace_id AND a.event_id = e.id)`, params);
+      const syncRows = await m.query(`SELECT COALESCE(s.status::text, 'unknown') AS status, count(*)::int AS count FROM monetization_sync_runs s WHERE s.workspace_id = $1 AND s.created_at >= $2 AND s.created_at <= $3 GROUP BY 1`, syncParams);
+      const eventStatusCounts: Record<string, number> = Object.fromEntries(Object.values(MonetizationEventStatus).map((status) => [status, 0]));
+      for (const row of eventRows as Array<{ status: string; count: number }>) eventStatusCounts[row.status] = Number(row.count);
+      const attributionStatusCounts: Record<string, number> = Object.fromEntries(Object.values(MonetizationAttributionStatus).map((status) => [status, 0]));
+      for (const row of attributionRows as Array<{ status: string; count: number }>) attributionStatusCounts[row.status] = Number(row.count);
+      return {
+        window: { start: windowStart.toISOString(), end: windowEnd.toISOString() },
+        events: { byStatus: eventStatusCounts, missingAttribution: Number((missingRows[0] as { count: number } | undefined)?.count ?? 0), revenueByCurrency: eventRevenueRows },
+        attributions: { byStatus: attributionStatusCounts, amountByCurrency: attributionRevenueRows },
+        syncRuns: { byStatus: syncRows },
+      };
+    });
+  }
+
+  requestReconciliation(workspaceId: string, dto: ReconciliationWindowDto, actorId?: string) {
+    const { assetId, windowStart, windowEnd } = this.normalizeReconciliationWindow(dto);
+    return withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (m) => {
+      if (assetId) await this.requireAsset(m, workspaceId, assetId);
+      const aggregateId = assetId ?? workspaceId;
+      const payload = { workspaceId, assetId: assetId ?? null, windowStart: windowStart.toISOString(), windowEnd: windowEnd.toISOString() };
+      const outboxRepo = m.getRepository(OutboxEvent);
+      const existing = await outboxRepo.findOne({ where: { workspaceId, eventType: 'monetization.reconciliation_requested', aggregateId } as any, order: { createdAt: 'DESC' } });
+      const existingPayload = (existing?.payload ?? {}) as Record<string, unknown>;
+      if (existing && existingPayload.workspaceId === payload.workspaceId && existingPayload.assetId === payload.assetId && existingPayload.windowStart === payload.windowStart && existingPayload.windowEnd === payload.windowEnd) return { deduped: true, eventId: existing.id, payload };
+      await m.getRepository(AuditLog).insert({ workspaceId, actorId: actorId ?? null, action: 'monetization.reconciliation_requested', resourceType: 'monetization_reconciliation', resourceId: aggregateId, metadata: payload as any });
+      const outbox = await outboxRepo.insert({ workspaceId, eventType: 'monetization.reconciliation_requested', aggregateType: 'monetization_reconciliation', aggregateId, payload } as any);
+      return { deduped: false, eventId: outbox.identifiers[0]?.id as string | undefined, payload };
+    });
+  }
+
+  private normalizeReconciliationWindow(dto: ReconciliationWindowDto) {
+    const windowEnd = dto.windowEnd ? new Date(dto.windowEnd) : new Date();
+    const windowStart = dto.windowStart ? new Date(dto.windowStart) : new Date(windowEnd.getTime() - 24 * 60 * 60 * 1000);
+    if (!Number.isFinite(windowStart.getTime()) || !Number.isFinite(windowEnd.getTime()) || windowStart.getTime() > windowEnd.getTime()) throw new BadRequestException('Invalid reconciliation window');
+    return { assetId: dto.assetId, windowStart, windowEnd };
+  }
 
   async ingestWebhook(workspaceId: string, providerKey: string, dto: IngestMonetizationWebhookDto, signature: string | undefined, actorId?: string) {
     return withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (m) => {

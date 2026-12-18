@@ -68,6 +68,7 @@ import { MonetizationEvent } from './entities/monetization/monetization-event.en
 import { MonetizationPlacement } from './entities/monetization/monetization-placement.entity';
 import { MonetizationSyncRun } from './entities/monetization/monetization-sync-run.entity';
 import { MonetizationPolicyDecision } from './entities/monetization/monetization-policy-decision.entity';
+import { MonetizationAttribution } from './entities/monetization/monetization-attribution.entity';
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) {
@@ -143,6 +144,7 @@ export const AppDataSource = new DataSource({
     MonetizationPlacement,
     MonetizationSyncRun,
     MonetizationPolicyDecision,
+    MonetizationAttribution,
   ],
   migrations: ['src/migrations/*.ts'],
   migrationsTableName: 'typeorm_migrations',

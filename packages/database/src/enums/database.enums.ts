@@ -244,3 +244,10 @@ export enum MonetizationPlacementPolicyStatus {
   REVIEW = 'review',
   BLOCKED = 'blocked',
 }
+
+export enum MonetizationAttributionStatus {
+  PENDING = 'pending',
+  CONFIRMED = 'confirmed',
+  POSTED = 'posted',
+  REJECTED = 'rejected',
+}

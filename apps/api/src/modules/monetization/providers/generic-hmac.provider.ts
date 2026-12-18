@@ -2,7 +2,7 @@ import { createHmac, timingSafeEqual } from 'crypto';
 import { BadRequestException } from '@nestjs/common';
 import type { IngestMonetizationEventDto } from '../dto/ingest-monetization-event.dto';
 import type { IngestMonetizationWebhookDto } from '../dto/ingest-monetization-webhook.dto';
-import type { MonetizationProviderAdapter, NormalizedMonetizationEvent } from './types';
+import type { MonetizationProviderAdapter, MonetizationProviderFetchContext, MonetizationProviderFetchResult, NormalizedMonetizationEvent } from './types';
 
 export class GenericHmacMonetizationProvider implements MonetizationProviderAdapter {
   constructor(public readonly providerKey: string = 'generic-hmac') {}
@@ -52,5 +52,9 @@ export class GenericHmacMonetizationProvider implements MonetizationProviderAdap
         source: 'provider_webhook',
       },
     };
+  }
+
+  async fetchProviderEvents(input: MonetizationProviderFetchContext): Promise<MonetizationProviderFetchResult> {
+    return { events: [], cursor: input.windowEnd, adapter: this.providerKey, pending: true };
   }
 }
