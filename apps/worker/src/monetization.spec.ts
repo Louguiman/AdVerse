@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { AppDataSource, MonetizationEvent, MonetizationEventStatus, withWorkspaceContext } from '@adverse/database';
-import { handleMonetizationEventIngested } from './monetization';
+import { handleMonetizationOutboxEvent } from './monetization';
 
 async function insertWorkspace(slug: string): Promise<string> {
   const workspaceId = randomUUID();
@@ -22,7 +22,7 @@ async function main() {
         providerAccountId: null,
         providerEventId: `evt-${eventId.slice(0, 8)}`,
         eventType: 'payout.reported',
-        status: MonetizationEventStatus.NORMALIZED,
+        status: MonetizationEventStatus.RECEIVED,
         signatureValid: null,
         rawPayload: { amount: '1.00' },
         normalizedPayload: { amount: '1.00', currency: 'USD' },
@@ -32,15 +32,44 @@ async function main() {
       } as any);
     });
 
-    const first = await handleMonetizationEventIngested({ workspaceId, eventId });
+    const first = await handleMonetizationOutboxEvent({
+      eventType: 'monetization.event_ingested',
+      workspaceId,
+      aggregateId: eventId,
+      payload: { workspaceId, eventId },
+    });
     assert.equal(first.ok, true);
-    assert.equal(first.alreadyProcessed, false);
-    const second = await handleMonetizationEventIngested({ workspaceId, eventId });
-    assert.equal(second.alreadyProcessed, true);
+    assert.equal(first.outcome, 'processed');
+    const second = await handleMonetizationOutboxEvent({
+      eventType: 'monetization.event_reprocessed',
+      workspaceId,
+      aggregateId: eventId,
+      payload: { workspaceId, eventId },
+    });
+    assert.equal(second.outcome, 'already_processed');
 
     const row = (await AppDataSource.query(`SELECT status, processed_at FROM monetization_events WHERE id=$1`, [eventId]))[0] as { status: string; processed_at: Date | null };
     assert.equal(row.status, 'normalized');
     assert.ok(row.processed_at);
+
+    for (const eventType of [
+      'monetization.channel_status_changed',
+      'monetization.channel_config_versioned',
+      'monetization.placement_created',
+      'monetization.placement_updated',
+      'monetization.assessment_created',
+      'monetization.assessment_reviewed',
+    ]) {
+      const result = await handleMonetizationOutboxEvent({ eventType, workspaceId, aggregateId: randomUUID(), payload: {} });
+      assert.equal(result.ok, true);
+      assert.equal(result.outcome, 'acknowledged');
+      assert.equal(result.eventType, eventType);
+    }
+
+    await assert.rejects(
+      handleMonetizationOutboxEvent({ eventType: 'monetization.unknown', workspaceId, aggregateId: randomUUID(), payload: {} }),
+      /Unsupported monetization outbox event/,
+    );
     console.log('monetization worker spec: OK');
   } finally {
     await AppDataSource.query('DELETE FROM workspaces WHERE id=$1', [workspaceId]);

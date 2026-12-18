@@ -963,9 +963,10 @@ assert.equal(activateDraft.status, 400);
     const eventId = `evt-${Date.now()}`;
     const ingest = await req(base, '/api/v1/monetization/events/ingest', { method:'POST', headers: authz, body: JSON.stringify({ providerKey:'adsense', providerAccountId: monProviderBody.id, providerEventId:eventId, eventType:'payout.reported', signatureValid:true, payload:{ assetId: monAssetBody.id, channelId: monChannelBody.id, amount:'12.50', currency:'usd', externalRef:'payout-1' } }) });
     assert.equal(ingest.status, 201);
-    const ingestBody = ingest.body as { deduped: boolean; event: { id: string; status: string; normalizedPayload: { amount: string; currency: string; assetId: string } } };
+    const ingestBody = ingest.body as { deduped: boolean; event: { id: string; status: string; processedAt: string | null; normalizedPayload: { amount: string; currency: string; assetId: string } } };
     assert.equal(ingestBody.deduped, false);
     assert.equal(ingestBody.event.status, 'normalized');
+    assert.equal(ingestBody.event.processedAt, null);
     assert.equal(ingestBody.event.normalizedPayload.amount, '12.50');
     assert.equal(ingestBody.event.normalizedPayload.currency, 'USD');
     assert.equal(ingestBody.event.normalizedPayload.assetId, monAssetBody.id);
@@ -1007,7 +1008,9 @@ assert.equal(activateDraft.status, 400);
     assert.equal(webhookBody.event.normalizedPayload.amount, '5.00');
     const reprocess = await req(base, `/api/v1/monetization/events/${(webhookBody as any).event.id}/reprocess`, { method:'POST', headers: authz });
     assert.equal(reprocess.status, 201);
-    assert.equal((reprocess.body as { status: string }).status, 'normalized');
+    const reprocessBody = reprocess.body as { status: string; processedAt: string | null };
+    assert.equal(reprocessBody.status, 'normalized');
+    assert.equal(reprocessBody.processedAt, null);
 
     // P5.3: active ad placement exposed by public resolver (publisher renders consent-gated slot)
     const monDomain = await req(base, `/api/v1/assets/${monAssetBody.id}/domains`, { method:'POST', headers: authz, body: JSON.stringify({ hostname: `mon-${Date.now()}.example.test`, domainType:'primary', isPrimary:true }) });

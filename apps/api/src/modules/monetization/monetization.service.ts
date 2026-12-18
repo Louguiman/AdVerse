@@ -241,7 +241,7 @@ export class MonetizationService {
       event.normalizedPayload = normalized.payload;
       event.errorMessage = normalized.error ?? null;
       event.status = normalized.error ? MonetizationEventStatus.FAILED : MonetizationEventStatus.NORMALIZED;
-      event.processedAt = new Date();
+      event.processedAt = null;
       const saved = await repo.save(event);
       await m.getRepository(AuditLog).insert({ workspaceId, actorId: actorId ?? null, action: 'monetization.event_reprocessed', resourceType: 'monetization_event', resourceId: saved.id, metadata: { providerKey: saved.providerKey, status: saved.status } as any });
       await m.getRepository(OutboxEvent).insert({ workspaceId, eventType: 'monetization.event_reprocessed', aggregateType: 'monetization_event', aggregateId: saved.id, payload: { workspaceId, eventId: saved.id, providerKey: saved.providerKey, providerEventId: saved.providerEventId, status: saved.status } } as any);
@@ -278,7 +278,7 @@ export class MonetizationService {
         normalizedPayload: normalized.payload,
         errorMessage: normalized.error ?? null,
         receivedAt: dto.receivedAt ? new Date(dto.receivedAt) : new Date(),
-        processedAt: new Date(),
+        processedAt: null,
       });
       await m.getRepository(AuditLog).insert({ workspaceId, actorId: actorId ?? null, action: 'monetization.event_ingested', resourceType: 'monetization_event', resourceId: row.id, metadata: { providerKey: row.providerKey, eventType: row.eventType, status: row.status, deduped: false } as any });
       await m.getRepository(OutboxEvent).insert({ workspaceId, eventType: 'monetization.event_ingested', aggregateType: 'monetization_event', aggregateId: row.id, payload: { workspaceId, eventId: row.id, providerKey: row.providerKey, providerEventId: row.providerEventId, eventType: row.eventType, status: row.status } } as any);
