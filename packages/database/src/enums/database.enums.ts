@@ -290,3 +290,58 @@ export enum FinanceCostAllocationStatus {
   DRAFT = 'draft',
   APPROVED = 'approved',
 }
+
+export enum AnalyticsMetricStatus {
+  DRAFT = 'draft',
+  ACTIVE = 'active',
+  DEPRECATED = 'deprecated',
+}
+
+export enum AnalyticsMetricValueType {
+  NUMBER = 'number',
+  CURRENCY = 'currency',
+  PERCENTAGE = 'percentage',
+  DURATION = 'duration',
+}
+
+export enum AnalyticsSourceKind {
+  WEB = 'web',
+  SDK = 'sdk',
+  IMPORT = 'import',
+  INTEGRATION = 'integration',
+  MANUAL = 'manual',
+}
+
+export enum AnalyticsSourceStatus {
+  DRAFT = 'draft',
+  ACTIVE = 'active',
+  PAUSED = 'paused',
+  ARCHIVED = 'archived',
+}
+
+export enum AnalyticsStreamStatus {
+  DRAFT = 'draft',
+  ACTIVE = 'active',
+  PAUSED = 'paused',
+  ARCHIVED = 'archived',
+}
+
+export enum AnalyticsSchemaStatus {
+  DRAFT = 'draft',
+  ACTIVE = 'active',
+  DEPRECATED = 'deprecated',
+}
+
+export enum AnalyticsEventStatus {
+  RECEIVED = 'received',
+  VALIDATED = 'validated',
+  REJECTED = 'rejected',
+  PROCESSED = 'processed',
+}
+
+export enum AnalyticsIngestionJobStatus {
+  REQUESTED = 'requested',
+  RUNNING = 'running',
+  SUCCEEDED = 'succeeded',
+  FAILED = 'failed',
+}

@@ -18,6 +18,14 @@ export { FinanceTransaction } from './entities/monetization/finance-transaction.
 export { FinanceEntry } from './entities/monetization/finance-entry.entity';
 export { FinanceRecognitionEvent } from './entities/monetization/finance-recognition-event.entity';
 export { FinanceCostAllocation } from './entities/monetization/finance-cost-allocation.entity';
+export { AnalyticsMetricDefinition } from './entities/analytics/analytics-metric-definition.entity';
+export { AnalyticsSource } from './entities/analytics/analytics-source.entity';
+export { AnalyticsConnection } from './entities/analytics/analytics-connection.entity';
+export { AnalyticsStream } from './entities/analytics/analytics-stream.entity';
+export { AnalyticsSchema } from './entities/analytics/analytics-schema.entity';
+export { AnalyticsEventEnvelope } from './entities/analytics/analytics-event-envelope.entity';
+export { AnalyticsIngestionJob } from './entities/analytics/analytics-ingestion-job.entity';
+export { AnalyticsIngestionError } from './entities/analytics/analytics-ingestion-error.entity';
 export * from './data-source';
 export * from './naming/snake-case.strategy';
 export * from './seeds/system-roles.seed';

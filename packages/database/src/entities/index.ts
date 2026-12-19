@@ -86,3 +86,12 @@ export { FinanceTransaction } from './monetization/finance-transaction.entity';
 export { FinanceEntry } from './monetization/finance-entry.entity';
 export { FinanceRecognitionEvent } from './monetization/finance-recognition-event.entity';
 export { FinanceCostAllocation } from './monetization/finance-cost-allocation.entity';
+
+export { AnalyticsMetricDefinition } from './analytics/analytics-metric-definition.entity';
+export { AnalyticsSource } from './analytics/analytics-source.entity';
+export { AnalyticsConnection } from './analytics/analytics-connection.entity';
+export { AnalyticsStream } from './analytics/analytics-stream.entity';
+export { AnalyticsSchema } from './analytics/analytics-schema.entity';
+export { AnalyticsEventEnvelope } from './analytics/analytics-event-envelope.entity';
+export { AnalyticsIngestionJob } from './analytics/analytics-ingestion-job.entity';
+export { AnalyticsIngestionError } from './analytics/analytics-ingestion-error.entity';

@@ -83,6 +83,15 @@ import { FinanceEntry } from './entities/monetization/finance-entry.entity';
 import { FinanceRecognitionEvent } from './entities/monetization/finance-recognition-event.entity';
 import { FinanceCostAllocation } from './entities/monetization/finance-cost-allocation.entity';
 
+import { AnalyticsMetricDefinition } from './entities/analytics/analytics-metric-definition.entity';
+import { AnalyticsSource } from './entities/analytics/analytics-source.entity';
+import { AnalyticsConnection } from './entities/analytics/analytics-connection.entity';
+import { AnalyticsStream } from './entities/analytics/analytics-stream.entity';
+import { AnalyticsSchema } from './entities/analytics/analytics-schema.entity';
+import { AnalyticsEventEnvelope } from './entities/analytics/analytics-event-envelope.entity';
+import { AnalyticsIngestionJob } from './entities/analytics/analytics-ingestion-job.entity';
+import { AnalyticsIngestionError } from './entities/analytics/analytics-ingestion-error.entity';
+
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) {
   throw new Error('DATABASE_URL is required');
@@ -171,6 +180,14 @@ export const AppDataSource = new DataSource({
     FinanceEntry,
     FinanceRecognitionEvent,
     FinanceCostAllocation,
+    AnalyticsMetricDefinition,
+    AnalyticsSource,
+    AnalyticsConnection,
+    AnalyticsStream,
+    AnalyticsSchema,
+    AnalyticsEventEnvelope,
+    AnalyticsIngestionJob,
+    AnalyticsIngestionError,
   ],
   migrations: ['src/migrations/*.ts'],
   migrationsTableName: 'typeorm_migrations',
