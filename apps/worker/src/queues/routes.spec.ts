@@ -51,6 +51,13 @@ const analyticsEventTypes = [
   'analytics.event_processed',
   'analytics.external_report_requested',
   'analytics.external_report_completed',
+  'analytics.asset_score_refreshed',
+  'analytics.insight_detected',
+  'analytics.insight_status_changed',
+  'analytics.investigation_created',
+  'analytics.investigation_updated',
+  'analytics.forecast_generated',
+  'analytics.forecast_outcome_recorded',
 ];
 for (const eventType of analyticsEventTypes) assert.equal(queueForEvent(eventType), QUEUES.analyticsIngestion);
 assert.equal(queueForEvent('unknown.event'), QUEUES.events);

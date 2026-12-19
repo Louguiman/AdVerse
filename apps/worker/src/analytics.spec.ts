@@ -155,6 +155,13 @@ async function main() {
       'analytics.ingestion_completed',
       'analytics.event_processed',
       'analytics.external_report_completed',
+      'analytics.asset_score_refreshed',
+      'analytics.insight_detected',
+      'analytics.insight_status_changed',
+      'analytics.investigation_created',
+      'analytics.investigation_updated',
+      'analytics.forecast_generated',
+      'analytics.forecast_outcome_recorded',
     ]) {
       const result = await handleAnalyticsOutboxEvent({ eventType, workspaceId, aggregateId: randomUUID(), payload: {} });
       assert.equal(result.outcome, 'acknowledged');

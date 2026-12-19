@@ -1569,6 +1569,61 @@ assert.equal(activateDraft.status, 400);
       windowStart:reportWindowStart, windowEnd:reportWindowEnd,
     }) })).status, 403);
 
+    const scoreRefresh = await req(base, `/api/v1/analytics/asset-performance/${monAssetBody.id}/score`, { method:'POST', headers: authz, body: JSON.stringify({ windowStart:reportWindowStart, windowEnd:reportWindowEnd }) });
+    assert.equal(scoreRefresh.status, 201);
+    const scoreBody = scoreRefresh.body as { id: string; version: number; score: string; lifecycle: string; evidence: Record<string, unknown> };
+    assert.ok(scoreBody.version >= 1);
+    assert.ok(scoreBody.evidence.thresholds);
+    const scoreList = await req(base, `/api/v1/analytics/asset-performance/${monAssetBody.id}/scores`, { headers: authz });
+    assert.equal(scoreList.status, 200);
+    assert.ok((scoreList.body as unknown[]).length >= 1);
+    const latestScore = await req(base, `/api/v1/analytics/asset-performance/${monAssetBody.id}`, { headers: authz });
+    assert.equal(latestScore.status, 200);
+    assert.equal((latestScore.body as { id: string }).id, scoreBody.id);
+
+    const detectedInsights = await req(base, '/api/v1/analytics/insights/detect', { method:'POST', headers: authz, body: JSON.stringify({ assetId:monAssetBody.id, windowStart:reportWindowStart, windowEnd:reportWindowEnd }) });
+    assert.equal(detectedInsights.status, 201);
+    const detectedInsightsBody = detectedInsights.body as { insights: Array<{ id: string; kind: string }> };
+    assert.ok(detectedInsightsBody.insights.length >= 1);
+    const insightBody = detectedInsightsBody.insights[0];
+    const insightList = await req(base, `/api/v1/analytics/insights?assetId=${monAssetBody.id}`, { headers: authz });
+    assert.equal(insightList.status, 200);
+    assert.ok((insightList.body as unknown[]).length >= 1);
+    assert.equal((await req(base, `/api/v1/analytics/insights/${insightBody.id}/status`, { method:'POST', headers: authz, body: JSON.stringify({ status:'investigating' }) })).status, 201);
+    const investigation = await req(base, `/api/v1/analytics/insights/${insightBody.id}/investigations`, { method:'POST', headers: authz, body: JSON.stringify({ notes:['checking source spikes'] }) });
+    assert.equal(investigation.status, 201);
+    const investigationBody = investigation.body as { id: string };
+    assert.equal((await req(base, `/api/v1/analytics/investigations/${investigationBody.id}`, { method:'POST', headers: authz, body: JSON.stringify({ status:'concluded', note:'verified', outcome:'no action' }) })).status, 201);
+
+    const forecasts = await req(base, '/api/v1/analytics/forecasts/generate', { method:'POST', headers: authz, body: JSON.stringify({ assetId:monAssetBody.id, metricKey:'forecast-test', horizonDays:7, windowStart:reportWindowStart, windowEnd:reportWindowEnd }) });
+    assert.equal(forecasts.status, 201);
+    const forecastsBody = forecasts.body as { rows: Array<{ id: string; scenario: string; value: string; assumptions: Record<string, unknown> }>; deduped: boolean };
+    assert.equal(forecastsBody.rows.length, 3);
+    const baseForecast = forecastsBody.rows.find((row) => row.scenario === 'base');
+    assert.ok(baseForecast);
+    assert.equal(baseForecast.assumptions.baseline, '0');
+    assert.equal((await req(base, '/api/v1/analytics/forecasts/generate', { method:'POST', headers: authz, body: JSON.stringify({ assetId:monAssetBody.id, metricKey:'forecast-test', horizonDays:7, windowStart:reportWindowStart, windowEnd:reportWindowEnd }) })).status, 201);
+    const forecastList = await req(base, '/api/v1/analytics/forecasts?metricKey=forecast-test', { headers: authz });
+    assert.equal(forecastList.status, 200);
+    assert.ok((forecastList.body as unknown[]).length >= 3);
+    const forecastOutcome = await req(base, `/api/v1/analytics/forecasts/${baseForecast.id}/outcome`, { method:'POST', headers: authz, body: JSON.stringify({ actualValue:'15.000000', note:'recorded outcome' }) });
+    assert.equal(forecastOutcome.status, 201);
+    assert.equal((forecastOutcome.body as { status: string }).status, 'outcome_recorded');
+    for (const eventType of [
+      'analytics.asset_score_refreshed',
+      'analytics.insight_detected',
+      'analytics.insight_status_changed',
+      'analytics.investigation_created',
+      'analytics.investigation_updated',
+      'analytics.forecast_generated',
+      'analytics.forecast_outcome_recorded',
+    ]) {
+      const result = await handleAnalyticsOutboxEvent({ eventType, workspaceId, aggregateId: randomUUID(), payload: {} });
+      assert.equal(result.outcome, 'acknowledged');
+    }
+    assert.equal((await req(base, `/api/v1/analytics/asset-performance/${monAssetBody.id}/score`, { method:'POST', headers: analystAuthz, body: JSON.stringify({}) })).status, 403);
+    assert.equal((await req(base, '/api/v1/analytics/forecasts/generate', { method:'POST', headers: analystAuthz, body: JSON.stringify({ metricKey:'forbidden', horizonDays:1 }) })).status, 403);
+
     // logout
     const logout = await req(base, '/api/v1/auth/logout', {
       method: 'POST',
