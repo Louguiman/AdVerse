@@ -103,3 +103,9 @@ export { AssetPerformanceScore } from './analytics/asset-performance-score.entit
 export { AnalyticsInsight } from './analytics/analytics-insight.entity';
 export { AnalyticsInvestigation } from './analytics/analytics-investigation.entity';
 export { AnalyticsForecast } from './analytics/analytics-forecast.entity';
+export { AnalyticsExperiment } from './analytics/analytics-experiment.entity';
+export { AnalyticsExperimentVariant } from './analytics/analytics-experiment-variant.entity';
+export { AnalyticsExperimentEvent } from './analytics/analytics-experiment-event.entity';
+export { AnalyticsRecommendation } from './analytics/analytics-recommendation.entity';
+export { AnalyticsRecommendationApproval } from './analytics/analytics-recommendation-approval.entity';
+export { AnalyticsRecommendationExecution } from './analytics/analytics-recommendation-execution.entity';

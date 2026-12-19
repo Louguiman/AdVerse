@@ -34,6 +34,12 @@ export { AssetPerformanceScore } from './entities/analytics/asset-performance-sc
 export { AnalyticsInsight } from './entities/analytics/analytics-insight.entity';
 export { AnalyticsInvestigation } from './entities/analytics/analytics-investigation.entity';
 export { AnalyticsForecast } from './entities/analytics/analytics-forecast.entity';
+export { AnalyticsExperiment } from './entities/analytics/analytics-experiment.entity';
+export { AnalyticsExperimentVariant } from './entities/analytics/analytics-experiment-variant.entity';
+export { AnalyticsExperimentEvent } from './entities/analytics/analytics-experiment-event.entity';
+export { AnalyticsRecommendation } from './entities/analytics/analytics-recommendation.entity';
+export { AnalyticsRecommendationApproval } from './entities/analytics/analytics-recommendation-approval.entity';
+export { AnalyticsRecommendationExecution } from './entities/analytics/analytics-recommendation-execution.entity';
 export * from './data-source';
 export * from './naming/snake-case.strategy';
 export * from './seeds/system-roles.seed';

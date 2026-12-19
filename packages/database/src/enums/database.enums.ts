@@ -413,3 +413,45 @@ export enum AnalyticsForecastStatus {
   ACTIVE = 'active',
   OUTCOME_RECORDED = 'outcome_recorded',
 }
+
+export enum ExperimentStatus {
+  DRAFT = 'draft',
+  RUNNING = 'running',
+  PAUSED = 'paused',
+  COMPLETED = 'completed',
+  CANCELLED = 'cancelled',
+}
+
+export enum ExperimentEventType {
+  EXPOSURE = 'exposure',
+  CONVERSION = 'conversion',
+  GUARDRAIL = 'guardrail',
+}
+
+export enum RecommendationStatus {
+  PROPOSED = 'proposed',
+  APPROVED = 'approved',
+  REJECTED = 'rejected',
+  EXECUTED = 'executed',
+  DISMISSED = 'dismissed',
+}
+
+export enum RecommendationActionType {
+  CONTENT_UPDATE = 'content_update',
+  REFRESH_TRIGGER = 'refresh_trigger',
+  CHANNEL_ALLOCATION = 'channel_allocation',
+  PRICING_UPDATE = 'pricing_update',
+  CUSTOM = 'custom',
+}
+
+export enum RecommendationExecutionStatus {
+  PENDING = 'pending',
+  RUNNING = 'running',
+  SUCCEEDED = 'succeeded',
+  FAILED = 'failed',
+}
+
+export enum RecommendationApprovalDecision {
+  APPROVE = 'approve',
+  REJECT = 'reject',
+}

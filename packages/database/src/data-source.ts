@@ -99,6 +99,12 @@ import { AssetPerformanceScore } from './entities/analytics/asset-performance-sc
 import { AnalyticsInsight } from './entities/analytics/analytics-insight.entity';
 import { AnalyticsInvestigation } from './entities/analytics/analytics-investigation.entity';
 import { AnalyticsForecast } from './entities/analytics/analytics-forecast.entity';
+import { AnalyticsExperiment } from './entities/analytics/analytics-experiment.entity';
+import { AnalyticsExperimentVariant } from './entities/analytics/analytics-experiment-variant.entity';
+import { AnalyticsExperimentEvent } from './entities/analytics/analytics-experiment-event.entity';
+import { AnalyticsRecommendation } from './entities/analytics/analytics-recommendation.entity';
+import { AnalyticsRecommendationApproval } from './entities/analytics/analytics-recommendation-approval.entity';
+import { AnalyticsRecommendationExecution } from './entities/analytics/analytics-recommendation-execution.entity';
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) {
@@ -204,6 +210,12 @@ export const AppDataSource = new DataSource({
     AnalyticsInsight,
     AnalyticsInvestigation,
     AnalyticsForecast,
+    AnalyticsExperiment,
+    AnalyticsExperimentVariant,
+    AnalyticsExperimentEvent,
+    AnalyticsRecommendation,
+    AnalyticsRecommendationApproval,
+    AnalyticsRecommendationExecution,
   ],
   migrations: ['src/migrations/*.ts'],
   migrationsTableName: 'typeorm_migrations',
