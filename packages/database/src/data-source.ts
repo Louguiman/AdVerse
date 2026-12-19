@@ -95,6 +95,10 @@ import { AnalyticsCollectorRateLimit } from './entities/analytics/analytics-coll
 import { AnalyticsAggregate } from './entities/analytics/analytics-aggregate.entity';
 import { AnalyticsReportSnapshot } from './entities/analytics/analytics-report-snapshot.entity';
 import { AnalyticsExternalReportRun } from './entities/analytics/analytics-external-report-run.entity';
+import { AssetPerformanceScore } from './entities/analytics/asset-performance-score.entity';
+import { AnalyticsInsight } from './entities/analytics/analytics-insight.entity';
+import { AnalyticsInvestigation } from './entities/analytics/analytics-investigation.entity';
+import { AnalyticsForecast } from './entities/analytics/analytics-forecast.entity';
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) {
@@ -196,6 +200,10 @@ export const AppDataSource = new DataSource({
     AnalyticsAggregate,
     AnalyticsReportSnapshot,
     AnalyticsExternalReportRun,
+    AssetPerformanceScore,
+    AnalyticsInsight,
+    AnalyticsInvestigation,
+    AnalyticsForecast,
   ],
   migrations: ['src/migrations/*.ts'],
   migrationsTableName: 'typeorm_migrations',

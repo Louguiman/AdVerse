@@ -99,3 +99,7 @@ export { AnalyticsCollectorRateLimit } from './analytics/analytics-collector-rat
 export { AnalyticsAggregate } from './analytics/analytics-aggregate.entity';
 export { AnalyticsReportSnapshot } from './analytics/analytics-report-snapshot.entity';
 export { AnalyticsExternalReportRun } from './analytics/analytics-external-report-run.entity';
+export { AssetPerformanceScore } from './analytics/asset-performance-score.entity';
+export { AnalyticsInsight } from './analytics/analytics-insight.entity';
+export { AnalyticsInvestigation } from './analytics/analytics-investigation.entity';
+export { AnalyticsForecast } from './analytics/analytics-forecast.entity';

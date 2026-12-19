@@ -374,3 +374,42 @@ export enum AnalyticsExternalReportRunStatus {
   SUCCEEDED = 'succeeded',
   FAILED = 'failed',
 }
+
+export enum AssetPerformanceLifecycle {
+  DISCOVER = 'discover',
+  BUILD = 'build',
+  GROW = 'grow',
+  MATURE = 'mature',
+  REFRESH = 'refresh',
+  DECLINE = 'decline',
+}
+
+export enum AnalyticsScoreStatus {
+  ACTIVE = 'active',
+  STALE = 'stale',
+}
+
+export enum AnalyticsInsightKind {
+  ANOMALY = 'anomaly',
+  REFRESH_CANDIDATE = 'refresh_candidate',
+  LIFECYCLE_CHANGE = 'lifecycle_change',
+  FORECAST = 'forecast',
+}
+
+export enum AnalyticsInsightStatus {
+  OPEN = 'open',
+  INVESTIGATING = 'investigating',
+  RESOLVED = 'resolved',
+  DISMISSED = 'dismissed',
+}
+
+export enum AnalyticsForecastScenario {
+  CONSERVATIVE = 'conservative',
+  BASE = 'base',
+  OPTIMISTIC = 'optimistic',
+}
+
+export enum AnalyticsForecastStatus {
+  ACTIVE = 'active',
+  OUTCOME_RECORDED = 'outcome_recorded',
+}

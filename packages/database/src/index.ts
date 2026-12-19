@@ -30,6 +30,10 @@ export { AnalyticsCollectorRateLimit } from './entities/analytics/analytics-coll
 export { AnalyticsAggregate } from './entities/analytics/analytics-aggregate.entity';
 export { AnalyticsReportSnapshot } from './entities/analytics/analytics-report-snapshot.entity';
 export { AnalyticsExternalReportRun } from './entities/analytics/analytics-external-report-run.entity';
+export { AssetPerformanceScore } from './entities/analytics/asset-performance-score.entity';
+export { AnalyticsInsight } from './entities/analytics/analytics-insight.entity';
+export { AnalyticsInvestigation } from './entities/analytics/analytics-investigation.entity';
+export { AnalyticsForecast } from './entities/analytics/analytics-forecast.entity';
 export * from './data-source';
 export * from './naming/snake-case.strategy';
 export * from './seeds/system-roles.seed';
