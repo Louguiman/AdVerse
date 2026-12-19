@@ -1072,6 +1072,13 @@ assert.equal(activateDraft.status, 400);
     const postedAttribution = (await ds.query(`SELECT status, posted_at FROM monetization_attributions WHERE id=$1`, [attributionBody[0].id])) as Array<{ status: string; posted_at: Date | null }>;
     assert.equal(postedAttribution[0].status, 'posted');
     assert.ok(postedAttribution[0].posted_at);
+    const ledgerPosting = await handleMonetizationOutboxEvent({ eventType:'monetization.posting_completed', workspaceId, aggregateId: attributionBody[0].id, payload: { workspaceId, attributionId: attributionBody[0].id } });
+    assert.equal(ledgerPosting.outcome, 'processed');
+    assert.ok(ledgerPosting.transactionId);
+    assert.equal(ledgerPosting.status, 'posted');
+    const ledgerPostingAgain = await handleMonetizationOutboxEvent({ eventType:'monetization.posting_completed', workspaceId, aggregateId: attributionBody[0].id, payload: { workspaceId, attributionId: attributionBody[0].id } });
+    assert.equal(ledgerPostingAgain.outcome, 'already_processed');
+    assert.equal(ledgerPostingAgain.transactionId, ledgerPosting.transactionId);
 
     const reconWindow = { windowStart: new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString(), windowEnd: new Date().toISOString() };
     const reconReport = await req(base, `/api/v1/monetization/reconciliation?assetId=${monAssetBody.id}&windowStart=${encodeURIComponent(reconWindow.windowStart)}&windowEnd=${encodeURIComponent(reconWindow.windowEnd)}`, { headers: authz });
@@ -1253,6 +1260,106 @@ assert.equal(activateDraft.status, 400);
     assert.equal((await req(base, '/api/v1/monetization/affiliate/conversions', { method:'POST', headers: authz2, body: JSON.stringify(affiliateConversionPayload) })).status, 404);
     assert.equal((await req(base, '/api/v1/monetization/affiliate/programs', { headers: analystAuthz })).status, 200);
     assert.equal((await req(base, '/api/v1/monetization/affiliate/programs', { method:'POST', headers: analystAuthz, body: JSON.stringify({ providerKey:'unauthorized', externalProgramId:'unauthorized', name:'Unauthorized' }) })).status, 403);
+
+    // P5.5: immutable finance ledger, recognition lifecycle, versioned cost allocations, profitability
+    const financeSuffix = Date.now();
+    const financeAr = await req(base, '/api/v1/finance/accounts', { method:'POST', headers: authz, body: JSON.stringify({ code:`ar-${financeSuffix}`, name:'Integration Receivable', type:'asset', currency:'USD' }) });
+    assert.equal(financeAr.status, 201);
+    const financeArBody = financeAr.body as { id: string };
+    const financeRevenue = await req(base, '/api/v1/finance/accounts', { method:'POST', headers: authz, body: JSON.stringify({ code:`revenue-${financeSuffix}`, name:'Integration Revenue', type:'revenue', currency:'USD' }) });
+    assert.equal(financeRevenue.status, 201);
+    const financeRevenueBody = financeRevenue.body as { id: string };
+    const financeExpense = await req(base, '/api/v1/finance/accounts', { method:'POST', headers: authz, body: JSON.stringify({ code:`expense-${financeSuffix}`, name:'Integration Expense', type:'expense', currency:'USD' }) });
+    assert.equal(financeExpense.status, 201);
+    const financeExpenseBody = financeExpense.body as { id: string };
+
+    const financeTransaction = await req(base, '/api/v1/finance/transactions', { method:'POST', headers: authz, body: JSON.stringify({
+      transactionKey:`finance-tx-${financeSuffix}`, description:'Integration revenue', currency:'USD',
+      entries:[
+        { accountId:financeArBody.id, side:'debit', amount:'12.3456', currency:'USD', recognitionStatus:'confirmed', assetId:monAssetBody.id },
+        { accountId:financeRevenueBody.id, side:'credit', amount:'12.3456', currency:'USD', recognitionStatus:'confirmed', assetId:monAssetBody.id },
+      ],
+    }) });
+    assert.equal(financeTransaction.status, 201);
+    const financeTransactionBody = financeTransaction.body as { id: string; entries: Array<{ id: string; side: string }> };
+    const financeRevenueEntry = financeTransactionBody.entries.find((entry) => entry.side === 'credit');
+    assert.ok(financeRevenueEntry);
+    const unbalancedTransaction = await req(base, '/api/v1/finance/transactions', { method:'POST', headers: authz, body: JSON.stringify({
+      transactionKey:`finance-unbalanced-${financeSuffix}`, description:'Unbalanced', currency:'USD',
+      entries:[
+        { accountId:financeArBody.id, side:'debit', amount:'1.0000', currency:'USD' },
+        { accountId:financeRevenueBody.id, side:'credit', amount:'2.0000', currency:'USD' },
+      ],
+    }) });
+    assert.equal(unbalancedTransaction.status, 201);
+    const unbalancedTransactionBody = unbalancedTransaction.body as { id: string };
+    const unbalancedPost = await req(base, `/api/v1/finance/transactions/${unbalancedTransactionBody.id}/post`, { method:'POST', headers: authz });
+    assert.equal(unbalancedPost.status, 400);
+    const financePosted = await req(base, `/api/v1/finance/transactions/${financeTransactionBody.id}/post`, { method:'POST', headers: authz });
+    assert.equal(financePosted.status, 201);
+    const financePostedBody = financePosted.body as { status: string; debit: string; credit: string };
+    assert.equal(financePostedBody.status, 'posted');
+    assert.equal(financePostedBody.debit, '12.3456');
+    assert.equal(financePostedBody.credit, '12.3456');
+    const financePostedAgain = await req(base, `/api/v1/finance/transactions/${financeTransactionBody.id}/post`, { method:'POST', headers: authz });
+    assert.equal((financePostedAgain.body as { idempotent: boolean }).idempotent, true);
+    await assert.rejects(withWorkspaceContext(ds, { workspaceId }, (m) => m.query('DELETE FROM finance_entries WHERE id=$1', [financeRevenueEntry.id])), /immutable/);
+
+    for (const status of ['approved','payable','paid','cash_received']) {
+      const recognition = await req(base, `/api/v1/finance/entries/${financeRevenueEntry.id}/recognition`, { method:'POST', headers: authz, body: JSON.stringify({ toStatus:status, eventKey:`finance-event-${financeSuffix}-${status}` }) });
+      assert.equal(recognition.status, 201);
+    }
+    const backwardsRecognition = await req(base, `/api/v1/finance/entries/${financeRevenueEntry.id}/recognition`, { method:'POST', headers: authz, body: JSON.stringify({ toStatus:'approved' }) });
+    assert.equal(backwardsRecognition.status, 400);
+
+    const financeExpenseTransaction = await req(base, '/api/v1/finance/transactions', { method:'POST', headers: authz, body: JSON.stringify({
+      transactionKey:`finance-expense-${financeSuffix}`, description:'Integration direct cost', currency:'USD',
+      entries:[
+        { accountId:financeExpenseBody.id, side:'debit', amount:'2.0000', currency:'USD', recognitionStatus:'confirmed', assetId:monAssetBody.id },
+        { accountId:financeArBody.id, side:'credit', amount:'2.0000', currency:'USD', recognitionStatus:'confirmed', assetId:monAssetBody.id },
+      ],
+    }) });
+    assert.equal(financeExpenseTransaction.status, 201);
+    const financeExpenseTransactionBody = financeExpenseTransaction.body as { id: string };
+    assert.equal((await req(base, `/api/v1/finance/transactions/${financeExpenseTransactionBody.id}/post`, { method:'POST', headers: authz })).status, 201);
+
+    const costAllocation = await req(base, '/api/v1/finance/cost-allocations', { method:'POST', headers: authz, body: JSON.stringify({
+      key:`finance-cost-${financeSuffix}`, periodStart:new Date(Date.now() - 60000).toISOString(), periodEnd:new Date(Date.now() + 60000).toISOString(),
+      amount:'3.0000', currency:'USD', allocationBasis:'even', assetId:monAssetBody.id,
+    }) });
+    assert.equal(costAllocation.status, 201);
+    const costAllocationBody = costAllocation.body as { id: string; version: number };
+    assert.equal(costAllocationBody.version, 1);
+    const costAllocationApproved = await req(base, `/api/v1/finance/cost-allocations/${costAllocationBody.id}/approve`, { method:'POST', headers: authz });
+    assert.equal(costAllocationApproved.status, 201);
+    assert.equal((costAllocationApproved.body as { status: string }).status, 'approved');
+    await assert.rejects(withWorkspaceContext(ds, { workspaceId }, (m) => m.query(`UPDATE finance_cost_allocations SET amount='4.0000' WHERE id=$1`, [costAllocationBody.id])), /immutable/);
+
+    const profitability = await req(base, `/api/v1/finance/profitability?assetId=${monAssetBody.id}&currency=USD&windowStart=${encodeURIComponent(new Date(Date.now() - 60000).toISOString())}&windowEnd=${encodeURIComponent(new Date(Date.now() + 60000).toISOString())}`, { headers: authz });
+    assert.equal(profitability.status, 200);
+    const profitabilityBody = profitability.body as { revenue: { gross: string; cashReceived: string }; directCosts: string; allocatedCosts: string; grossProfit: string; netProfit: string; cashflow: string; receivables: string };
+    assert.equal(profitabilityBody.revenue.gross, '24.8456');
+    assert.equal(profitabilityBody.revenue.cashReceived, '12.3456');
+    assert.equal(profitabilityBody.directCosts, '2.0000');
+    assert.equal(profitabilityBody.allocatedCosts, '3.0000');
+    assert.equal(profitabilityBody.grossProfit, '22.8456');
+    assert.equal(profitabilityBody.netProfit, '19.8456');
+    assert.equal(profitabilityBody.cashflow, '12.3456');
+    assert.equal(profitabilityBody.receivables, '0');
+
+    const crossFinanceAccounts = await req(base, '/api/v1/finance/accounts', { headers: authz2 });
+    assert.equal(crossFinanceAccounts.status, 200);
+    assert.equal((crossFinanceAccounts.body as Array<{ id: string }>).some((account) => account.id === financeArBody.id), false);
+    const crossFinanceTransaction = await req(base, '/api/v1/finance/transactions', { method:'POST', headers: authz2, body: JSON.stringify({
+      transactionKey:`finance-cross-${financeSuffix}`, description:'Cross workspace', currency:'USD',
+      entries:[
+        { accountId:financeArBody.id, side:'debit', amount:'1.0000', currency:'USD' },
+        { accountId:financeRevenueBody.id, side:'credit', amount:'1.0000', currency:'USD' },
+      ],
+    }) });
+    assert.equal(crossFinanceTransaction.status, 404);
+    assert.equal((await req(base, '/api/v1/finance/accounts', { headers: analystAuthz })).status, 200);
+    assert.equal((await req(base, '/api/v1/finance/accounts', { method:'POST', headers: analystAuthz, body: JSON.stringify({ code:`nope-${financeSuffix}`, name:'Nope', type:'asset' }) })).status, 403);
 
     // logout
     const logout = await req(base, '/api/v1/auth/logout', {

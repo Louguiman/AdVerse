@@ -11,6 +11,8 @@ export const PERMISSIONS = {
   ANALYTICS_READ: 'analytics.read',
   MONETIZATION_READ: 'monetization.read',
   MONETIZATION_MANAGE: 'monetization.manage',
+  FINANCE_READ: 'finance.read',
+  FINANCE_MANAGE: 'finance.manage',
 } as const;
 
 export type Permission = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];

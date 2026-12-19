@@ -191,6 +191,30 @@ async function main() {
     assert.equal(postingRow.status, 'posted');
     assert.ok(postingRow.posted_at);
 
+    const financePosting = await handleMonetizationOutboxEvent({
+      eventType: 'monetization.posting_completed',
+      workspaceId,
+      aggregateId: attributionId,
+      payload: { workspaceId, attributionId },
+    });
+    assert.equal(financePosting.outcome, 'processed');
+    assert.ok(financePosting.transactionId);
+    const financePostingAgain = await handleMonetizationOutboxEvent({
+      eventType: 'monetization.posting_completed',
+      workspaceId,
+      aggregateId: attributionId,
+      payload: { workspaceId, attributionId },
+    });
+    assert.equal(financePostingAgain.outcome, 'already_processed');
+    assert.equal(financePostingAgain.transactionId, financePosting.transactionId);
+    const financeTransactionRow = (await AppDataSource.query(`SELECT status, currency FROM finance_transactions WHERE id=$1`, [financePosting.transactionId]))[0] as { status: string; currency: string };
+    assert.equal(financeTransactionRow.status, 'posted');
+    assert.equal(financeTransactionRow.currency, 'USD');
+    const financeEntryRows = (await AppDataSource.query(`SELECT side, amount, recognition_status FROM finance_entries WHERE transaction_id=$1 ORDER BY side ASC`, [financePosting.transactionId])) as Array<{ side: string; amount: string; recognition_status: string }>;
+    assert.deepEqual(financeEntryRows.map((row) => row.side), ['debit', 'credit']);
+    assert.deepEqual(financeEntryRows.map((row) => row.amount), ['2.5000', '2.5000']);
+    assert.deepEqual(financeEntryRows.map((row) => row.recognition_status), ['confirmed', 'confirmed']);
+
     const portfolioId = randomUUID();
     const assetId = randomUUID();
     const programId = randomUUID();
@@ -297,7 +321,6 @@ async function main() {
 
     for (const eventType of [
       'monetization.attribution_recorded',
-      'monetization.posting_completed',
       'monetization.channel_status_changed',
       'monetization.channel_config_versioned',
       'monetization.placement_created',

@@ -1,4 +1,5 @@
 import { AffiliateCommission, AffiliateConversion, AffiliatePayout, AffiliateSettlementStatus, AppDataSource, AuditLog, MonetizationAttribution, MonetizationAttributionStatus, MonetizationEvent, MonetizationEventStatus, MonetizationPlacement, MonetizationPlacementPolicyStatus, MonetizationPolicyDecision, MonetizationPolicyDecisionStatus, MonetizationProviderAccount, MonetizationSyncRun, MonetizationSyncRunStatus, OutboxEvent, withWorkspaceContext } from '@adverse/database';
+import { handleFinancePostingCompleted } from './finance';
 
 type MonetizationDispatchInput = {
   eventType: string;
@@ -19,6 +20,7 @@ type MonetizationDispatchResult = {
   conversionId?: string;
   payoutId?: string;
   commissionId?: string;
+  transactionId?: string;
 };
 
 const ACKNOWLEDGED_EVENT_TYPES = new Set([
@@ -29,7 +31,6 @@ const ACKNOWLEDGED_EVENT_TYPES = new Set([
   'monetization.assessment_created',
   'monetization.assessment_reviewed',
   'monetization.attribution_recorded',
-  'monetization.posting_completed',
   'monetization.affiliate.program_created',
   'monetization.affiliate.account_created',
   'monetization.affiliate.campaign_created',
@@ -333,6 +334,20 @@ export async function handleMonetizationOutboxEvent(input: MonetizationDispatchI
       eventId: result.attributionId,
       status: result.status,
       attributionId: result.attributionId,
+    };
+  }
+  if (input.eventType === 'monetization.posting_completed') {
+    const payload = record(input.payload);
+    const attributionId = stringValue(payload.attributionId) ?? input.aggregateId;
+    const result = await handleFinancePostingCompleted({ workspaceId: input.workspaceId, attributionId });
+    return {
+      ok: true,
+      outcome: result.alreadyProcessed ? 'already_processed' : 'processed',
+      eventType: input.eventType,
+      eventId: result.transactionId,
+      status: result.status,
+      attributionId: result.attributionId,
+      transactionId: result.transactionId,
     };
   }
   if (input.eventType === 'monetization.reconciliation_requested') {
