@@ -258,3 +258,35 @@ export enum AffiliateSettlementStatus {
   REVERSED = 'reversed',
   PAID = 'paid',
 }
+
+export enum FinanceAccountType {
+  ASSET = 'asset',
+  LIABILITY = 'liability',
+  EQUITY = 'equity',
+  REVENUE = 'revenue',
+  EXPENSE = 'expense',
+}
+
+export enum FinanceTransactionStatus {
+  DRAFT = 'draft',
+  POSTED = 'posted',
+}
+
+export enum FinanceEntrySide {
+  DEBIT = 'debit',
+  CREDIT = 'credit',
+}
+
+export enum FinanceRecognitionStatus {
+  ESTIMATED = 'estimated',
+  CONFIRMED = 'confirmed',
+  APPROVED = 'approved',
+  PAYABLE = 'payable',
+  PAID = 'paid',
+  CASH_RECEIVED = 'cash_received',
+}
+
+export enum FinanceCostAllocationStatus {
+  DRAFT = 'draft',
+  APPROVED = 'approved',
+}

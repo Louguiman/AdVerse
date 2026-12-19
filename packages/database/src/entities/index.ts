@@ -81,3 +81,8 @@ export { AffiliateClick } from './monetization/affiliate-click.entity';
 export { AffiliateConversion } from './monetization/affiliate-conversion.entity';
 export { AffiliateCommission } from './monetization/affiliate-commission.entity';
 export { AffiliatePayout } from './monetization/affiliate-payout.entity';
+export { FinanceAccount } from './monetization/finance-account.entity';
+export { FinanceTransaction } from './monetization/finance-transaction.entity';
+export { FinanceEntry } from './monetization/finance-entry.entity';
+export { FinanceRecognitionEvent } from './monetization/finance-recognition-event.entity';
+export { FinanceCostAllocation } from './monetization/finance-cost-allocation.entity';

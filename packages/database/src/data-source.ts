@@ -77,6 +77,11 @@ import { AffiliateClick } from './entities/monetization/affiliate-click.entity';
 import { AffiliateConversion } from './entities/monetization/affiliate-conversion.entity';
 import { AffiliateCommission } from './entities/monetization/affiliate-commission.entity';
 import { AffiliatePayout } from './entities/monetization/affiliate-payout.entity';
+import { FinanceAccount } from './entities/monetization/finance-account.entity';
+import { FinanceTransaction } from './entities/monetization/finance-transaction.entity';
+import { FinanceEntry } from './entities/monetization/finance-entry.entity';
+import { FinanceRecognitionEvent } from './entities/monetization/finance-recognition-event.entity';
+import { FinanceCostAllocation } from './entities/monetization/finance-cost-allocation.entity';
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) {
@@ -161,6 +166,11 @@ export const AppDataSource = new DataSource({
     AffiliateConversion,
     AffiliateCommission,
     AffiliatePayout,
+    FinanceAccount,
+    FinanceTransaction,
+    FinanceEntry,
+    FinanceRecognitionEvent,
+    FinanceCostAllocation,
   ],
   migrations: ['src/migrations/*.ts'],
   migrationsTableName: 'typeorm_migrations',
