@@ -26,6 +26,8 @@ export { AnalyticsSchema } from './entities/analytics/analytics-schema.entity';
 export { AnalyticsEventEnvelope } from './entities/analytics/analytics-event-envelope.entity';
 export { AnalyticsIngestionJob } from './entities/analytics/analytics-ingestion-job.entity';
 export { AnalyticsIngestionError } from './entities/analytics/analytics-ingestion-error.entity';
+export { AnalyticsCollectorRateLimit } from './entities/analytics/analytics-collector-rate-limit.entity';
+export { AnalyticsAggregate } from './entities/analytics/analytics-aggregate.entity';
 export * from './data-source';
 export * from './naming/snake-case.strategy';
 export * from './seeds/system-roles.seed';

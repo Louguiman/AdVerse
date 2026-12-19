@@ -95,3 +95,5 @@ export { AnalyticsSchema } from './analytics/analytics-schema.entity';
 export { AnalyticsEventEnvelope } from './analytics/analytics-event-envelope.entity';
 export { AnalyticsIngestionJob } from './analytics/analytics-ingestion-job.entity';
 export { AnalyticsIngestionError } from './analytics/analytics-ingestion-error.entity';
+export { AnalyticsCollectorRateLimit } from './analytics/analytics-collector-rate-limit.entity';
+export { AnalyticsAggregate } from './analytics/analytics-aggregate.entity';
