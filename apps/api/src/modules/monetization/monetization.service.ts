@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { DataSource, IsNull } from 'typeorm';
-import { Asset, AuditLog, MonetizationAssessment, MonetizationAssessmentStatus, MonetizationAttribution, MonetizationAttributionStatus, MonetizationChannel, MonetizationChannelConfiguration, MonetizationChannelKind, MonetizationChannelStatus, MonetizationEvent, MonetizationEventStatus, MonetizationPlacement, MonetizationPlacementPolicyStatus, MonetizationPolicyDecision, MonetizationPolicyDecisionStatus, MonetizationProfile, MonetizationProviderAccount, MonetizationSyncRun, MonetizationSyncRunStatus, OutboxEvent, withWorkspaceContext } from '@adverse/database';
+import { AffiliateAccount, AffiliateCampaign, AffiliateClick, AffiliateCommission, AffiliateConversion, AffiliateLink, AffiliatePayout, AffiliateProgram, AffiliateSettlementStatus, Asset, AuditLog, MonetizationAssessment, MonetizationAssessmentStatus, MonetizationAttribution, MonetizationAttributionStatus, MonetizationChannel, MonetizationChannelConfiguration, MonetizationChannelKind, MonetizationChannelStatus, MonetizationEvent, MonetizationEventStatus, MonetizationPlacement, MonetizationPlacementPolicyStatus, MonetizationPolicyDecision, MonetizationPolicyDecisionStatus, MonetizationProfile, MonetizationProviderAccount, MonetizationSyncRun, MonetizationSyncRunStatus, OutboxEvent, withWorkspaceContext } from '@adverse/database';
 import { CreateAssessmentDto } from './dto/create-assessment.dto';
 import { CreateMonetizationChannelDto } from './dto/create-monetization-channel.dto';
 import { CreateMonetizationProfileDto } from './dto/create-monetization-profile.dto';
@@ -14,6 +14,14 @@ import { RecordMonetizationPolicyDecisionDto } from './dto/record-monetization-p
 import { EvaluateAdPlacementDto } from './dto/evaluate-ad-placement.dto';
 import { ListMonetizationAttributionsDto } from './dto/list-monetization-attributions.dto';
 import { ReconciliationWindowDto } from './dto/reconciliation-window.dto';
+import { CreateAffiliateProgramDto } from './dto/create-affiliate-program.dto';
+import { CreateAffiliateAccountDto } from './dto/create-affiliate-account.dto';
+import { CreateAffiliateCampaignDto } from './dto/create-affiliate-campaign.dto';
+import { CreateAffiliateLinkDto } from './dto/create-affiliate-link.dto';
+import { IngestAffiliateConversionDto } from './dto/ingest-affiliate-conversion.dto';
+import { IngestAffiliatePayoutDto } from './dto/ingest-affiliate-payout.dto';
+import { IngestAffiliateWebhookDto } from './dto/ingest-affiliate-webhook.dto';
+import { UpdateAffiliateSettlementDto } from './dto/update-affiliate-settlement.dto';
 import { getMonetizationProvider } from './providers/provider';
 
 @Injectable()
@@ -579,6 +587,299 @@ export class MonetizationService {
       await m.getRepository(OutboxEvent).insert({ workspaceId, eventType: 'monetization.assessment_reviewed', aggregateType: 'monetization_assessment', aggregateId: row.id, payload: { workspaceId, assessmentId: row.id, from, to: dto.status } } as any);
       return saved;
     });
+  }
+
+  private normalizeCurrency(value?: string) {
+    return (value ?? 'XXX').trim().toUpperCase().slice(0, 3) || 'XXX';
+  }
+
+  private record(value: unknown): Record<string, unknown> {
+    return value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+  }
+
+  private stringValue(value: unknown): string | null {
+    return typeof value === 'string' && value.length > 0 ? value : null;
+  }
+
+  private parseDate(value: string | undefined, fallback?: Date) {
+    const date = value ? new Date(value) : fallback ?? new Date();
+    if (!Number.isFinite(date.getTime())) throw new BadRequestException('Invalid affiliate date');
+    return date;
+  }
+
+  private async decimalProduct(manager: any, amount: string, rate: string) {
+    const rows = await manager.query('SELECT ($1::numeric * $2::numeric)::text AS value', [amount, rate]);
+    return String(rows?.[0]?.value ?? '0');
+  }
+
+  private async emitOutbox(manager: any, workspaceId: string, eventType: string, aggregateType: string, aggregateId: string, payload: Record<string, unknown>) {
+    return manager.getRepository(OutboxEvent).save({ workspaceId, eventType, aggregateType, aggregateId, payload } as any);
+  }
+
+  private async requireAffiliateProgram(manager: any, workspaceId: string, programId: string) {
+    const program = await manager.getRepository(AffiliateProgram).findOne({ where: { id: programId, workspaceId, deletedAt: IsNull() } as any });
+    if (!program) throw new NotFoundException('Affiliate program not found');
+    return program;
+  }
+
+  private async requireAffiliateAccount(manager: any, workspaceId: string, accountId: string) {
+    const account = await manager.getRepository(AffiliateAccount).findOne({ where: { id: accountId, workspaceId, deletedAt: IsNull() } as any });
+    if (!account) throw new NotFoundException('Affiliate account not found');
+    return account;
+  }
+
+  private async requireAffiliateCampaign(manager: any, workspaceId: string, campaignId: string) {
+    const campaign = await manager.getRepository(AffiliateCampaign).findOne({ where: { id: campaignId, workspaceId, deletedAt: IsNull() } as any });
+    if (!campaign) throw new NotFoundException('Affiliate campaign not found');
+    return campaign;
+  }
+
+  private assertCommissionTransition(from: AffiliateSettlementStatus, to: AffiliateSettlementStatus) {
+    if (from === to) return;
+    const allowed: Record<string, AffiliateSettlementStatus[]> = {
+      [AffiliateSettlementStatus.PENDING]: [AffiliateSettlementStatus.APPROVED, AffiliateSettlementStatus.REVERSED],
+      [AffiliateSettlementStatus.APPROVED]: [AffiliateSettlementStatus.PAID, AffiliateSettlementStatus.REVERSED],
+      [AffiliateSettlementStatus.REVERSED]: [AffiliateSettlementStatus.PENDING],
+      [AffiliateSettlementStatus.PAID]: [],
+    };
+    if (!(allowed[from] ?? []).includes(to)) throw new BadRequestException(`Invalid commission transition: ${from} -> ${to}`);
+  }
+
+  listAffiliatePrograms(workspaceId: string) {
+    return withWorkspaceContext(this.dataSource, { workspaceId }, (m) => m.getRepository(AffiliateProgram).find({ where: { workspaceId, deletedAt: IsNull() } as any, order: { createdAt: 'DESC' } }));
+  }
+
+  createAffiliateProgram(workspaceId: string, dto: CreateAffiliateProgramDto, actorId?: string) {
+    return withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (m) => {
+      const row = await m.getRepository(AffiliateProgram).save({
+        workspaceId, providerKey: dto.providerKey, externalProgramId: dto.externalProgramId, name: dto.name,
+        status: dto.status ?? MonetizationChannelStatus.DRAFT, config: dto.config ?? {}, secretRef: dto.secretRef ?? null,
+        metadata: dto.metadata ?? {}, deletedAt: null,
+      } as any);
+      await m.getRepository(AuditLog).insert({ workspaceId, actorId: actorId ?? null, action: 'monetization.affiliate.program_created', resourceType: 'affiliate_program', resourceId: row.id, metadata: { providerKey: row.providerKey, externalProgramId: row.externalProgramId, hasSecretRef: !!row.secretRef } as any });
+      await this.emitOutbox(m, workspaceId, 'monetization.affiliate.program_created', 'affiliate_program', row.id, { workspaceId, programId: row.id, providerKey: row.providerKey, status: row.status });
+      return row;
+    });
+  }
+
+  listAffiliateAccounts(workspaceId: string, programId?: string) {
+    return withWorkspaceContext(this.dataSource, { workspaceId }, async (m) => {
+      if (programId) await this.requireAffiliateProgram(m, workspaceId, programId);
+      return m.getRepository(AffiliateAccount).find({ where: { workspaceId, deletedAt: IsNull(), ...(programId ? { programId } : {}) } as any, order: { createdAt: 'DESC' } });
+    });
+  }
+
+  createAffiliateAccount(workspaceId: string, dto: CreateAffiliateAccountDto, actorId?: string) {
+    return withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (m) => {
+      const program = await this.requireAffiliateProgram(m, workspaceId, dto.programId);
+      if (dto.providerAccountId) {
+        const providerAccount = await m.getRepository(MonetizationProviderAccount).findOne({ where: { id: dto.providerAccountId, workspaceId, deletedAt: IsNull() } as any });
+        if (!providerAccount) throw new NotFoundException('Provider account not found');
+        if (providerAccount.providerKey !== program.providerKey) throw new BadRequestException('Provider account does not match affiliate program provider');
+      }
+      const row = await m.getRepository(AffiliateAccount).save({
+        workspaceId, programId: program.id, providerAccountId: dto.providerAccountId ?? null, name: dto.name,
+        status: dto.status ?? MonetizationChannelStatus.DRAFT, config: dto.config ?? {}, secretRef: dto.secretRef ?? null,
+        metadata: dto.metadata ?? {}, deletedAt: null,
+      } as any);
+      await m.getRepository(AuditLog).insert({ workspaceId, actorId: actorId ?? null, action: 'monetization.affiliate.account_created', resourceType: 'affiliate_account', resourceId: row.id, metadata: { programId: row.programId, hasSecretRef: !!row.secretRef } as any });
+      await this.emitOutbox(m, workspaceId, 'monetization.affiliate.account_created', 'affiliate_account', row.id, { workspaceId, accountId: row.id, programId: row.programId, status: row.status });
+      return row;
+    });
+  }
+
+  listAffiliateCampaigns(workspaceId: string, programId?: string) {
+    return withWorkspaceContext(this.dataSource, { workspaceId }, async (m) => {
+      if (programId) await this.requireAffiliateProgram(m, workspaceId, programId);
+      return m.getRepository(AffiliateCampaign).find({ where: { workspaceId, deletedAt: IsNull(), ...(programId ? { programId } : {}) } as any, order: { createdAt: 'DESC' } });
+    });
+  }
+
+  createAffiliateCampaign(workspaceId: string, dto: CreateAffiliateCampaignDto, actorId?: string) {
+    return withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (m) => {
+      const program = await this.requireAffiliateProgram(m, workspaceId, dto.programId);
+      if (dto.accountId) {
+        const account = await this.requireAffiliateAccount(m, workspaceId, dto.accountId);
+        if (account.programId !== program.id) throw new BadRequestException('Affiliate account must belong to the program');
+      }
+      const row = await m.getRepository(AffiliateCampaign).save({
+        workspaceId, programId: program.id, accountId: dto.accountId ?? null, key: dto.key, name: dto.name,
+        status: dto.status ?? MonetizationChannelStatus.DRAFT, config: dto.config ?? {}, metadata: dto.metadata ?? {}, deletedAt: null,
+      } as any);
+      await m.getRepository(AuditLog).insert({ workspaceId, actorId: actorId ?? null, action: 'monetization.affiliate.campaign_created', resourceType: 'affiliate_campaign', resourceId: row.id, metadata: { programId: row.programId, accountId: row.accountId, key: row.key } as any });
+      await this.emitOutbox(m, workspaceId, 'monetization.affiliate.campaign_created', 'affiliate_campaign', row.id, { workspaceId, campaignId: row.id, programId: row.programId, accountId: row.accountId, status: row.status });
+      return row;
+    });
+  }
+
+  listAffiliateLinks(workspaceId: string, assetId?: string, campaignId?: string) {
+    return withWorkspaceContext(this.dataSource, { workspaceId }, async (m) => {
+      if (assetId) await this.requireAsset(m, workspaceId, assetId);
+      if (campaignId) await this.requireAffiliateCampaign(m, workspaceId, campaignId);
+      return m.getRepository(AffiliateLink).find({ where: { workspaceId, deletedAt: IsNull(), ...(assetId ? { assetId } : {}), ...(campaignId ? { campaignId } : {}) } as any, order: { createdAt: 'DESC' } });
+    });
+  }
+
+  createAffiliateLink(workspaceId: string, dto: CreateAffiliateLinkDto, actorId?: string) {
+    return withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (m) => {
+      const campaign = await this.requireAffiliateCampaign(m, workspaceId, dto.campaignId);
+      if (dto.assetId) await this.requireAsset(m, workspaceId, dto.assetId);
+      const metadata = { ...(dto.metadata ?? {}), ...(dto.commissionRate ? { commissionRate: dto.commissionRate } : {}) };
+      const row = await m.getRepository(AffiliateLink).save({
+        workspaceId, campaignId: campaign.id, assetId: dto.assetId ?? null, key: dto.key, token: dto.token,
+        destinationUrl: dto.destinationUrl, disclosureText: dto.disclosureText ?? 'Advertising disclosure: some links on this site are affiliate links.',
+        requiresDisclosure: dto.requiresDisclosure ?? true, rel: dto.rel ?? 'nofollow sponsored',
+        status: dto.status ?? MonetizationChannelStatus.DRAFT, metadata, deletedAt: null,
+      } as any);
+      await m.getRepository(AuditLog).insert({ workspaceId, actorId: actorId ?? null, action: 'monetization.affiliate.link_created', resourceType: 'affiliate_link', resourceId: row.id, metadata: { campaignId: row.campaignId, assetId: row.assetId, token: row.token, status: row.status } as any });
+      await this.emitOutbox(m, workspaceId, 'monetization.affiliate.link_created', 'affiliate_link', row.id, { workspaceId, linkId: row.id, campaignId: row.campaignId, assetId: row.assetId, token: row.token, status: row.status });
+      return row;
+    });
+  }
+
+  ingestAffiliateConversion(workspaceId: string, dto: IngestAffiliateConversionDto, actorId?: string) {
+    return withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (m) => {
+      const link = await m.getRepository(AffiliateLink).findOne({ where: { workspaceId, token: dto.linkToken, deletedAt: IsNull() } as any });
+      if (!link) throw new NotFoundException('Affiliate link not found');
+      if (dto.clickId) {
+        const click = await m.getRepository(AffiliateClick).findOne({ where: { id: dto.clickId, workspaceId, linkId: link.id } as any });
+        if (!click) throw new NotFoundException('Affiliate click not found');
+      }
+      const conversionRepo = m.getRepository(AffiliateConversion);
+      const existing = await conversionRepo.findOne({ where: { workspaceId, providerKey: dto.providerKey, providerTxId: dto.providerTxId } as any });
+      if (existing) {
+        const commission = await m.getRepository(AffiliateCommission).findOne({ where: { workspaceId, conversionId: existing.id } as any });
+        await m.getRepository(AuditLog).insert({ workspaceId, actorId: actorId ?? null, action: 'monetization.affiliate.conversion_deduped', resourceType: 'affiliate_conversion', resourceId: existing.id, metadata: { providerKey: dto.providerKey, providerTxId: dto.providerTxId } as any });
+        return { deduped: true, conversion: existing, commission };
+      }
+      const currency = this.normalizeCurrency(dto.currency);
+      const occurredAt = this.parseDate(dto.occurredAt);
+      const rate = dto.commissionRate ?? this.stringValue((link.metadata ?? {}).commissionRate) ?? '0';
+      const commissionAmount = dto.commissionAmount ?? await this.decimalProduct(m, dto.amount, rate);
+      const conversion = await conversionRepo.save({
+        workspaceId, linkId: link.id, clickId: dto.clickId ?? null, providerKey: dto.providerKey, providerTxId: dto.providerTxId,
+        amount: dto.amount, currency, status: AffiliateSettlementStatus.PENDING, occurredAt,
+        rawPayload: dto.payload ?? {}, normalizedPayload: { amount: dto.amount, currency, linkToken: dto.linkToken, clickId: dto.clickId ?? null, providerTxId: dto.providerTxId },
+        metadata: dto.metadata ?? {}, processedAt: null,
+      } as any);
+      const commission = await m.getRepository(AffiliateCommission).save({
+        workspaceId, conversionId: conversion.id, amount: commissionAmount, currency, rate,
+        status: AffiliateSettlementStatus.PENDING, approvedAt: null, reversedAt: null, paidAt: null,
+        metadata: { source: 'conversion', providerTxId: dto.providerTxId, linkToken: dto.linkToken },
+      } as any);
+      await m.getRepository(AuditLog).insert({ workspaceId, actorId: actorId ?? null, action: 'monetization.affiliate.conversion_received', resourceType: 'affiliate_conversion', resourceId: conversion.id, metadata: { providerKey: dto.providerKey, providerTxId: dto.providerTxId, linkId: link.id, amount: dto.amount, currency } as any });
+      await this.emitOutbox(m, workspaceId, 'monetization.affiliate.conversion_received', 'affiliate_conversion', conversion.id, { workspaceId, conversionId: conversion.id, commissionId: commission.id, linkId: link.id, providerKey: dto.providerKey, providerTxId: dto.providerTxId, amount: dto.amount, currency });
+      return { deduped: false, conversion, commission };
+    });
+  }
+
+  listAffiliateConversions(workspaceId: string, linkId?: string) {
+    return withWorkspaceContext(this.dataSource, { workspaceId }, async (m) => {
+      if (linkId) {
+        const link = await m.getRepository(AffiliateLink).findOne({ where: { id: linkId, workspaceId, deletedAt: IsNull() } as any });
+        if (!link) throw new NotFoundException('Affiliate link not found');
+      }
+      return m.getRepository(AffiliateConversion).find({ where: { workspaceId, ...(linkId ? { linkId } : {}) } as any, order: { occurredAt: 'DESC' }, take: 200 });
+    });
+  }
+
+  listAffiliateCommissions(workspaceId: string) {
+    return withWorkspaceContext(this.dataSource, { workspaceId }, (m) => m.getRepository(AffiliateCommission).find({ where: { workspaceId } as any, order: { createdAt: 'DESC' }, take: 200 }));
+  }
+
+  requestAffiliateCommissionStatus(workspaceId: string, commissionId: string, dto: UpdateAffiliateSettlementDto, actorId?: string) {
+    return withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (m) => {
+      const commission = await m.getRepository(AffiliateCommission).findOne({ where: { id: commissionId, workspaceId } as any });
+      if (!commission) throw new NotFoundException('Affiliate commission not found');
+      this.assertCommissionTransition(commission.status, dto.status);
+      if (commission.status === dto.status) return { deduped: true, eventId: null, commission };
+      const outboxRepo = m.getRepository(OutboxEvent);
+      const existing = await outboxRepo.findOne({ where: { workspaceId, eventType: 'monetization.affiliate.commission_status_requested', aggregateId: commission.id } as any, order: { createdAt: 'DESC' } });
+      const existingPayload = this.record(existing?.payload);
+      if (existing && existingPayload.status === dto.status) return { deduped: true, eventId: existing.id, commission };
+      await m.getRepository(AuditLog).insert({ workspaceId, actorId: actorId ?? null, action: 'monetization.affiliate.commission_status_requested', resourceType: 'affiliate_commission', resourceId: commission.id, metadata: { from: commission.status, to: dto.status, reason: dto.reason ?? null } as any });
+      const outbox = await this.emitOutbox(m, workspaceId, 'monetization.affiliate.commission_status_requested', 'affiliate_commission', commission.id, { workspaceId, commissionId: commission.id, status: dto.status, reason: dto.reason ?? null });
+      return { deduped: false, eventId: outbox.id, commission };
+    });
+  }
+
+  ingestAffiliatePayout(workspaceId: string, dto: IngestAffiliatePayoutDto, actorId?: string) {
+    return withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (m) => {
+      const account = await this.requireAffiliateAccount(m, workspaceId, dto.accountId);
+      const program = await this.requireAffiliateProgram(m, workspaceId, account.programId);
+      if (program.providerKey !== dto.providerKey) throw new BadRequestException('providerKey does not match affiliate program provider');
+      const periodStart = this.parseDate(dto.periodStart);
+      const periodEnd = this.parseDate(dto.periodEnd);
+      if (periodStart.getTime() > periodEnd.getTime()) throw new BadRequestException('Invalid payout period');
+      const repo = m.getRepository(AffiliatePayout);
+      const existing = await repo.findOne({ where: { workspaceId, providerKey: dto.providerKey, providerTxId: dto.providerTxId } as any });
+      if (existing) {
+        await m.getRepository(AuditLog).insert({ workspaceId, actorId: actorId ?? null, action: 'monetization.affiliate.payout_deduped', resourceType: 'affiliate_payout', resourceId: existing.id, metadata: { providerKey: dto.providerKey, providerTxId: dto.providerTxId } as any });
+        return { deduped: true, payout: existing };
+      }
+      const currency = this.normalizeCurrency(dto.currency);
+      const payout = await repo.save({
+        workspaceId, accountId: account.id, providerKey: dto.providerKey, providerTxId: dto.providerTxId,
+        amount: dto.amount, currency, status: AffiliateSettlementStatus.PENDING, periodStart, periodEnd,
+        metadata: { ...(dto.metadata ?? {}), ...(dto.payload ? { receivedPayload: dto.payload } : {}) }, processedAt: null,
+      } as any);
+      await m.getRepository(AuditLog).insert({ workspaceId, actorId: actorId ?? null, action: 'monetization.affiliate.payout_reported', resourceType: 'affiliate_payout', resourceId: payout.id, metadata: { accountId: account.id, providerKey: dto.providerKey, providerTxId: dto.providerTxId, amount: dto.amount, currency } as any });
+      await this.emitOutbox(m, workspaceId, 'monetization.affiliate.payout_reported', 'affiliate_payout', payout.id, { workspaceId, payoutId: payout.id, accountId: account.id, providerKey: dto.providerKey, providerTxId: dto.providerTxId, amount: dto.amount, currency });
+      return { deduped: false, payout };
+    });
+  }
+
+  listAffiliatePayouts(workspaceId: string, accountId?: string) {
+    return withWorkspaceContext(this.dataSource, { workspaceId }, async (m) => {
+      if (accountId) await this.requireAffiliateAccount(m, workspaceId, accountId);
+      return m.getRepository(AffiliatePayout).find({ where: { workspaceId, ...(accountId ? { accountId } : {}) } as any, order: { periodEnd: 'DESC' }, take: 200 });
+    });
+  }
+
+  async ingestAffiliateWebhook(workspaceId: string, providerKey: string, dto: IngestAffiliateWebhookDto, signature: string | undefined, actorId?: string) {
+    await withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (m) => {
+      if (!dto.providerAccountId) throw new BadRequestException('providerAccountId is required for webhook ingestion');
+      const account = await m.getRepository(MonetizationProviderAccount).findOne({ where: { id: dto.providerAccountId, workspaceId, deletedAt: IsNull() } as any });
+      if (!account) throw new NotFoundException('Provider account not found');
+      if (account.providerKey !== providerKey) throw new BadRequestException('providerAccountId does not match providerKey');
+      const signatureValid = this.verifyWebhookSignature(providerKey, account.secretRef, dto, signature);
+      if (signatureValid === false) {
+        await m.getRepository(AuditLog).insert({ workspaceId, actorId: actorId ?? null, action: 'monetization.affiliate.webhook_signature_invalid', resourceType: 'monetization_provider_account', resourceId: account.id, metadata: { providerKey, providerEventId: dto.providerEventId } as any });
+        throw new BadRequestException('Invalid webhook signature');
+      }
+      await m.getRepository(AuditLog).insert({ workspaceId, actorId: actorId ?? null, action: 'monetization.affiliate.webhook_accepted', resourceType: 'monetization_provider_account', resourceId: account.id, metadata: { providerKey, providerEventId: dto.providerEventId, eventType: dto.eventType, signatureValid: signatureValid ?? null } as any });
+    });
+    const payload = this.record(dto.payload);
+    const linkToken = this.stringValue(payload.linkToken);
+    const accountId = this.stringValue(payload.accountId);
+    const conversionIntent = dto.eventType.includes('conversion') || !!linkToken;
+    const payoutIntent = dto.eventType.includes('payout') || !!accountId;
+    if (conversionIntent && payoutIntent) throw new BadRequestException('Ambiguous affiliate webhook payload');
+    if (conversionIntent) {
+      if (!linkToken) throw new BadRequestException('linkToken is required for affiliate conversion webhooks');
+      const result = await this.ingestAffiliateConversion(workspaceId, {
+        providerKey, providerTxId: this.stringValue(payload.providerTxId) ?? dto.providerEventId,
+        linkToken, amount: this.stringValue(payload.amount) ?? this.stringValue(payload.commissionAmount) ?? '0',
+        currency: this.stringValue(payload.currency) ?? undefined,
+        occurredAt: this.stringValue(payload.occurredAt) ?? undefined,
+        commissionRate: this.stringValue(payload.commissionRate) ?? undefined,
+        commissionAmount: this.stringValue(payload.commissionAmount) ?? undefined,
+        payload, metadata: { webhookProviderEventId: dto.providerEventId, webhookEventType: dto.eventType },
+      }, actorId);
+      return { kind: 'conversion', ...result };
+    }
+    if (payoutIntent) {
+      if (!accountId) throw new BadRequestException('accountId is required for affiliate payout webhooks');
+      const result = await this.ingestAffiliatePayout(workspaceId, {
+        accountId, providerKey, providerTxId: this.stringValue(payload.providerTxId) ?? dto.providerEventId,
+        amount: this.stringValue(payload.amount) ?? '0', currency: this.stringValue(payload.currency) ?? undefined,
+        periodStart: this.stringValue(payload.periodStart) ?? new Date().toISOString(),
+        periodEnd: this.stringValue(payload.periodEnd) ?? new Date().toISOString(),
+        payload, metadata: { webhookProviderEventId: dto.providerEventId, webhookEventType: dto.eventType },
+      }, actorId);
+      return { kind: 'payout', ...result };
+    }
+    throw new BadRequestException('Unsupported affiliate webhook payload');
   }
 
   private defaultRecommendation(asset: Asset | null, dto: CreateAssessmentDto): Record<string, unknown> {

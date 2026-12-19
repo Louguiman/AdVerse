@@ -1,6 +1,6 @@
 # ADVERSE — Progress Tracker
 
-**Last updated:** 2026-12-18
+**Last updated:** 2026-12-19
 **Source of truth:** `docs/IMPLEMENTATION_PLAN.md` (follow in order).
 
 ## Status Legend
@@ -10,10 +10,11 @@
 - `[!]` blocked
 
 ## Overall Progress
-- **Current phase:** Phase 5 — Monetization & Revenue Engine (P5.3 advertising MVP complete; P5.4 affiliate MVP next)
-- **Overall completion (rough):** 49% (foundation + OI MVP + Asset Factory + Publisher MVP + Agent Runtime foundations + monetization ingestion/webhook/placement/policy/attribution/posting/reconciliation + advertising eligibility/consent/reporting slice complete)
+- **Current phase:** Phase 5 — Monetization & Revenue Engine (P5.4 affiliate MVP complete; P5.5 attribution + finance ledger next)
+- **Overall completion (rough):** 50% (foundation + OI MVP + Asset Factory + Publisher MVP + Agent Runtime foundations + monetization ingestion/webhook/placement/policy/attribution/posting/reconciliation + advertising eligibility/consent/reporting + affiliate programs/links/conversions/commissions/payouts slice complete)
 
-## Latest Update (2026-12-18)
+## Latest Update (2026-12-19)
+- [x] P5.4 affiliate MVP completion: added workspace-RLS affiliate programs/accounts/campaigns/links/clicks/conversions/commissions/payouts (`1730000017900`), scoped APIs, public redirect click capture, signed webhook/API ingestion with provider-tx dedupe, decimal-safe commission calculation, pending/approved/reversed/paid settlement requests applied idempotently by the worker, resolver disclosure data, publisher disclosure rendering, and integration/worker/e2e coverage.
 - [x] P5.3 advertising MVP completion: added `reporting_unit` to placements (`1730000017800`) and public resolver, `POST /monetization/placements/:placementId/eligibility` with audited AdSense checks and optional policy decision application, consent-managed publisher loader with user-initiated opt-in, reporting-unit rendering, and integration/e2e coverage.
 - [x] P5.2 attribution/posting/reconciliation completion: added workspace-RLS `monetization_attributions` (`1730000017700`), queued attribution/posting/reconciliation requests, idempotent worker handlers with audit/outbox, scoped list/report APIs with decimal-safe totals, provider fetch adapter contract, and integration/spec coverage.
 - [x] P5.2 policy-status decision models: added workspace-RLS `monetization_policy_decisions` (`1730000017600`), scoped decision record/list APIs with idempotent upsert by subject/policy, outbox/worker application to placement `policy_status`, audited apply/dedupe, and integration/spec coverage.

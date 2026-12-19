@@ -2,7 +2,7 @@ import { headers } from 'next/headers';
 import { notFound } from 'next/navigation';
 import Link from 'next/link';
 import type { Metadata } from 'next';
-import { getPages, getPlacements, normalizeHost, resolveSite } from '@/lib/site';
+import { getAffiliateHref, getAffiliateLinks, getPages, getPlacements, normalizeHost, resolveSite } from '@/lib/site';
 import { AdSlot } from '@/components/ad-slot';
 
 export const revalidate = 60;
@@ -48,6 +48,12 @@ export default async function SitePage({ params }: { params: { slug: string } })
           </section>
         )) : <p>{String((page.content as any)?.body ?? (page.seo as any)?.description ?? 'No content yet.')}</p>}
         {getPlacements(site, 'content_bottom').map((p) => <AdSlot key={p.key} slot={p.slot!} provider={p.provider} format={p.format} requiresConsent={p.requiresConsent} policyStatus={p.policyStatus} reportingUnit={p.reportingUnit} />)}
+        {getAffiliateLinks(site).length > 0 ? (
+          <aside className="affiliate-disclosure" data-affiliate-disclosure="visible">
+            <p>{site.monetization?.affiliate?.defaultDisclosure ?? 'Advertising disclosure: some links on this site are affiliate links.'}</p>
+            <ul>{getAffiliateLinks(site).map((link) => <li key={link.token}><a data-affiliate-token={link.token} href={getAffiliateHref(link.token)} rel={link.rel ?? 'nofollow sponsored'}>{link.disclosureText}</a></li>)}</ul>
+          </aside>
+        ) : null}
       </article>
       <footer className="footer">Powered by ADVERSE · v{site.publication?.configVersion ?? 1} · {host}</footer>
     </main>

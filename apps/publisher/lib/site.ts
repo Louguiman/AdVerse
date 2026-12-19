@@ -19,6 +19,13 @@ export type MonetizationPlacement = {
   reportingUnit?: string;
 };
 
+export type AffiliateLink = {
+  token: string;
+  disclosureText: string;
+  requiresDisclosure?: boolean;
+  rel?: string;
+};
+
 export type PublishedSite = {
   hostname: string;
   assetId: string;
@@ -31,7 +38,7 @@ export type PublishedSite = {
   theme?: { key: string; name: string; tokens?: Record<string, unknown>; blueprint?: Record<string, unknown> } | null;
   publication: { configVersion: number; publishedAt?: string; snapshot?: { pages?: PublishedPage[] } };
   pages?: PublishedPage[];
-  monetization?: { placements?: MonetizationPlacement[] };
+  monetization?: { placements?: MonetizationPlacement[]; affiliate?: { defaultDisclosure?: string; links?: AffiliateLink[] } };
 };
 
 const API_BASE = process.env.ADVERSE_API_BASE_URL ?? 'http://127.0.0.1:3000/api/v1';
@@ -63,4 +70,13 @@ export function getPages(site: PublishedSite): PublishedPage[] {
 export function getPlacements(site: PublishedSite, position: string): MonetizationPlacement[] {
   const placements = site.monetization?.placements ?? [];
   return placements.filter((p) => p && p.enabled !== false && (p.position ?? 'inline') === position && typeof p.slot === 'string' && p.slot.length > 0);
+}
+
+export function getAffiliateLinks(site: PublishedSite): AffiliateLink[] {
+  const links = site.monetization?.affiliate?.links ?? [];
+  return links.filter((link) => link && typeof link.token === 'string' && link.token.length > 0 && typeof link.disclosureText === 'string' && link.disclosureText.length > 0);
+}
+
+export function getAffiliateHref(token: string): string {
+  return `${API_BASE.replace(/\/$/, '')}/public/go/${encodeURIComponent(token)}`;
 }

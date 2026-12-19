@@ -1,4 +1,4 @@
-import { AppDataSource, AuditLog, MonetizationAttribution, MonetizationAttributionStatus, MonetizationEvent, MonetizationEventStatus, MonetizationPlacement, MonetizationPlacementPolicyStatus, MonetizationPolicyDecision, MonetizationPolicyDecisionStatus, MonetizationProviderAccount, MonetizationSyncRun, MonetizationSyncRunStatus, OutboxEvent, withWorkspaceContext } from '@adverse/database';
+import { AffiliateCommission, AffiliateConversion, AffiliatePayout, AffiliateSettlementStatus, AppDataSource, AuditLog, MonetizationAttribution, MonetizationAttributionStatus, MonetizationEvent, MonetizationEventStatus, MonetizationPlacement, MonetizationPlacementPolicyStatus, MonetizationPolicyDecision, MonetizationPolicyDecisionStatus, MonetizationProviderAccount, MonetizationSyncRun, MonetizationSyncRunStatus, OutboxEvent, withWorkspaceContext } from '@adverse/database';
 
 type MonetizationDispatchInput = {
   eventType: string;
@@ -16,6 +16,9 @@ type MonetizationDispatchResult = {
   syncRunId?: string;
   decisionId?: string;
   attributionId?: string;
+  conversionId?: string;
+  payoutId?: string;
+  commissionId?: string;
 };
 
 const ACKNOWLEDGED_EVENT_TYPES = new Set([
@@ -27,6 +30,14 @@ const ACKNOWLEDGED_EVENT_TYPES = new Set([
   'monetization.assessment_reviewed',
   'monetization.attribution_recorded',
   'monetization.posting_completed',
+  'monetization.affiliate.program_created',
+  'monetization.affiliate.account_created',
+  'monetization.affiliate.campaign_created',
+  'monetization.affiliate.link_created',
+  'monetization.affiliate.click_captured',
+  'monetization.affiliate.conversion_recorded',
+  'monetization.affiliate.payout_recorded',
+  'monetization.affiliate.commission_status_changed',
 ]);
 
 function record(value: unknown): Record<string, unknown> {
@@ -44,6 +55,23 @@ function placementPolicyStatus(status: MonetizationPolicyDecisionStatus): Moneti
   if (status === MonetizationPolicyDecisionStatus.REVIEW) return MonetizationPlacementPolicyStatus.REVIEW;
   if (status === MonetizationPolicyDecisionStatus.BLOCKED) return MonetizationPlacementPolicyStatus.BLOCKED;
   return MonetizationPlacementPolicyStatus.UNKNOWN;
+}
+
+function affiliateSettlementStatus(value: unknown): AffiliateSettlementStatus | null {
+  return typeof value === 'string' && (Object.values(AffiliateSettlementStatus) as string[]).includes(value)
+    ? (value as AffiliateSettlementStatus)
+    : null;
+}
+
+function assertAffiliateCommissionTransition(from: AffiliateSettlementStatus, to: AffiliateSettlementStatus) {
+  if (from === to) return;
+  const allowed: Record<string, AffiliateSettlementStatus[]> = {
+    [AffiliateSettlementStatus.PENDING]: [AffiliateSettlementStatus.APPROVED, AffiliateSettlementStatus.REVERSED],
+    [AffiliateSettlementStatus.APPROVED]: [AffiliateSettlementStatus.PAID, AffiliateSettlementStatus.REVERSED],
+    [AffiliateSettlementStatus.REVERSED]: [AffiliateSettlementStatus.PENDING],
+    [AffiliateSettlementStatus.PAID]: [],
+  };
+  if (!(allowed[from] ?? []).includes(to)) throw new Error(`Invalid affiliate commission transition: ${from} -> ${to}`);
 }
 
 export async function handleMonetizationEventIngested(input: { workspaceId: string; eventId: string }): Promise<{ ok: true; eventId: string; status: string; alreadyProcessed: boolean }> {
@@ -186,6 +214,63 @@ export async function handleMonetizationReconciliationRequested(input: { workspa
   return { ok: true as const, status: 'completed', examined: rows.length };
 }
 
+export async function handleAffiliateConversionReceived(input: { workspaceId: string; conversionId: string }): Promise<{ ok: true; conversionId: string; status: string; alreadyProcessed: boolean }> {
+  if (!AppDataSource.isInitialized) await AppDataSource.initialize();
+  return withWorkspaceContext(AppDataSource, { workspaceId: input.workspaceId }, async (m) => {
+    const repo = m.getRepository(AffiliateConversion);
+    const conversion = await repo.findOne({ where: { id: input.conversionId, workspaceId: input.workspaceId } as any });
+    if (!conversion) throw new Error(`Affiliate conversion not found: ${input.conversionId}`);
+    if (conversion.processedAt) return { ok: true as const, conversionId: conversion.id, status: conversion.status, alreadyProcessed: true };
+    conversion.processedAt = new Date();
+    const saved = await repo.save(conversion);
+    await m.getRepository(AuditLog).insert({ workspaceId: input.workspaceId, actorId: null, action: 'monetization.affiliate.conversion_recorded', resourceType: 'affiliate_conversion', resourceId: saved.id, metadata: { linkId: saved.linkId, providerKey: saved.providerKey, providerTxId: saved.providerTxId, amount: saved.amount, currency: saved.currency } as any });
+    await m.getRepository(OutboxEvent).insert({ workspaceId: input.workspaceId, eventType: 'monetization.affiliate.conversion_recorded', aggregateType: 'affiliate_conversion', aggregateId: saved.id, payload: { workspaceId: input.workspaceId, conversionId: saved.id, linkId: saved.linkId, status: saved.status } } as any);
+    return { ok: true as const, conversionId: saved.id, status: saved.status, alreadyProcessed: false };
+  });
+}
+
+export async function handleAffiliatePayoutReported(input: { workspaceId: string; payoutId: string }): Promise<{ ok: true; payoutId: string; status: string; alreadyProcessed: boolean }> {
+  if (!AppDataSource.isInitialized) await AppDataSource.initialize();
+  return withWorkspaceContext(AppDataSource, { workspaceId: input.workspaceId }, async (m) => {
+    const repo = m.getRepository(AffiliatePayout);
+    const payout = await repo.findOne({ where: { id: input.payoutId, workspaceId: input.workspaceId } as any });
+    if (!payout) throw new Error(`Affiliate payout not found: ${input.payoutId}`);
+    if (payout.processedAt) return { ok: true as const, payoutId: payout.id, status: payout.status, alreadyProcessed: true };
+    payout.processedAt = new Date();
+    const saved = await repo.save(payout);
+    await m.getRepository(AuditLog).insert({ workspaceId: input.workspaceId, actorId: null, action: 'monetization.affiliate.payout_recorded', resourceType: 'affiliate_payout', resourceId: saved.id, metadata: { accountId: saved.accountId, providerKey: saved.providerKey, providerTxId: saved.providerTxId, amount: saved.amount, currency: saved.currency } as any });
+    await m.getRepository(OutboxEvent).insert({ workspaceId: input.workspaceId, eventType: 'monetization.affiliate.payout_recorded', aggregateType: 'affiliate_payout', aggregateId: saved.id, payload: { workspaceId: input.workspaceId, payoutId: saved.id, accountId: saved.accountId, status: saved.status } } as any);
+    return { ok: true as const, payoutId: saved.id, status: saved.status, alreadyProcessed: false };
+  });
+}
+
+export async function handleAffiliateCommissionStatusRequested(input: { workspaceId: string; commissionId: string; status: AffiliateSettlementStatus; reason?: string | null }): Promise<{ ok: true; commissionId: string; status: string; alreadyProcessed: boolean }> {
+  if (!AppDataSource.isInitialized) await AppDataSource.initialize();
+  return withWorkspaceContext(AppDataSource, { workspaceId: input.workspaceId }, async (m) => {
+    const repo = m.getRepository(AffiliateCommission);
+    const commission = await repo.findOne({ where: { id: input.commissionId, workspaceId: input.workspaceId } as any });
+    if (!commission) throw new Error(`Affiliate commission not found: ${input.commissionId}`);
+    if (commission.status === input.status) return { ok: true as const, commissionId: commission.id, status: commission.status, alreadyProcessed: true };
+    const from = commission.status;
+    assertAffiliateCommissionTransition(from, input.status);
+    const now = new Date();
+    commission.status = input.status;
+    if (input.status === AffiliateSettlementStatus.APPROVED) commission.approvedAt = now;
+    if (input.status === AffiliateSettlementStatus.REVERSED) commission.reversedAt = now;
+    if (input.status === AffiliateSettlementStatus.PAID) commission.paidAt = now;
+    if (input.status === AffiliateSettlementStatus.PENDING) {
+      commission.approvedAt = null;
+      commission.reversedAt = null;
+      commission.paidAt = null;
+    }
+    commission.metadata = { ...(commission.metadata ?? {}), lastStatusChange: { from, to: input.status, reason: input.reason ?? null, at: now.toISOString() } };
+    const saved = await repo.save(commission);
+    await m.getRepository(AuditLog).insert({ workspaceId: input.workspaceId, actorId: null, action: 'monetization.affiliate.commission_status_changed', resourceType: 'affiliate_commission', resourceId: saved.id, metadata: { from, to: saved.status, reason: input.reason ?? null } as any });
+    await m.getRepository(OutboxEvent).insert({ workspaceId: input.workspaceId, eventType: 'monetization.affiliate.commission_status_changed', aggregateType: 'affiliate_commission', aggregateId: saved.id, payload: { workspaceId: input.workspaceId, commissionId: saved.id, from, to: saved.status } } as any);
+    return { ok: true as const, commissionId: saved.id, status: saved.status, alreadyProcessed: false };
+  });
+}
+
 export async function handleMonetizationOutboxEvent(input: MonetizationDispatchInput): Promise<MonetizationDispatchResult> {
   if (input.eventType === 'monetization.policy_decision_recorded') {
     const payload = record(input.payload);
@@ -259,6 +344,26 @@ export async function handleMonetizationOutboxEvent(input: MonetizationDispatchI
       windowEnd: stringValue(payload.windowEnd),
     });
     return { ok: true, outcome: 'processed', eventType: input.eventType, status: result.status };
+  }
+  if (input.eventType === 'monetization.affiliate.conversion_received') {
+    const payload = record(input.payload);
+    const conversionId = stringValue(payload.conversionId) ?? input.aggregateId;
+    const result = await handleAffiliateConversionReceived({ workspaceId: input.workspaceId, conversionId });
+    return { ok: true, outcome: result.alreadyProcessed ? 'already_processed' : 'processed', eventType: input.eventType, eventId: result.conversionId, status: result.status, conversionId: result.conversionId };
+  }
+  if (input.eventType === 'monetization.affiliate.payout_reported') {
+    const payload = record(input.payload);
+    const payoutId = stringValue(payload.payoutId) ?? input.aggregateId;
+    const result = await handleAffiliatePayoutReported({ workspaceId: input.workspaceId, payoutId });
+    return { ok: true, outcome: result.alreadyProcessed ? 'already_processed' : 'processed', eventType: input.eventType, eventId: result.payoutId, status: result.status, payoutId: result.payoutId };
+  }
+  if (input.eventType === 'monetization.affiliate.commission_status_requested') {
+    const payload = record(input.payload);
+    const commissionId = stringValue(payload.commissionId) ?? input.aggregateId;
+    const status = affiliateSettlementStatus(payload.status);
+    if (!status) throw new Error(`Invalid affiliate commission status: ${String(payload.status)}`);
+    const result = await handleAffiliateCommissionStatusRequested({ workspaceId: input.workspaceId, commissionId, status, reason: stringValue(payload.reason) });
+    return { ok: true, outcome: result.alreadyProcessed ? 'already_processed' : 'processed', eventType: input.eventType, eventId: result.commissionId, status: result.status, commissionId: result.commissionId };
   }
   if (ACKNOWLEDGED_EVENT_TYPES.has(input.eventType)) {
     return { ok: true, outcome: 'acknowledged', eventType: input.eventType };

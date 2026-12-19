@@ -24,6 +24,14 @@ import { RecordMonetizationPolicyDecisionDto } from './dto/record-monetization-p
 import { ListMonetizationAttributionsDto } from './dto/list-monetization-attributions.dto';
 import { ReconciliationWindowDto } from './dto/reconciliation-window.dto';
 import { EvaluateAdPlacementDto } from './dto/evaluate-ad-placement.dto';
+import { CreateAffiliateProgramDto } from './dto/create-affiliate-program.dto';
+import { CreateAffiliateAccountDto } from './dto/create-affiliate-account.dto';
+import { CreateAffiliateCampaignDto } from './dto/create-affiliate-campaign.dto';
+import { CreateAffiliateLinkDto } from './dto/create-affiliate-link.dto';
+import { IngestAffiliateConversionDto } from './dto/ingest-affiliate-conversion.dto';
+import { IngestAffiliatePayoutDto } from './dto/ingest-affiliate-payout.dto';
+import { IngestAffiliateWebhookDto } from './dto/ingest-affiliate-webhook.dto';
+import { UpdateAffiliateSettlementDto } from './dto/update-affiliate-settlement.dto';
 
 @UseGuards(JwtAuthGuard, WorkspaceGuard, PermissionsGuard)
 @Controller('monetization')
@@ -156,6 +164,69 @@ export class MonetizationController {
   @HttpCode(200)
   @RequirePermissions(PERMISSIONS.MONETIZATION_MANAGE)
   evaluateAdsEligibility(@WorkspaceId() ws: string, @CurrentUser() user: AuthUser, @Param('placementId') placementId: string, @Body() dto: EvaluateAdPlacementDto) { return this.monetization.evaluateAdsEligibility(ws, placementId, dto, user.userId); }
+
+  @Get('affiliate/programs')
+  @RequirePermissions(PERMISSIONS.MONETIZATION_READ)
+  listAffiliatePrograms(@WorkspaceId() ws: string) { return this.monetization.listAffiliatePrograms(ws); }
+
+  @Post('affiliate/programs')
+  @RequirePermissions(PERMISSIONS.MONETIZATION_MANAGE)
+  createAffiliateProgram(@WorkspaceId() ws: string, @CurrentUser() user: AuthUser, @Body() dto: CreateAffiliateProgramDto) { return this.monetization.createAffiliateProgram(ws, dto, user.userId); }
+
+  @Get('affiliate/accounts')
+  @RequirePermissions(PERMISSIONS.MONETIZATION_READ)
+  listAffiliateAccounts(@WorkspaceId() ws: string, @Query('programId') programId?: string) { return this.monetization.listAffiliateAccounts(ws, programId); }
+
+  @Post('affiliate/accounts')
+  @RequirePermissions(PERMISSIONS.MONETIZATION_MANAGE)
+  createAffiliateAccount(@WorkspaceId() ws: string, @CurrentUser() user: AuthUser, @Body() dto: CreateAffiliateAccountDto) { return this.monetization.createAffiliateAccount(ws, dto, user.userId); }
+
+  @Get('affiliate/campaigns')
+  @RequirePermissions(PERMISSIONS.MONETIZATION_READ)
+  listAffiliateCampaigns(@WorkspaceId() ws: string, @Query('programId') programId?: string) { return this.monetization.listAffiliateCampaigns(ws, programId); }
+
+  @Post('affiliate/campaigns')
+  @RequirePermissions(PERMISSIONS.MONETIZATION_MANAGE)
+  createAffiliateCampaign(@WorkspaceId() ws: string, @CurrentUser() user: AuthUser, @Body() dto: CreateAffiliateCampaignDto) { return this.monetization.createAffiliateCampaign(ws, dto, user.userId); }
+
+  @Get('affiliate/links')
+  @RequirePermissions(PERMISSIONS.MONETIZATION_READ)
+  listAffiliateLinks(@WorkspaceId() ws: string, @Query('assetId') assetId?: string, @Query('campaignId') campaignId?: string) { return this.monetization.listAffiliateLinks(ws, assetId, campaignId); }
+
+  @Post('affiliate/links')
+  @RequirePermissions(PERMISSIONS.MONETIZATION_MANAGE)
+  createAffiliateLink(@WorkspaceId() ws: string, @CurrentUser() user: AuthUser, @Body() dto: CreateAffiliateLinkDto) { return this.monetization.createAffiliateLink(ws, dto, user.userId); }
+
+  @Post('affiliate/conversions')
+  @RequirePermissions(PERMISSIONS.MONETIZATION_MANAGE)
+  ingestAffiliateConversion(@WorkspaceId() ws: string, @CurrentUser() user: AuthUser, @Body() dto: IngestAffiliateConversionDto) { return this.monetization.ingestAffiliateConversion(ws, dto, user.userId); }
+
+  @Get('affiliate/conversions')
+  @RequirePermissions(PERMISSIONS.MONETIZATION_READ)
+  listAffiliateConversions(@WorkspaceId() ws: string, @Query('linkId') linkId?: string) { return this.monetization.listAffiliateConversions(ws, linkId); }
+
+  @Get('affiliate/commissions')
+  @RequirePermissions(PERMISSIONS.MONETIZATION_READ)
+  listAffiliateCommissions(@WorkspaceId() ws: string) { return this.monetization.listAffiliateCommissions(ws); }
+
+  @Patch('affiliate/commissions/:commissionId/status')
+  @HttpCode(202)
+  @RequirePermissions(PERMISSIONS.MONETIZATION_MANAGE)
+  requestAffiliateCommissionStatus(@WorkspaceId() ws: string, @CurrentUser() user: AuthUser, @Param('commissionId') commissionId: string, @Body() dto: UpdateAffiliateSettlementDto) { return this.monetization.requestAffiliateCommissionStatus(ws, commissionId, dto, user.userId); }
+
+  @Post('affiliate/payouts')
+  @RequirePermissions(PERMISSIONS.MONETIZATION_MANAGE)
+  ingestAffiliatePayout(@WorkspaceId() ws: string, @CurrentUser() user: AuthUser, @Body() dto: IngestAffiliatePayoutDto) { return this.monetization.ingestAffiliatePayout(ws, dto, user.userId); }
+
+  @Get('affiliate/payouts')
+  @RequirePermissions(PERMISSIONS.MONETIZATION_READ)
+  listAffiliatePayouts(@WorkspaceId() ws: string, @Query('accountId') accountId?: string) { return this.monetization.listAffiliatePayouts(ws, accountId); }
+
+  @Post('affiliate/webhooks/:providerKey')
+  @RequirePermissions(PERMISSIONS.MONETIZATION_MANAGE)
+  ingestAffiliateWebhook(@WorkspaceId() ws: string, @CurrentUser() user: AuthUser, @Param('providerKey') providerKey: string, @Body() dto: IngestAffiliateWebhookDto, @Headers('x-adverse-signature') signature?: string) {
+    return this.monetization.ingestAffiliateWebhook(ws, providerKey, dto, signature, user.userId);
+  }
 
   @Get('policy-decisions')
   @RequirePermissions(PERMISSIONS.MONETIZATION_READ)

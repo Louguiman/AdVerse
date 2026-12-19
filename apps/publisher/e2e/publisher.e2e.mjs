@@ -35,7 +35,10 @@ function startMockApi(port) {
     seoConfig: { title: 'E2E Site', description: 'E2E description' },
     theme: null,
     publication: { configVersion: 3, publishedAt: new Date().toISOString() },
-    monetization: { placements: [{ key: 'home-hero', provider: 'adsense', slot: 'home-hero-1', format: 'banner', position: 'hero', enabled: true, requiresConsent: true, policyStatus: 'eligible', reportingUnit: 'home-hero-1' }] },
+    monetization: {
+      placements: [{ key: 'home-hero', provider: 'adsense', slot: 'home-hero-1', format: 'banner', position: 'hero', enabled: true, requiresConsent: true, policyStatus: 'eligible', reportingUnit: 'home-hero-1' }],
+      affiliate: { defaultDisclosure: 'Advertising disclosure: some links on this site are affiliate links.', links: [{ token: 'affiliate-token-e2e', disclosureText: 'Advertising disclosure: this link is affiliate.', requiresDisclosure: true, rel: 'nofollow sponsored' }] },
+    },
     pages: [
       {
         slug: 'home',
@@ -137,10 +140,14 @@ async function main() {
     assert.ok(home.body.includes('data-reporting-unit="home-hero-1"'), 'ad slot should carry its reporting unit');
     assert.ok(home.body.includes('data-ad-loader="consent-managed"'), 'ad slot should use the consent-managed loader');
     assert.ok(home.body.includes('Enable ads'), 'user-initiated consent control should render');
+    assert.ok(home.body.includes('data-affiliate-disclosure="visible"'), 'affiliate disclosure should render');
+    assert.ok(home.body.includes('Advertising disclosure: this link is affiliate.'), 'affiliate link disclosure text should render');
+    assert.ok(home.body.includes('data-affiliate-token="affiliate-token-e2e"'), 'affiliate link should route through public redirect');
 
     const about = await request(publisherPort, '/about', SITE_HOST);
     assert.equal(about.status, 200);
     assert.ok(about.body.includes('About Us'), 'slug page should render');
+    assert.ok(about.body.includes('data-affiliate-disclosure="visible"'), 'slug page should render affiliate disclosure');
 
     const robots = await request(publisherPort, '/robots.txt', SITE_HOST);
     assert.equal(robots.status, 200);

@@ -21,6 +21,17 @@ const monetizationEventTypes = [
   'monetization.placement_updated',
   'monetization.assessment_created',
   'monetization.assessment_reviewed',
+  'monetization.affiliate.program_created',
+  'monetization.affiliate.account_created',
+  'monetization.affiliate.campaign_created',
+  'monetization.affiliate.link_created',
+  'monetization.affiliate.click_captured',
+  'monetization.affiliate.conversion_received',
+  'monetization.affiliate.conversion_recorded',
+  'monetization.affiliate.payout_reported',
+  'monetization.affiliate.payout_recorded',
+  'monetization.affiliate.commission_status_requested',
+  'monetization.affiliate.commission_status_changed',
 ];
 for (const eventType of monetizationEventTypes) assert.equal(queueForEvent(eventType), QUEUES.monetizationSync);
 assert.equal(queueForEvent('unknown.event'), QUEUES.events);

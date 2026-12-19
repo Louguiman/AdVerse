@@ -2,7 +2,7 @@ import { headers } from 'next/headers';
 import { notFound } from 'next/navigation';
 import Link from 'next/link';
 import type { Metadata } from 'next';
-import { getPages, getPlacements, normalizeHost, resolveSite } from '@/lib/site';
+import { getAffiliateHref, getAffiliateLinks, getPages, getPlacements, normalizeHost, resolveSite } from '@/lib/site';
 import { AdSlot } from '@/components/ad-slot';
 
 export const revalidate = 60;
@@ -63,6 +63,12 @@ export default async function HomePage() {
           ))}
         </section>
       ) : <p className="empty">No published pages yet.</p>}
+      {getAffiliateLinks(site).length > 0 ? (
+        <aside className="affiliate-disclosure" data-affiliate-disclosure="visible">
+          <p>{site.monetization?.affiliate?.defaultDisclosure ?? 'Advertising disclosure: some links on this site are affiliate links.'}</p>
+          <ul>{getAffiliateLinks(site).map((link) => <li key={link.token}><a data-affiliate-token={link.token} href={getAffiliateHref(link.token)} rel={link.rel ?? 'nofollow sponsored'}>{link.disclosureText}</a></li>)}</ul>
+        </aside>
+      ) : null}
       <footer className="footer">Powered by ADVERSE · v{site.publication?.configVersion ?? 1} · {host}</footer>
     </main>
   );

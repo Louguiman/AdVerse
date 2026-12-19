@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { AppDataSource, MonetizationAttribution, MonetizationAttributionStatus, MonetizationEvent, MonetizationEventStatus, MonetizationPolicyDecision, MonetizationPolicyDecisionStatus, MonetizationProviderAccount, MonetizationProviderAccountStatus, MonetizationSyncRun, MonetizationSyncRunStatus, withWorkspaceContext } from '@adverse/database';
+import { AffiliateAccount, AffiliateCampaign, AffiliateClick, AffiliateCommission, AffiliateConversion, AffiliateLink, AffiliatePayout, AffiliateProgram, AffiliateSettlementStatus, AppDataSource, MonetizationAttribution, MonetizationAttributionStatus, MonetizationEvent, MonetizationEventStatus, MonetizationPolicyDecision, MonetizationPolicyDecisionStatus, MonetizationProviderAccount, MonetizationProviderAccountStatus, MonetizationSyncRun, MonetizationSyncRunStatus, withWorkspaceContext } from '@adverse/database';
 import { handleMonetizationOutboxEvent } from './monetization';
 
 async function insertWorkspace(slug: string): Promise<string> {
@@ -191,6 +191,83 @@ async function main() {
     assert.equal(postingRow.status, 'posted');
     assert.ok(postingRow.posted_at);
 
+    const portfolioId = randomUUID();
+    const assetId = randomUUID();
+    const programId = randomUUID();
+    const affiliateAccountId = randomUUID();
+    const campaignId = randomUUID();
+    const linkId = randomUUID();
+    const clickId = randomUUID();
+    const conversionId = randomUUID();
+    const commissionId = randomUUID();
+    const payoutId = randomUUID();
+    await withWorkspaceContext(AppDataSource, { workspaceId }, async (m) => {
+      await m.query(`INSERT INTO portfolios (id, workspace_id, name, slug, description) VALUES ($1,$2,$3,$4,NULL)`, [portfolioId, workspaceId, 'Affiliate Spec', `affiliate-spec-${portfolioId.slice(0, 8)}`]);
+      await m.query(`INSERT INTO assets (id, workspace_id, portfolio_id, name, slug, type, status) VALUES ($1,$2,$3,$4,$5,'blog','draft')`, [assetId, workspaceId, portfolioId, 'Affiliate Spec Asset', `affiliate-asset-${assetId.slice(0, 8)}`]);
+      await m.getRepository(AffiliateProgram).insert({ id: programId, workspaceId, providerKey: 'partner-network', externalProgramId: `program-${programId}`, name: 'Spec Program', status: 'draft', config: {}, secretRef: null, metadata: {}, deletedAt: null } as any);
+      await m.getRepository(AffiliateAccount).insert({ id: affiliateAccountId, workspaceId, programId, providerAccountId: null, name: 'Spec Affiliate Account', status: 'draft', config: {}, secretRef: null, metadata: {}, deletedAt: null } as any);
+      await m.getRepository(AffiliateCampaign).insert({ id: campaignId, workspaceId, programId, accountId: affiliateAccountId, key: `campaign-${campaignId.slice(0, 8)}`, name: 'Spec Campaign', status: 'draft', config: {}, metadata: {}, deletedAt: null } as any);
+      await m.getRepository(AffiliateLink).insert({ id: linkId, workspaceId, campaignId, assetId, key: `link-${linkId.slice(0, 8)}`, token: `tok-${linkId}`, destinationUrl: 'https://example.test/product', disclosureText: 'Affiliate disclosure', requiresDisclosure: true, rel: 'nofollow sponsored', status: 'draft', metadata: {}, deletedAt: null } as any);
+      await m.getRepository(AffiliateClick).insert({ id: clickId, workspaceId, linkId, dedupeKey: `spec-${clickId}`, providerClickId: null, occurredAt: new Date(), referrer: null, userAgentHash: null, ipHash: null, metadata: {} } as any);
+      await m.getRepository(AffiliateConversion).insert({ id: conversionId, workspaceId, linkId, clickId, providerKey: 'partner-network', providerTxId: `tx-${conversionId}`, amount: '10.0000', currency: 'USD', status: AffiliateSettlementStatus.PENDING, occurredAt: new Date(), rawPayload: {}, normalizedPayload: {}, metadata: {}, processedAt: null } as any);
+      await m.getRepository(AffiliateCommission).insert({ id: commissionId, workspaceId, conversionId, amount: '1.0000', currency: 'USD', rate: '0.1000', status: AffiliateSettlementStatus.PENDING, approvedAt: null, reversedAt: null, paidAt: null, metadata: {} } as any);
+      await m.getRepository(AffiliatePayout).insert({ id: payoutId, workspaceId, accountId: affiliateAccountId, providerKey: 'partner-network', providerTxId: `payout-${payoutId}`, amount: '1.0000', currency: 'USD', status: AffiliateSettlementStatus.PENDING, periodStart: new Date(Date.now() - 86400000), periodEnd: new Date(), metadata: {}, processedAt: null } as any);
+    });
+    const affiliateConversion = await handleMonetizationOutboxEvent({
+      eventType: 'monetization.affiliate.conversion_received',
+      workspaceId,
+      aggregateId: conversionId,
+      payload: { workspaceId, conversionId },
+    });
+    assert.equal(affiliateConversion.outcome, 'processed');
+    assert.equal(affiliateConversion.conversionId, conversionId);
+    const affiliateConversionAgain = await handleMonetizationOutboxEvent({
+      eventType: 'monetization.affiliate.conversion_received',
+      workspaceId,
+      aggregateId: conversionId,
+      payload: { workspaceId, conversionId },
+    });
+    assert.equal(affiliateConversionAgain.outcome, 'already_processed');
+    const affiliateConversionRow = (await AppDataSource.query(`SELECT processed_at FROM affiliate_conversions WHERE id=$1`, [conversionId]))[0] as { processed_at: Date | null };
+    assert.ok(affiliateConversionRow.processed_at);
+
+    const affiliatePayout = await handleMonetizationOutboxEvent({
+      eventType: 'monetization.affiliate.payout_reported',
+      workspaceId,
+      aggregateId: payoutId,
+      payload: { workspaceId, payoutId },
+    });
+    assert.equal(affiliatePayout.outcome, 'processed');
+    assert.equal(affiliatePayout.payoutId, payoutId);
+    const affiliatePayoutAgain = await handleMonetizationOutboxEvent({
+      eventType: 'monetization.affiliate.payout_reported',
+      workspaceId,
+      aggregateId: payoutId,
+      payload: { workspaceId, payoutId },
+    });
+    assert.equal(affiliatePayoutAgain.outcome, 'already_processed');
+    const affiliatePayoutRow = (await AppDataSource.query(`SELECT processed_at FROM affiliate_payouts WHERE id=$1`, [payoutId]))[0] as { processed_at: Date | null };
+    assert.ok(affiliatePayoutRow.processed_at);
+
+    const affiliateCommission = await handleMonetizationOutboxEvent({
+      eventType: 'monetization.affiliate.commission_status_requested',
+      workspaceId,
+      aggregateId: commissionId,
+      payload: { workspaceId, commissionId, status: 'approved', reason: 'spec approval' },
+    });
+    assert.equal(affiliateCommission.outcome, 'processed');
+    assert.equal(affiliateCommission.status, 'approved');
+    const affiliateCommissionAgain = await handleMonetizationOutboxEvent({
+      eventType: 'monetization.affiliate.commission_status_requested',
+      workspaceId,
+      aggregateId: commissionId,
+      payload: { workspaceId, commissionId, status: 'approved', reason: 'spec approval' },
+    });
+    assert.equal(affiliateCommissionAgain.outcome, 'already_processed');
+    const affiliateCommissionRow = (await AppDataSource.query(`SELECT status, approved_at FROM affiliate_commissions WHERE id=$1`, [commissionId]))[0] as { status: string; approved_at: Date | null };
+    assert.equal(affiliateCommissionRow.status, 'approved');
+    assert.ok(affiliateCommissionRow.approved_at);
+
     const reconciliationEventId = randomUUID();
     await withWorkspaceContext(AppDataSource, { workspaceId }, async (m) => {
       await m.getRepository(MonetizationEvent).insert({
@@ -227,6 +304,14 @@ async function main() {
       'monetization.placement_updated',
       'monetization.assessment_created',
       'monetization.assessment_reviewed',
+      'monetization.affiliate.program_created',
+      'monetization.affiliate.account_created',
+      'monetization.affiliate.campaign_created',
+      'monetization.affiliate.link_created',
+      'monetization.affiliate.click_captured',
+      'monetization.affiliate.conversion_recorded',
+      'monetization.affiliate.payout_recorded',
+      'monetization.affiliate.commission_status_changed',
     ]) {
       const result = await handleMonetizationOutboxEvent({ eventType, workspaceId, aggregateId: randomUUID(), payload: {} });
       assert.equal(result.ok, true);
@@ -240,6 +325,8 @@ async function main() {
     );
     console.log('monetization worker spec: OK');
   } finally {
+    await AppDataSource.query('DELETE FROM assets WHERE workspace_id=$1', [workspaceId]);
+    await AppDataSource.query('DELETE FROM portfolios WHERE workspace_id=$1', [workspaceId]);
     await AppDataSource.query('DELETE FROM workspaces WHERE id=$1', [workspaceId]);
     await AppDataSource.destroy();
   }
