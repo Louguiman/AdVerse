@@ -9,6 +9,7 @@ import { AppDataSource, seedWorkspaceRoles, withWorkspaceContext } from '@advers
 import { executeAgentRun } from '../../agent-runtime/src/index';
 import { handleWorkflowRunRequested } from '../../worker/src/workflows';
 import { handleMonetizationOutboxEvent } from '../../worker/src/monetization';
+import { handleAnalyticsOutboxEvent } from '../../worker/src/analytics';
 import { AppModule } from './app.module';
 import { hashPassword } from './common/auth/password';
 
@@ -1360,6 +1361,103 @@ assert.equal(activateDraft.status, 400);
     assert.equal(crossFinanceTransaction.status, 404);
     assert.equal((await req(base, '/api/v1/finance/accounts', { headers: analystAuthz })).status, 200);
     assert.equal((await req(base, '/api/v1/finance/accounts', { method:'POST', headers: analystAuthz, body: JSON.stringify({ code:`nope-${financeSuffix}`, name:'Nope', type:'asset' }) })).status, 403);
+
+    const analyticsSuffix = Date.now() + 1;
+    const analyticsMetricV1 = await req(base, '/api/v1/analytics/metric-definitions', { method:'POST', headers: authz, body: JSON.stringify({ key:`sessions-${analyticsSuffix}`, version:1, name:'Sessions', unit:'count', valueType:'number', aggregation:'sum', dimensions:['device'] }) });
+    assert.equal(analyticsMetricV1.status, 201);
+    const analyticsMetricV1Body = analyticsMetricV1.body as { id: string };
+    assert.equal((await req(base, `/api/v1/analytics/metric-definitions/${analyticsMetricV1Body.id}/activate`, { method:'POST', headers: authz })).status, 201);
+    const analyticsMetricV2 = await req(base, '/api/v1/analytics/metric-definitions', { method:'POST', headers: authz, body: JSON.stringify({ key:`sessions-${analyticsSuffix}`, version:2, name:'Sessions v2', status:'active' }) });
+    assert.equal(analyticsMetricV2.status, 201);
+    const analyticsMetricV2Body = analyticsMetricV2.body as { id: string };
+    assert.equal((await req(base, `/api/v1/analytics/metric-definitions/${analyticsMetricV2Body.id}/activate`, { method:'POST', headers: authz })).status, 201);
+    const analyticsActiveMetrics = await req(base, '/api/v1/analytics/metric-definitions?status=active', { headers: authz });
+    assert.equal(analyticsActiveMetrics.status, 200);
+    const analyticsActiveMetricsBody = analyticsActiveMetrics.body as Array<{ id: string; status: string }>;
+    assert.equal(analyticsActiveMetricsBody.length, 1);
+    assert.equal(analyticsActiveMetricsBody[0].id, analyticsMetricV2Body.id);
+    const analyticsMetricConflict = await req(base, '/api/v1/analytics/metric-definitions', { method:'POST', headers: authz, body: JSON.stringify({ key:`sessions-${analyticsSuffix}`, version:1, name:'Duplicate' }) });
+    assert.equal(analyticsMetricConflict.status, 409);
+
+    const analyticsSource = await req(base, '/api/v1/analytics/sources', { method:'POST', headers: authz, body: JSON.stringify({ key:`site-${analyticsSuffix}`, name:'Integration Site', kind:'web' }) });
+    assert.equal(analyticsSource.status, 201);
+    const analyticsSourceBody = analyticsSource.body as { id: string };
+    assert.equal((await req(base, `/api/v1/analytics/sources/${analyticsSourceBody.id}/status`, { method:'POST', headers: authz, body: JSON.stringify({ status:'active' }) })).status, 201);
+    const analyticsConnection = await req(base, '/api/v1/analytics/connections', { method:'POST', headers: authz, body: JSON.stringify({ sourceId:analyticsSourceBody.id, key:`connection-${analyticsSuffix}` }) });
+    assert.equal(analyticsConnection.status, 201);
+    const analyticsStream = await req(base, '/api/v1/analytics/streams', { method:'POST', headers: authz, body: JSON.stringify({ sourceId:analyticsSourceBody.id, key:`views-${analyticsSuffix}`, name:'Page Views', eventType:'page.view' }) });
+    assert.equal(analyticsStream.status, 201);
+    const analyticsStreamBody = analyticsStream.body as { id: string };
+    assert.equal((await req(base, `/api/v1/analytics/streams/${analyticsStreamBody.id}/status`, { method:'POST', headers: authz, body: JSON.stringify({ status:'active' }) })).status, 201);
+    const analyticsSchema = await req(base, '/api/v1/analytics/schemas', { method:'POST', headers: authz, body: JSON.stringify({ streamId:analyticsStreamBody.id, version:1, jsonSchema:{ type:'object', required:['path'] } }) });
+    assert.equal(analyticsSchema.status, 201);
+    const analyticsSchemaBody = analyticsSchema.body as { id: string };
+    assert.equal((await req(base, `/api/v1/analytics/schemas/${analyticsSchemaBody.id}/activate`, { method:'POST', headers: authz })).status, 201);
+
+    const analyticsNoConsent = await req(base, '/api/v1/analytics/events', { method:'POST', headers: authz, body: JSON.stringify({ eventId:`evt-no-consent-${analyticsSuffix}`, sourceId:analyticsSourceBody.id, streamId:analyticsStreamBody.id, payload:{ path:'/no-consent' } }) });
+    assert.equal(analyticsNoConsent.status, 400);
+    const analyticsSensitive = await req(base, '/api/v1/analytics/events', { method:'POST', headers: authz, body: JSON.stringify({ eventId:`evt-sensitive-${analyticsSuffix}`, sourceId:analyticsSourceBody.id, streamId:analyticsStreamBody.id, consentGranted:true, payload:{ email:'user@example.com' } }) });
+    assert.equal(analyticsSensitive.status, 400);
+    const analyticsEvent = await req(base, '/api/v1/analytics/events', { method:'POST', headers: authz, body: JSON.stringify({
+      eventId:`evt-analytics-${analyticsSuffix}`, dedupeKey:`dedupe-analytics-${analyticsSuffix}`,
+      sourceId:analyticsSourceBody.id, streamId:analyticsStreamBody.id, schemaId:analyticsSchemaBody.id,
+      assetId:monAssetBody.id, occurredAt:new Date().toISOString(), consentRequired:true, consentGranted:true,
+      payload:{ path:'/analytics', value:42 },
+    }) });
+    assert.equal(analyticsEvent.status, 201);
+    const analyticsEventBody = analyticsEvent.body as { id: string; status: string };
+    assert.equal(analyticsEventBody.status, 'validated');
+    const analyticsEventDuplicate = await req(base, '/api/v1/analytics/events', { method:'POST', headers: authz, body: JSON.stringify({ eventId:`evt-analytics-${analyticsSuffix}`, streamId:analyticsStreamBody.id, consentGranted:true, payload:{ path:'/analytics' } }) });
+    assert.equal(analyticsEventDuplicate.status, 201);
+    assert.equal((analyticsEventDuplicate.body as { id: string }).id, analyticsEventBody.id);
+    const analyticsBatchedEvent = await req(base, '/api/v1/analytics/events', { method:'POST', headers: authz, body: JSON.stringify({
+      eventId:`evt-batch-${analyticsSuffix}`, dedupeKey:`dedupe-batch-${analyticsSuffix}`,
+      sourceId:analyticsSourceBody.id, streamId:analyticsStreamBody.id, schemaId:analyticsSchemaBody.id,
+      consentGranted:true, payload:{ path:'/batch', value:7 },
+    }) });
+    assert.equal(analyticsBatchedEvent.status, 201);
+
+    const analyticsJob = await req(base, '/api/v1/analytics/ingestion-jobs', { method:'POST', headers: authz, body: JSON.stringify({ idempotencyKey:`analytics-job-${analyticsSuffix}`, sourceId:analyticsSourceBody.id, streamId:analyticsStreamBody.id }) });
+    assert.equal(analyticsJob.status, 201);
+    const analyticsJobBody = analyticsJob.body as { id: string };
+    const analyticsJobDuplicate = await req(base, '/api/v1/analytics/ingestion-jobs', { method:'POST', headers: authz, body: JSON.stringify({ idempotencyKey:`analytics-job-${analyticsSuffix}`, sourceId:analyticsSourceBody.id, streamId:analyticsStreamBody.id }) });
+    assert.equal(analyticsJobDuplicate.status, 201);
+    assert.equal((analyticsJobDuplicate.body as { id: string }).id, analyticsJobBody.id);
+
+    const analyticsEventProcessed = await handleAnalyticsOutboxEvent({ eventType:'analytics.event_received', workspaceId, aggregateId:analyticsEventBody.id, payload:{ workspaceId, eventId:analyticsEventBody.id } });
+    assert.equal(analyticsEventProcessed.outcome, 'processed');
+    const analyticsEventProcessedAgain = await handleAnalyticsOutboxEvent({ eventType:'analytics.event_received', workspaceId, aggregateId:analyticsEventBody.id, payload:{ workspaceId, eventId:analyticsEventBody.id } });
+    assert.equal(analyticsEventProcessedAgain.outcome, 'already_processed');
+    const analyticsJobProcessed = await handleAnalyticsOutboxEvent({ eventType:'analytics.ingestion_requested', workspaceId, aggregateId:analyticsJobBody.id, payload:{ workspaceId, jobId:analyticsJobBody.id } });
+    assert.equal(analyticsJobProcessed.outcome, 'processed');
+    assert.equal(analyticsJobProcessed.status, 'succeeded');
+    const analyticsJobProcessedAgain = await handleAnalyticsOutboxEvent({ eventType:'analytics.ingestion_requested', workspaceId, aggregateId:analyticsJobBody.id, payload:{ workspaceId, jobId:analyticsJobBody.id } });
+    assert.equal(analyticsJobProcessedAgain.outcome, 'already_processed');
+
+    const analyticsJobFetched = await req(base, `/api/v1/analytics/ingestion-jobs/${analyticsJobBody.id}`, { headers: authz });
+    assert.equal(analyticsJobFetched.status, 200);
+    const analyticsJobFetchedBody = analyticsJobFetched.body as { status: string; recordsReceived: number; recordsAccepted: number };
+    assert.equal(analyticsJobFetchedBody.status, 'succeeded');
+    assert.equal(analyticsJobFetchedBody.recordsReceived, 1);
+    assert.equal(analyticsJobFetchedBody.recordsAccepted, 1);
+    const analyticsEventsList = await req(base, `/api/v1/analytics/events?streamId=${analyticsStreamBody.id}`, { headers: authz });
+    assert.equal(analyticsEventsList.status, 200);
+    const analyticsEventsListBody = analyticsEventsList.body as Array<{ id: string; status: string; normalizedPayload: Record<string, unknown> }>;
+    assert.equal(analyticsEventsListBody.length, 2);
+    assert.ok(analyticsEventsListBody.every((event) => event.status === 'processed'));
+    assert.equal(analyticsEventsListBody.find((event) => event.id === analyticsEventBody.id)?.normalizedPayload.eventId, `evt-analytics-${analyticsSuffix}`);
+    const analyticsOutboxRows = await ds.query(`SELECT event_type FROM outbox_events WHERE workspace_id=$1 AND event_type LIKE 'analytics.%'`, [workspaceId]) as Array<{ event_type: string }>;
+    const analyticsOutboxTypes = analyticsOutboxRows.map((row) => row.event_type);
+    assert.equal(analyticsOutboxTypes.includes('analytics.metric_definition_activated'), true);
+    assert.equal(analyticsOutboxTypes.includes('analytics.ingestion_requested'), true);
+    assert.equal(analyticsOutboxTypes.includes('analytics.ingestion_completed'), true);
+    assert.equal(analyticsOutboxTypes.includes('analytics.event_processed'), true);
+
+    assert.equal((await req(base, '/api/v1/analytics/sources', { headers: authz2 })).status, 200);
+    assert.equal(((await req(base, '/api/v1/analytics/sources', { headers: authz2 })).body as unknown[]).length, 0);
+    assert.equal((await req(base, '/api/v1/analytics/connections', { method:'POST', headers: authz2, body: JSON.stringify({ sourceId:analyticsSourceBody.id, key:`cross-${analyticsSuffix}` }) })).status, 404);
+    assert.equal((await req(base, '/api/v1/analytics/sources', { headers: analystAuthz })).status, 200);
+    assert.equal((await req(base, '/api/v1/analytics/sources', { method:'POST', headers: analystAuthz, body: JSON.stringify({ key:`nope-${analyticsSuffix}`, name:'Nope', kind:'web' }) })).status, 403);
 
     // logout
     const logout = await req(base, '/api/v1/auth/logout', {

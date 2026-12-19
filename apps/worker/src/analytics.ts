@@ -1,0 +1,200 @@
+import { In } from 'typeorm';
+import {
+  AppDataSource,
+  AuditLog,
+  AnalyticsEventEnvelope,
+  AnalyticsEventStatus,
+  AnalyticsIngestionError,
+  AnalyticsIngestionJob,
+  AnalyticsIngestionJobStatus,
+  OutboxEvent,
+  withWorkspaceContext,
+} from '@adverse/database';
+
+type IngestionRequestedInput = { workspaceId: string; jobId: string };
+type EventReceivedInput = { workspaceId: string; eventId: string };
+
+const ACKNOWLEDGED_EVENT_TYPES = new Set([
+  'analytics.metric_definition_created',
+  'analytics.metric_definition_activated',
+  'analytics.source_created',
+  'analytics.source_status_changed',
+  'analytics.connection_created',
+  'analytics.stream_created',
+  'analytics.stream_status_changed',
+  'analytics.schema_created',
+  'analytics.schema_activated',
+  'analytics.ingestion_completed',
+  'analytics.event_processed',
+]);
+
+function normalizeEvent(event: AnalyticsEventEnvelope): Record<string, unknown> {
+  if (Object.keys(event.normalizedPayload ?? {}).length > 0) return event.normalizedPayload;
+  return {
+    ...event.payload,
+    eventId: event.eventId,
+    streamId: event.streamId,
+    sourceId: event.sourceId,
+    schemaId: event.schemaId,
+    occurredAt: event.occurredAt.toISOString(),
+  };
+}
+
+export async function handleAnalyticsIngestionRequested(input: IngestionRequestedInput): Promise<{ ok: true; jobId: string; status: string; alreadyProcessed: boolean; recordsAccepted?: number; recordsRejected?: number }> {
+  if (!AppDataSource.isInitialized) await AppDataSource.initialize();
+  return withWorkspaceContext(AppDataSource, { workspaceId: input.workspaceId }, async (m) => {
+    const jobs = m.getRepository(AnalyticsIngestionJob);
+    const job = await jobs.findOne({ where: { id: input.jobId, workspaceId: input.workspaceId } as any });
+    if (!job) throw new Error(`Analytics ingestion job not found: ${input.jobId}`);
+    if (job.status === AnalyticsIngestionJobStatus.SUCCEEDED || job.status === AnalyticsIngestionJobStatus.FAILED) {
+      return { ok: true as const, jobId: job.id, status: job.status, alreadyProcessed: true };
+    }
+    job.status = AnalyticsIngestionJobStatus.RUNNING;
+    job.startedAt = new Date();
+    await jobs.save(job);
+    try {
+      const events = await m.getRepository(AnalyticsEventEnvelope).find({
+        where: {
+          workspaceId: input.workspaceId,
+          status: In([AnalyticsEventStatus.RECEIVED, AnalyticsEventStatus.VALIDATED]),
+          ...(job.streamId ? { streamId: job.streamId } : {}),
+        } as any,
+        order: { occurredAt: 'ASC' },
+      });
+      let recordsAccepted = 0;
+      let recordsRejected = 0;
+      for (const event of events) {
+        if (event.status === AnalyticsEventStatus.REJECTED) {
+          recordsRejected += 1;
+          continue;
+        }
+        event.status = AnalyticsEventStatus.PROCESSED;
+        event.processedAt = new Date();
+        event.normalizedPayload = normalizeEvent(event);
+        await m.getRepository(AnalyticsEventEnvelope).save(event);
+        recordsAccepted += 1;
+        await m.getRepository(OutboxEvent).insert({
+          workspaceId: input.workspaceId,
+          eventType: 'analytics.event_processed',
+          aggregateType: 'analytics_event_envelope',
+          aggregateId: event.id,
+          payload: { workspaceId: input.workspaceId, eventId: event.id, jobId: job.id, externalEventId: event.eventId },
+        } as any);
+      }
+      job.status = AnalyticsIngestionJobStatus.SUCCEEDED;
+      job.finishedAt = new Date();
+      job.recordsReceived = events.length;
+      job.recordsAccepted = recordsAccepted;
+      job.recordsRejected = recordsRejected;
+      await jobs.save(job);
+      await m.getRepository(AuditLog).insert({
+        workspaceId: input.workspaceId,
+        actorId: null,
+        action: 'analytics.ingestion_completed',
+        resourceType: 'analytics_ingestion_job',
+        resourceId: job.id,
+        metadata: { recordsReceived: events.length, recordsAccepted, recordsRejected } as any,
+      } as any);
+      await m.getRepository(OutboxEvent).insert({
+        workspaceId: input.workspaceId,
+        eventType: 'analytics.ingestion_completed',
+        aggregateType: 'analytics_ingestion_job',
+        aggregateId: job.id,
+        payload: { workspaceId: input.workspaceId, jobId: job.id, recordsReceived: events.length, recordsAccepted, recordsRejected },
+      } as any);
+      return { ok: true as const, jobId: job.id, status: job.status, alreadyProcessed: false, recordsAccepted, recordsRejected };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      job.status = AnalyticsIngestionJobStatus.FAILED;
+      job.finishedAt = new Date();
+      job.errorMessage = message;
+      await jobs.save(job);
+      await m.getRepository(AnalyticsIngestionError).insert({
+        workspaceId: input.workspaceId, jobId: job.id, eventKey: `job:${job.id}`,
+        message, payload: {}, metadata: {},
+      });
+      throw error;
+    }
+  });
+}
+
+export async function handleAnalyticsEventReceived(input: EventReceivedInput): Promise<{ ok: true; eventId: string; status: string; alreadyProcessed: boolean; outcome: 'processed' | 'already_processed' | 'rejected' }> {
+  if (!AppDataSource.isInitialized) await AppDataSource.initialize();
+  return withWorkspaceContext(AppDataSource, { workspaceId: input.workspaceId }, async (m) => {
+    const repository = m.getRepository(AnalyticsEventEnvelope);
+    const event = await repository.findOne({ where: { id: input.eventId, workspaceId: input.workspaceId } as any });
+    if (!event) throw new Error(`Analytics event not found: ${input.eventId}`);
+    if (event.status === AnalyticsEventStatus.PROCESSED) {
+      return { ok: true as const, eventId: event.id, status: event.status, alreadyProcessed: true, outcome: 'already_processed' as const };
+    }
+    if (event.status === AnalyticsEventStatus.REJECTED) {
+      return { ok: true as const, eventId: event.id, status: event.status, alreadyProcessed: false, outcome: 'rejected' as const };
+    }
+    event.status = AnalyticsEventStatus.PROCESSED;
+    event.processedAt = new Date();
+    event.normalizedPayload = normalizeEvent(event);
+    const saved = await repository.save(event);
+    await m.getRepository(AuditLog).insert({
+      workspaceId: input.workspaceId,
+      actorId: null,
+      action: 'analytics.event_processed',
+      resourceType: 'analytics_event_envelope',
+      resourceId: saved.id,
+      metadata: { eventId: saved.eventId, streamId: saved.streamId } as any,
+    } as any);
+    await m.getRepository(OutboxEvent).insert({
+      workspaceId: input.workspaceId,
+      eventType: 'analytics.event_processed',
+      aggregateType: 'analytics_event_envelope',
+      aggregateId: saved.id,
+      payload: { workspaceId: input.workspaceId, eventId: saved.id, externalEventId: saved.eventId },
+    } as any);
+    return { ok: true as const, eventId: saved.id, status: saved.status, alreadyProcessed: false, outcome: 'processed' as const };
+  });
+}
+
+export type AnalyticsDispatchInput = {
+  eventType: string;
+  workspaceId: string;
+  aggregateId: string;
+  payload?: Record<string, unknown>;
+};
+
+export type AnalyticsDispatchResult = {
+  ok: true;
+  outcome: 'processed' | 'already_processed' | 'acknowledged' | 'rejected';
+  eventType: string;
+  eventId?: string;
+  jobId?: string;
+  status?: string;
+};
+
+export async function handleAnalyticsOutboxEvent(input: AnalyticsDispatchInput): Promise<AnalyticsDispatchResult> {
+  const payload = input.payload ?? {};
+  if (input.eventType === 'analytics.ingestion_requested') {
+    const jobId = typeof payload.jobId === 'string' ? payload.jobId : input.aggregateId;
+    const result = await handleAnalyticsIngestionRequested({ workspaceId: input.workspaceId, jobId });
+    return {
+      ok: true,
+      outcome: result.alreadyProcessed ? 'already_processed' : 'processed',
+      eventType: input.eventType,
+      jobId: result.jobId,
+      status: result.status,
+    };
+  }
+  if (input.eventType === 'analytics.event_received') {
+    const eventId = typeof payload.eventId === 'string' ? payload.eventId : input.aggregateId;
+    const result = await handleAnalyticsEventReceived({ workspaceId: input.workspaceId, eventId });
+    return {
+      ok: true,
+      outcome: result.outcome,
+      eventType: input.eventType,
+      eventId: result.eventId,
+      status: result.status,
+    };
+  }
+  if (ACKNOWLEDGED_EVENT_TYPES.has(input.eventType)) {
+    return { ok: true, outcome: 'acknowledged', eventType: input.eventType };
+  }
+  throw new Error(`Unsupported analytics outbox event: ${input.eventType}`);
+}

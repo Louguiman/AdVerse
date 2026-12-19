@@ -24,7 +24,8 @@
     "test:usage-cost-backfill": "ts-node --transpile-only src/usage-cost-backfill.spec.ts",
     "test:duplicate-usage-cleanup": "ts-node --transpile-only src/usage-duplicate-cleanup.spec.ts",
     "test:routes": "ts-node --transpile-only src/queues/routes.spec.ts",
-    "test:monetization": "ts-node --transpile-only src/monetization.spec.ts"
+    "test:monetization": "ts-node --transpile-only src/monetization.spec.ts",
+    "test:analytics": "ts-node --transpile-only src/analytics.spec.ts"
   },
   "dependencies": {
     "@adverse/agent-graph": "workspace:*",

@@ -123,7 +123,7 @@
 
 ### Phase 6 — Analytics & Portfolio Intelligence (P2, Sprints 22-26, Module 06)
 **Goal:** explain performance and drive decisions.
-- [ ] P6.1 Foundation: versioned metric catalogue, source/connection/stream/schema registries, canonical event envelope, ingestion metadata/errors/jobs, permissions.
+- [x] P6.1 Foundation: versioned metric catalogue, source/connection/stream/schema registries, canonical event envelope, ingestion metadata/errors/jobs, permissions.
 - [ ] P6.2 SDK + ingestion: `@adverse/analytics-sdk` (consent-aware, no PII/sensitive form values/secrets); collector validation/dedupe/rate-limit/schema versioning; Postgres aggregates first; add ClickHouse only at measured volume/latency threshold.
 - [ ] P6.3 Integrations/reporting: Search Console + GA4 (optional), monetization/finance/ops feeds; asset/portfolio dashboards (audience/acquisition/search/content/revenue/financial/ops); consistent filters; no arbitrary SQL.
 - [ ] P6.4 Intelligence: asset performance score (components+confidence+data completeness), evidence-backed lifecycle states, content performance/refresh candidates, anomaly rules/alerts/investigations, statistical forecasts (conservative/base/optimistic, stored assumptions/outcomes).

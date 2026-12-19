@@ -8,6 +8,7 @@ export const QUEUES = {
   agentRuns: 'agent-runs',
   workflowRuns: 'workflow-runs',
   monetizationSync: 'monetization-sync',
+  analyticsIngestion: 'analytics-ingestion',
 } as const;
 
 export function queueForEvent(eventType: string): string {
@@ -19,5 +20,6 @@ export function queueForEvent(eventType: string): string {
   if (eventType === 'agent.run_requested') return QUEUES.agentRuns;
   if (eventType === 'workflow.run_requested') return QUEUES.workflowRuns;
   if (eventType.startsWith('monetization.')) return QUEUES.monetizationSync;
+  if (eventType.startsWith('analytics.')) return QUEUES.analyticsIngestion;
   return QUEUES.events;
 }

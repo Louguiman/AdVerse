@@ -81,6 +81,8 @@ jobs:
         run: pnpm --filter @adverse/worker test:routes
       - name: Worker monetization tests
         run: pnpm --filter @adverse/worker test:monetization
+      - name: Worker analytics tests
+        run: pnpm --filter @adverse/worker test:analytics
       - name: AI Gateway tests
         run: pnpm --filter @adverse/ai-gateway test
       - name: Agent graph tests

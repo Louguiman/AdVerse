@@ -34,6 +34,23 @@ const monetizationEventTypes = [
   'monetization.affiliate.commission_status_changed',
 ];
 for (const eventType of monetizationEventTypes) assert.equal(queueForEvent(eventType), QUEUES.monetizationSync);
+
+const analyticsEventTypes = [
+  'analytics.metric_definition_created',
+  'analytics.metric_definition_activated',
+  'analytics.source_created',
+  'analytics.source_status_changed',
+  'analytics.connection_created',
+  'analytics.stream_created',
+  'analytics.stream_status_changed',
+  'analytics.schema_created',
+  'analytics.schema_activated',
+  'analytics.ingestion_requested',
+  'analytics.ingestion_completed',
+  'analytics.event_received',
+  'analytics.event_processed',
+];
+for (const eventType of analyticsEventTypes) assert.equal(queueForEvent(eventType), QUEUES.analyticsIngestion);
 assert.equal(queueForEvent('unknown.event'), QUEUES.events);
 
 console.log('routes spec: OK');

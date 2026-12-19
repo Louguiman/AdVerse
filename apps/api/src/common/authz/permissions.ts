@@ -9,6 +9,7 @@ export const PERMISSIONS = {
   AGENTS_READ: 'agents.read',
   AGENTS_MANAGE: 'agents.manage',
   ANALYTICS_READ: 'analytics.read',
+  ANALYTICS_MANAGE: 'analytics.manage',
   MONETIZATION_READ: 'monetization.read',
   MONETIZATION_MANAGE: 'monetization.manage',
   FINANCE_READ: 'finance.read',
