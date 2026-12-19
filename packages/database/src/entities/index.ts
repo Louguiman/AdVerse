@@ -73,3 +73,11 @@ export { MonetizationPlacement } from './monetization/monetization-placement.ent
 export { MonetizationSyncRun } from './monetization/monetization-sync-run.entity';
 export { MonetizationPolicyDecision } from './monetization/monetization-policy-decision.entity';
 export { MonetizationAttribution } from './monetization/monetization-attribution.entity';
+export { AffiliateProgram } from './monetization/affiliate-program.entity';
+export { AffiliateAccount } from './monetization/affiliate-account.entity';
+export { AffiliateCampaign } from './monetization/affiliate-campaign.entity';
+export { AffiliateLink } from './monetization/affiliate-link.entity';
+export { AffiliateClick } from './monetization/affiliate-click.entity';
+export { AffiliateConversion } from './monetization/affiliate-conversion.entity';
+export { AffiliateCommission } from './monetization/affiliate-commission.entity';
+export { AffiliatePayout } from './monetization/affiliate-payout.entity';

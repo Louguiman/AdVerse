@@ -251,3 +251,10 @@ export enum MonetizationAttributionStatus {
   POSTED = 'posted',
   REJECTED = 'rejected',
 }
+
+export enum AffiliateSettlementStatus {
+  PENDING = 'pending',
+  APPROVED = 'approved',
+  REVERSED = 'reversed',
+  PAID = 'paid',
+}

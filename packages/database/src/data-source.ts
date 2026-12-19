@@ -69,6 +69,14 @@ import { MonetizationPlacement } from './entities/monetization/monetization-plac
 import { MonetizationSyncRun } from './entities/monetization/monetization-sync-run.entity';
 import { MonetizationPolicyDecision } from './entities/monetization/monetization-policy-decision.entity';
 import { MonetizationAttribution } from './entities/monetization/monetization-attribution.entity';
+import { AffiliateProgram } from './entities/monetization/affiliate-program.entity';
+import { AffiliateAccount } from './entities/monetization/affiliate-account.entity';
+import { AffiliateCampaign } from './entities/monetization/affiliate-campaign.entity';
+import { AffiliateLink } from './entities/monetization/affiliate-link.entity';
+import { AffiliateClick } from './entities/monetization/affiliate-click.entity';
+import { AffiliateConversion } from './entities/monetization/affiliate-conversion.entity';
+import { AffiliateCommission } from './entities/monetization/affiliate-commission.entity';
+import { AffiliatePayout } from './entities/monetization/affiliate-payout.entity';
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) {
@@ -145,6 +153,14 @@ export const AppDataSource = new DataSource({
     MonetizationSyncRun,
     MonetizationPolicyDecision,
     MonetizationAttribution,
+    AffiliateProgram,
+    AffiliateAccount,
+    AffiliateCampaign,
+    AffiliateLink,
+    AffiliateClick,
+    AffiliateConversion,
+    AffiliateCommission,
+    AffiliatePayout,
   ],
   migrations: ['src/migrations/*.ts'],
   migrationsTableName: 'typeorm_migrations',

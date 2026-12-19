@@ -5,6 +5,14 @@ export { MonetizationPlacement } from './entities/monetization/monetization-plac
 export { MonetizationSyncRun } from './entities/monetization/monetization-sync-run.entity';
 export { MonetizationPolicyDecision } from './entities/monetization/monetization-policy-decision.entity';
 export { MonetizationAttribution } from './entities/monetization/monetization-attribution.entity';
+export { AffiliateProgram } from './entities/monetization/affiliate-program.entity';
+export { AffiliateAccount } from './entities/monetization/affiliate-account.entity';
+export { AffiliateCampaign } from './entities/monetization/affiliate-campaign.entity';
+export { AffiliateLink } from './entities/monetization/affiliate-link.entity';
+export { AffiliateClick } from './entities/monetization/affiliate-click.entity';
+export { AffiliateConversion } from './entities/monetization/affiliate-conversion.entity';
+export { AffiliateCommission } from './entities/monetization/affiliate-commission.entity';
+export { AffiliatePayout } from './entities/monetization/affiliate-payout.entity';
 export * from './data-source';
 export * from './naming/snake-case.strategy';
 export * from './seeds/system-roles.seed';
