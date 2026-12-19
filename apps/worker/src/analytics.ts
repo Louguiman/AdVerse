@@ -4,6 +4,8 @@ import {
   AuditLog,
   AnalyticsAggregate,
   AnalyticsEventEnvelope,
+  AnalyticsExternalReportRun,
+  AnalyticsExternalReportRunStatus,
   AnalyticsEventStatus,
   AnalyticsIngestionError,
   AnalyticsIngestionJob,
@@ -15,6 +17,7 @@ import {
 
 type IngestionRequestedInput = { workspaceId: string; jobId: string };
 type EventReceivedInput = { workspaceId: string; eventId: string };
+type ExternalReportRequestedInput = { workspaceId: string; runId: string };
 
 const ACKNOWLEDGED_EVENT_TYPES = new Set([
   'analytics.metric_definition_created',
@@ -28,6 +31,7 @@ const ACKNOWLEDGED_EVENT_TYPES = new Set([
   'analytics.schema_activated',
   'analytics.ingestion_completed',
   'analytics.event_processed',
+  'analytics.external_report_completed',
 ]);
 
 function normalizeEvent(event: AnalyticsEventEnvelope): Record<string, unknown> {
@@ -186,6 +190,52 @@ export async function handleAnalyticsEventReceived(input: EventReceivedInput): P
   });
 }
 
+export async function handleAnalyticsExternalReportRequested(input: ExternalReportRequestedInput): Promise<{ ok: true; runId: string; status: string; alreadyProcessed: boolean }> {
+  if (!AppDataSource.isInitialized) await AppDataSource.initialize();
+  return withWorkspaceContext(AppDataSource, { workspaceId: input.workspaceId }, async (m) => {
+    const repository = m.getRepository(AnalyticsExternalReportRun);
+    const run = await repository.findOne({ where: { id: input.runId, workspaceId: input.workspaceId } as any });
+    if (!run) throw new Error(`Analytics external report run not found: ${input.runId}`);
+    const terminal = [
+      AnalyticsExternalReportRunStatus.SUCCEEDED,
+      AnalyticsExternalReportRunStatus.FAILED,
+      AnalyticsExternalReportRunStatus.ADAPTER_PENDING,
+    ];
+    if (terminal.includes(run.status)) return { ok: true as const, runId: run.id, status: run.status, alreadyProcessed: true };
+    run.status = AnalyticsExternalReportRunStatus.RUNNING;
+    run.startedAt = new Date();
+    await repository.save(run);
+    try {
+      run.status = AnalyticsExternalReportRunStatus.ADAPTER_PENDING;
+      run.finishedAt = new Date();
+      run.payload = { adapter: 'pending', reason: 'No external provider adapter configured' };
+      const saved = await repository.save(run);
+      await m.getRepository(AuditLog).insert({
+        workspaceId: input.workspaceId,
+        actorId: null,
+        action: 'analytics.external_report_completed',
+        resourceType: 'analytics_external_report_run',
+        resourceId: saved.id,
+        metadata: { providerKey: saved.providerKey, feedKind: saved.feedKind, status: saved.status } as any,
+      } as any);
+      await m.getRepository(OutboxEvent).insert({
+        workspaceId: input.workspaceId,
+        eventType: 'analytics.external_report_completed',
+        aggregateType: 'analytics_external_report_run',
+        aggregateId: saved.id,
+        payload: { workspaceId: input.workspaceId, runId: saved.id, status: saved.status },
+      } as any);
+      return { ok: true as const, runId: saved.id, status: saved.status, alreadyProcessed: false };
+    } catch (error) {
+      run.status = AnalyticsExternalReportRunStatus.FAILED;
+      run.finishedAt = new Date();
+      run.errorMessage = error instanceof Error ? error.message : String(error);
+      await repository.save(run);
+      throw error;
+    }
+  });
+}
+
 export type AnalyticsDispatchInput = {
   eventType: string;
   workspaceId: string;
@@ -199,6 +249,7 @@ export type AnalyticsDispatchResult = {
   eventType: string;
   eventId?: string;
   jobId?: string;
+  runId?: string;
   status?: string;
 };
 
@@ -223,6 +274,17 @@ export async function handleAnalyticsOutboxEvent(input: AnalyticsDispatchInput):
       outcome: result.outcome,
       eventType: input.eventType,
       eventId: result.eventId,
+      status: result.status,
+    };
+  }
+  if (input.eventType === 'analytics.external_report_requested') {
+    const runId = typeof payload.runId === 'string' ? payload.runId : input.aggregateId;
+    const result = await handleAnalyticsExternalReportRequested({ workspaceId: input.workspaceId, runId });
+    return {
+      ok: true,
+      outcome: result.alreadyProcessed ? 'already_processed' : 'processed',
+      eventType: input.eventType,
+      runId: result.runId,
       status: result.status,
     };
   }

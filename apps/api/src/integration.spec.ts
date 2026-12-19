@@ -1386,6 +1386,7 @@ assert.equal(activateDraft.status, 400);
     assert.equal((await req(base, `/api/v1/analytics/sources/${analyticsSourceBody.id}/status`, { method:'POST', headers: authz, body: JSON.stringify({ status:'active' }) })).status, 201);
     const analyticsConnection = await req(base, '/api/v1/analytics/connections', { method:'POST', headers: authz, body: JSON.stringify({ sourceId:analyticsSourceBody.id, key:`connection-${analyticsSuffix}` }) });
     assert.equal(analyticsConnection.status, 201);
+    const analyticsConnectionBody = analyticsConnection.body as { id: string };
     const analyticsStream = await req(base, '/api/v1/analytics/streams', { method:'POST', headers: authz, body: JSON.stringify({ sourceId:analyticsSourceBody.id, key:`views-${analyticsSuffix}`, name:'Page Views', eventType:'page.view' }) });
     assert.equal(analyticsStream.status, 201);
     const analyticsStreamBody = analyticsStream.body as { id: string };
@@ -1523,6 +1524,50 @@ assert.equal(activateDraft.status, 400);
     assert.equal(aggregatesBody[0].eventsCount, 2);
     assert.equal((await req(base, '/api/v1/analytics/collector', { method:'POST', headers: authz2, body: JSON.stringify({ events:[] }) })).status, 400);
     assert.equal((await req(base, '/api/v1/analytics/collector', { method:'POST', headers: analystAuthz, body: JSON.stringify({ events:[] }) })).status, 403);
+
+    const reportWindowStart = new Date(Date.now() - 365 * 24 * 60 * 60 * 1000).toISOString();
+    const reportWindowEnd = new Date(Date.now() + 60 * 1000).toISOString();
+    const feeds = await req(base, '/api/v1/analytics/feeds', { headers: authz });
+    assert.equal(feeds.status, 200);
+    assert.equal((feeds.body as unknown[]).length, 7);
+    const assetDashboard = await req(base, `/api/v1/analytics/dashboards/asset?assetId=${monAssetBody.id}&feed=audience&windowStart=${encodeURIComponent(reportWindowStart)}&windowEnd=${encodeURIComponent(reportWindowEnd)}`, { headers: authz });
+    assert.equal(assetDashboard.status, 200);
+    const assetDashboardBody = assetDashboard.body as { requestKey: string; scope: string; feeds: { audience: { events: number; streams: number } } };
+    assert.equal(assetDashboardBody.scope, 'asset');
+    assert.ok(assetDashboardBody.feeds.audience.events >= 1);
+    const snapshot = await req(base, `/api/v1/analytics/report-snapshots/${assetDashboardBody.requestKey}`, { headers: authz });
+    assert.equal(snapshot.status, 200);
+    assert.equal((snapshot.body as { requestKey: string }).requestKey, assetDashboardBody.requestKey);
+    const portfolioDashboard = await req(base, `/api/v1/analytics/dashboards/portfolio?portfolioId=${portfolioBody.id}&feed=revenue&windowStart=${encodeURIComponent(reportWindowStart)}&windowEnd=${encodeURIComponent(reportWindowEnd)}`, { headers: authz });
+    assert.equal(portfolioDashboard.status, 200);
+    const portfolioDashboardBody = portfolioDashboard.body as { scope: string; feeds: { revenue: unknown[] } };
+    assert.equal(portfolioDashboardBody.scope, 'portfolio');
+    assert.ok(Array.isArray(portfolioDashboardBody.feeds.revenue));
+    assert.equal((await req(base, `/api/v1/analytics/dashboards/asset?windowStart=${encodeURIComponent(reportWindowStart)}&windowEnd=${encodeURIComponent(reportWindowEnd)}`, { headers: authz })).status, 400);
+    const externalReportRun = await req(base, '/api/v1/analytics/external-report-runs', { method:'POST', headers: authz, body: JSON.stringify({
+      connectionId:analyticsConnectionBody.id, providerKey:'mock-search', feedKind:'search',
+      windowStart:reportWindowStart, windowEnd:reportWindowEnd,
+    }) });
+    assert.equal(externalReportRun.status, 201);
+    const externalReportRunBody = externalReportRun.body as { id: string; deduped: boolean };
+    assert.equal(externalReportRunBody.deduped, false);
+    const externalReportRunDuplicate = await req(base, '/api/v1/analytics/external-report-runs', { method:'POST', headers: authz, body: JSON.stringify({
+      connectionId:analyticsConnectionBody.id, providerKey:'mock-search', feedKind:'search',
+      windowStart:reportWindowStart, windowEnd:reportWindowEnd,
+    }) });
+    assert.equal(externalReportRunDuplicate.status, 201);
+    assert.equal((externalReportRunDuplicate.body as { deduped: boolean }).deduped, true);
+    const externalReportProcessed = await handleAnalyticsOutboxEvent({ eventType:'analytics.external_report_requested', workspaceId, aggregateId:externalReportRunBody.id, payload:{ workspaceId, runId:externalReportRunBody.id } });
+    assert.equal(externalReportProcessed.status, 'adapter_pending');
+    const externalReportProcessedAgain = await handleAnalyticsOutboxEvent({ eventType:'analytics.external_report_requested', workspaceId, aggregateId:externalReportRunBody.id, payload:{ workspaceId, runId:externalReportRunBody.id } });
+    assert.equal(externalReportProcessedAgain.outcome, 'already_processed');
+    const externalReportRuns = await req(base, '/api/v1/analytics/external-report-runs?feedKind=search', { headers: authz });
+    assert.equal(externalReportRuns.status, 200);
+    assert.equal(((externalReportRuns.body as Array<{ id: string }>).some((run) => run.id === externalReportRunBody.id)), true);
+    assert.equal((await req(base, '/api/v1/analytics/external-report-runs', { method:'POST', headers: analystAuthz, body: JSON.stringify({
+      connectionId:analyticsConnectionBody.id, providerKey:'unauthorized', feedKind:'search',
+      windowStart:reportWindowStart, windowEnd:reportWindowEnd,
+    }) })).status, 403);
 
     // logout
     const logout = await req(base, '/api/v1/auth/logout', {

@@ -4,6 +4,9 @@ import {
   AppDataSource,
   AnalyticsEventEnvelope,
   AnalyticsEventStatus,
+  AnalyticsConnection,
+  AnalyticsExternalReportRun,
+  AnalyticsExternalReportRunStatus,
   AnalyticsIngestionJob,
   AnalyticsIngestionJobStatus,
   AnalyticsSchema,
@@ -33,11 +36,18 @@ async function main() {
     const directEventId = randomUUID();
     const batchedEventId = randomUUID();
     const jobId = randomUUID();
+    const connectionId = randomUUID();
+    const externalRunId = randomUUID();
     await withWorkspaceContext(AppDataSource, { workspaceId }, async (m) => {
       await m.getRepository(AnalyticsSource).insert({
         id: sourceId, workspaceId, key: `source-${sourceId.slice(0, 8)}`, name: 'Spec Source',
         kind: AnalyticsSourceKind.WEB, status: AnalyticsSourceStatus.ACTIVE,
         config: {}, secretRef: null, metadata: {}, createdBy: null, deletedAt: null,
+      } as any);
+      await m.getRepository(AnalyticsConnection).insert({
+        id: connectionId, workspaceId, sourceId, key: `connection-${connectionId.slice(0, 8)}`,
+        status: AnalyticsSourceStatus.ACTIVE, config: {}, secretRef: null, lastConnectedAt: null,
+        metadata: {}, createdBy: null, deletedAt: null,
       } as any);
       await m.getRepository(AnalyticsStream).insert({
         id: streamId, workspaceId, sourceId, key: `stream-${streamId.slice(0, 8)}`, name: 'Spec Stream',
@@ -64,6 +74,12 @@ async function main() {
         status: AnalyticsIngestionJobStatus.REQUESTED, requestedAt: new Date(),
         startedAt: null, finishedAt: null, recordsReceived: 0, recordsAccepted: 0,
         recordsRejected: 0, errorMessage: null, metadata: {}, createdBy: null,
+      } as any);
+      await m.getRepository(AnalyticsExternalReportRun).insert({
+        id: externalRunId, workspaceId, connectionId, providerKey: 'mock-search',
+        feedKind: 'search', windowStart: new Date(Date.now() - 60000), windowEnd: new Date(),
+        status: AnalyticsExternalReportRunStatus.REQUESTED, recordsCount: 0,
+        payload: {}, errorMessage: null, requestedAt: new Date(), startedAt: null, finishedAt: null,
       } as any);
     });
 
@@ -111,6 +127,21 @@ async function main() {
     assert.equal(aggregateRows[0].events_count, 2);
     assert.equal(aggregateRows[0].value, '2.000000');
 
+    const externalReport = await handleAnalyticsOutboxEvent({
+      eventType: 'analytics.external_report_requested', workspaceId, aggregateId: externalRunId,
+      payload: { workspaceId, runId: externalRunId },
+    });
+    assert.equal(externalReport.outcome, 'processed');
+    assert.equal(externalReport.status, 'adapter_pending');
+    const externalReportAgain = await handleAnalyticsOutboxEvent({
+      eventType: 'analytics.external_report_requested', workspaceId, aggregateId: externalRunId,
+      payload: { workspaceId, runId: externalRunId },
+    });
+    assert.equal(externalReportAgain.outcome, 'already_processed');
+    const externalReportRow = (await AppDataSource.query(`SELECT status, payload FROM analytics_external_report_runs WHERE id=$1`, [externalRunId]))[0] as { status: string; payload: Record<string, unknown> };
+    assert.equal(externalReportRow.status, 'adapter_pending');
+    assert.equal(externalReportRow.payload.adapter, 'pending');
+
     for (const eventType of [
       'analytics.metric_definition_created',
       'analytics.metric_definition_activated',
@@ -123,6 +154,7 @@ async function main() {
       'analytics.schema_activated',
       'analytics.ingestion_completed',
       'analytics.event_processed',
+      'analytics.external_report_completed',
     ]) {
       const result = await handleAnalyticsOutboxEvent({ eventType, workspaceId, aggregateId: randomUUID(), payload: {} });
       assert.equal(result.outcome, 'acknowledged');
