@@ -345,3 +345,32 @@ export enum AnalyticsIngestionJobStatus {
   SUCCEEDED = 'succeeded',
   FAILED = 'failed',
 }
+
+export enum AnalyticsFeedKind {
+  AUDIENCE = 'audience',
+  ACQUISITION = 'acquisition',
+  SEARCH = 'search',
+  CONTENT = 'content',
+  REVENUE = 'revenue',
+  FINANCIAL = 'financial',
+  OPS = 'ops',
+}
+
+export enum AnalyticsReportScope {
+  ASSET = 'asset',
+  PORTFOLIO = 'portfolio',
+}
+
+export enum AnalyticsReportSnapshotStatus {
+  RUNNING = 'running',
+  SUCCEEDED = 'succeeded',
+  FAILED = 'failed',
+}
+
+export enum AnalyticsExternalReportRunStatus {
+  REQUESTED = 'requested',
+  RUNNING = 'running',
+  ADAPTER_PENDING = 'adapter_pending',
+  SUCCEEDED = 'succeeded',
+  FAILED = 'failed',
+}

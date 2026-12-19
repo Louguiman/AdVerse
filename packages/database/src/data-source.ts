@@ -93,6 +93,8 @@ import { AnalyticsIngestionJob } from './entities/analytics/analytics-ingestion-
 import { AnalyticsIngestionError } from './entities/analytics/analytics-ingestion-error.entity';
 import { AnalyticsCollectorRateLimit } from './entities/analytics/analytics-collector-rate-limit.entity';
 import { AnalyticsAggregate } from './entities/analytics/analytics-aggregate.entity';
+import { AnalyticsReportSnapshot } from './entities/analytics/analytics-report-snapshot.entity';
+import { AnalyticsExternalReportRun } from './entities/analytics/analytics-external-report-run.entity';
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) {
@@ -192,6 +194,8 @@ export const AppDataSource = new DataSource({
     AnalyticsIngestionError,
     AnalyticsCollectorRateLimit,
     AnalyticsAggregate,
+    AnalyticsReportSnapshot,
+    AnalyticsExternalReportRun,
   ],
   migrations: ['src/migrations/*.ts'],
   migrationsTableName: 'typeorm_migrations',

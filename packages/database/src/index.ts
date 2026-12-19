@@ -28,6 +28,8 @@ export { AnalyticsIngestionJob } from './entities/analytics/analytics-ingestion-
 export { AnalyticsIngestionError } from './entities/analytics/analytics-ingestion-error.entity';
 export { AnalyticsCollectorRateLimit } from './entities/analytics/analytics-collector-rate-limit.entity';
 export { AnalyticsAggregate } from './entities/analytics/analytics-aggregate.entity';
+export { AnalyticsReportSnapshot } from './entities/analytics/analytics-report-snapshot.entity';
+export { AnalyticsExternalReportRun } from './entities/analytics/analytics-external-report-run.entity';
 export * from './data-source';
 export * from './naming/snake-case.strategy';
 export * from './seeds/system-roles.seed';

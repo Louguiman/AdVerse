@@ -97,3 +97,5 @@ export { AnalyticsIngestionJob } from './analytics/analytics-ingestion-job.entit
 export { AnalyticsIngestionError } from './analytics/analytics-ingestion-error.entity';
 export { AnalyticsCollectorRateLimit } from './analytics/analytics-collector-rate-limit.entity';
 export { AnalyticsAggregate } from './analytics/analytics-aggregate.entity';
+export { AnalyticsReportSnapshot } from './analytics/analytics-report-snapshot.entity';
+export { AnalyticsExternalReportRun } from './analytics/analytics-external-report-run.entity';
