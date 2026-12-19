@@ -1,6 +1,7 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { DataSource, EntityManager, IsNull, QueryFailedError } from 'typeorm';
+import { BadRequestException, ConflictException, HttpException, HttpStatus, Injectable, NotFoundException } from '@nestjs/common';
+import { Between, DataSource, EntityManager, IsNull, QueryFailedError } from 'typeorm';
 import {
+  AnalyticsAggregate,
   AnalyticsConnection,
   AnalyticsEventEnvelope,
   AnalyticsEventStatus,
@@ -22,6 +23,8 @@ import {
   OutboxEvent,
   withWorkspaceContext,
 } from '@adverse/database';
+import { AnalyticsAggregateQueryDto } from './dto/analytics-aggregate-query.dto';
+import { CollectAnalyticsEventsDto } from './dto/collect-analytics-events.dto';
 import { CreateAnalyticsConnectionDto } from './dto/create-analytics-connection.dto';
 import { CreateAnalyticsIngestionJobDto } from './dto/create-analytics-ingestion-job.dto';
 import { CreateAnalyticsMetricDefinitionDto } from './dto/create-analytics-metric-definition.dto';
@@ -31,9 +34,16 @@ import { CreateAnalyticsStreamDto } from './dto/create-analytics-stream.dto';
 import { IngestAnalyticsEventDto } from './dto/ingest-analytics-event.dto';
 
 const SENSITIVE_KEYS = new Set([
-  'password', 'secret', 'token', 'authorization', 'apikey', 'api_key', 'accesskey', 'access_key',
-  'ssn', 'email', 'phone', 'dateofbirth', 'date_of_birth', 'creditcard', 'credit_card', 'cardnumber', 'card_number',
+  'password', 'secret', 'token', 'authorization', 'apikey', 'accesskey', 'privatekey',
+  'ssn', 'email', 'emailaddress', 'phone', 'phonenumber', 'address', 'ipaddress',
+  'dateofbirth', 'creditcard', 'cardnumber', 'cvv', 'iban', 'cookie', 'sessionid',
 ]);
+
+const DEFAULT_ALLOWED_KEYS = [
+  'path', 'url', 'route', 'page', 'title', 'value', 'amount', 'metrickey', 'currency',
+  'category', 'label', 'durationms', 'status', 'reason', 'device', 'country', 'language',
+  'result', 'streamkey', 'sourcekey',
+];
 
 @Injectable()
 export class AnalyticsService {
@@ -72,6 +82,48 @@ export class AnalyticsService {
       }
     };
     visit(payload);
+  }
+
+  private normalizeKey(key: string) {
+    return key.toLowerCase().replace(/[^a-z0-9]/g, '');
+  }
+
+  private looksSensitiveValue(value: string) {
+    const trimmed = value.trim();
+    return trimmed.includes('@')
+      || /^\+?\d[\d\s().-]{7,}$/.test(trimmed)
+      || /\b(?:sk|pk|ghp|AIza)[A-Za-z0-9_-]{10,}/.test(trimmed);
+  }
+
+  private sanitizeValue(value: unknown, allowed: Set<string>, depth: number): unknown {
+    if (typeof value === 'string') return this.looksSensitiveValue(value) ? undefined : value.slice(0, 256);
+    if (typeof value === 'number') return Number.isFinite(value) ? value : undefined;
+    if (typeof value === 'boolean') return value;
+    if (Array.isArray(value)) {
+      return value.slice(0, 20).map((item) => this.sanitizeValue(item, allowed, depth + 1)).filter((item) => item !== undefined);
+    }
+    if (value && typeof value === 'object' && depth < 3) {
+      return this.sanitizeObject(value as Record<string, unknown>, allowed, depth + 1);
+    }
+    return undefined;
+  }
+
+  private sanitizeObject(payload: Record<string, unknown>, allowed: Set<string>, depth: number): Record<string, unknown> {
+    const output: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(payload)) {
+      const normalized = this.normalizeKey(key);
+      if (!allowed.has(normalized) || SENSITIVE_KEYS.has(normalized)) continue;
+      const sanitized = this.sanitizeValue(value, allowed, depth);
+      if (sanitized !== undefined) output[key] = sanitized;
+    }
+    return output;
+  }
+
+  private sanitizePayload(payload: Record<string, unknown>, allowedKeys?: unknown) {
+    const keys = Array.isArray(allowedKeys)
+      ? allowedKeys.filter((key): key is string => typeof key === 'string')
+      : DEFAULT_ALLOWED_KEYS;
+    return this.sanitizeObject(payload, new Set(keys.map((key) => this.normalizeKey(key))), 0);
   }
 
   listMetricDefinitions(workspaceId: string, status?: AnalyticsMetricStatus) {
@@ -357,6 +409,99 @@ export class AnalyticsService {
         where: { workspaceId, ...(status ? { status } : {}), ...(streamId ? { streamId } : {}) } as any,
         order: { occurredAt: 'DESC' },
       }),
+    );
+  }
+
+  collectEvents(workspaceId: string, dto: CollectAnalyticsEventsDto, actorId?: string) {
+    return withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (m) => {
+      const envelopes = m.getRepository(AnalyticsEventEnvelope);
+      const results: Array<{ eventId: string; status: string; id?: string }> = [];
+      let accepted = 0;
+      let ignored = 0;
+      let deduped = 0;
+      for (const event of dto.events) {
+        const source = await m.getRepository(AnalyticsSource).findOne({ where: { workspaceId, key: event.sourceKey, deletedAt: IsNull() } as any });
+        if (!source) {
+          ignored += 1;
+          results.push({ eventId: event.eventId, status: 'ignored' });
+          continue;
+        }
+        const stream = await m.getRepository(AnalyticsStream).findOne({ where: { workspaceId, sourceId: source.id, key: event.streamKey, deletedAt: IsNull() } as any });
+        if (!stream || stream.status !== AnalyticsStreamStatus.ACTIVE) {
+          ignored += 1;
+          results.push({ eventId: event.eventId, status: 'ignored' });
+          continue;
+        }
+        const schema = await m.getRepository(AnalyticsSchema).findOne({ where: { workspaceId, streamId: stream.id, version: event.schemaVersion, status: AnalyticsSchemaStatus.ACTIVE } as any });
+        if (!schema) {
+          ignored += 1;
+          results.push({ eventId: event.eventId, status: 'ignored' });
+          continue;
+        }
+        const category = typeof stream.config?.consentCategory === 'string' ? stream.config.consentCategory : 'analytics';
+        if (event.consent?.[category] !== true) {
+          ignored += 1;
+          results.push({ eventId: event.eventId, status: 'ignored' });
+          continue;
+        }
+        const rateLimitValue = source.config?.rateLimitPerMinute ?? stream.config?.rateLimitPerMinute ?? 100;
+        const rateLimit = typeof rateLimitValue === 'number' && Number.isFinite(rateLimitValue) ? rateLimitValue : 100;
+        const windowStart = new Date(Math.floor(Date.now() / 60000) * 60000);
+        const rateRows = await m.query(`
+          INSERT INTO analytics_collector_rate_limits (id, workspace_id, source_id, window_start, event_count)
+          VALUES (uuid_generate_v4(), $1, $2, $3, 1)
+          ON CONFLICT (workspace_id, source_id, window_start)
+          DO UPDATE SET event_count = analytics_collector_rate_limits.event_count + 1, updated_at = now()
+          RETURNING event_count
+        `, [workspaceId, source.id, windowStart]) as Array<{ event_count: string | number }>;
+        if (Number(rateRows[0].event_count) > rateLimit) throw new HttpException('Analytics collector rate limit exceeded', HttpStatus.TOO_MANY_REQUESTS);
+        const dedupeKey = event.dedupeKey ?? event.eventId;
+        const existing = await envelopes.findOne({ where: { workspaceId, eventId: event.eventId } as any });
+        if (existing) {
+          deduped += 1;
+          results.push({ eventId: event.eventId, status: 'deduped', id: existing.id });
+          continue;
+        }
+        const duplicate = await envelopes.findOne({ where: { workspaceId, streamId: stream.id, dedupeKey } as any });
+        if (duplicate) {
+          deduped += 1;
+          results.push({ eventId: event.eventId, status: 'deduped', id: duplicate.id });
+          continue;
+        }
+        if (event.assetId) {
+          const asset = await m.getRepository(Asset).findOne({ where: { id: event.assetId, workspaceId } as any });
+          if (!asset) throw new NotFoundException('Asset not found');
+        }
+        const row = await envelopes.save({
+          workspaceId, eventId: event.eventId, sourceId: source.id, streamId: stream.id,
+          schemaId: schema.id, assetId: event.assetId ?? null, dedupeKey,
+          occurredAt: event.occurredAt ? new Date(event.occurredAt) : new Date(),
+          receivedAt: new Date(), consentRequired: true, consentGranted: true,
+          payload: this.sanitizePayload(event.payload, stream.config?.allowedKeys),
+          normalizedPayload: {}, status: AnalyticsEventStatus.VALIDATED,
+          errorMessage: null, processedAt: null, metadata: { collector: true, consentCategory: category },
+        });
+        await this.audit(m, workspaceId, actorId, 'analytics.event_collected', 'analytics_event_envelope', row.id, { eventId: row.eventId, sourceId: source.id, streamId: stream.id });
+        await this.emit(m, workspaceId, 'analytics.event_received', 'analytics_event_envelope', row.id, { workspaceId, eventId: row.id, externalEventId: row.eventId, streamId: stream.id, schemaId: schema.id });
+        accepted += 1;
+        results.push({ eventId: event.eventId, status: 'accepted', id: row.id });
+      }
+      return { accepted, ignored, deduped, results };
+    });
+  }
+
+  listAggregates(workspaceId: string, query: AnalyticsAggregateQueryDto) {
+    const where: Record<string, unknown> = { workspaceId };
+    if (query.streamId) where.streamId = query.streamId;
+    if (query.metricKey) where.metricKey = query.metricKey;
+    if (query.windowStart || query.windowEnd) {
+      where.bucketStart = Between(
+        new Date(query.windowStart ?? '1970-01-01T00:00:00.000Z'),
+        new Date(query.windowEnd ?? Date.now()),
+      );
+    }
+    return withWorkspaceContext(this.dataSource, { workspaceId }, (m) =>
+      m.getRepository(AnalyticsAggregate).find({ where: where as any, order: { bucketStart: 'ASC' } }),
     );
   }
 }

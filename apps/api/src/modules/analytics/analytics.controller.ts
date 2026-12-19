@@ -15,6 +15,8 @@ import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import type { AuthUser } from '../../common/decorators/current-user.decorator';
 import { RequirePermissions } from '../../common/decorators/require-permissions.decorator';
 import { PERMISSIONS } from '../../common/authz/permissions';
+import { AnalyticsAggregateQueryDto } from './dto/analytics-aggregate-query.dto';
+import { CollectAnalyticsEventsDto } from './dto/collect-analytics-events.dto';
 import { CreateAnalyticsMetricDefinitionDto } from './dto/create-analytics-metric-definition.dto';
 import { CreateAnalyticsSourceDto } from './dto/create-analytics-source.dto';
 import { CreateAnalyticsConnectionDto } from './dto/create-analytics-connection.dto';
@@ -138,5 +140,17 @@ export class AnalyticsController {
   @RequirePermissions(PERMISSIONS.ANALYTICS_MANAGE)
   ingestEvent(@WorkspaceId() ws: string, @CurrentUser() user: AuthUser, @Body() dto: IngestAnalyticsEventDto) {
     return this.analytics.ingestEvent(ws, dto, user.userId);
+  }
+
+  @Post('collector')
+  @RequirePermissions(PERMISSIONS.ANALYTICS_MANAGE)
+  collectEvents(@WorkspaceId() ws: string, @CurrentUser() user: AuthUser, @Body() dto: CollectAnalyticsEventsDto) {
+    return this.analytics.collectEvents(ws, dto, user.userId);
+  }
+
+  @Get('aggregates')
+  @RequirePermissions(PERMISSIONS.ANALYTICS_READ)
+  listAggregates(@WorkspaceId() ws: string, @Query() query: AnalyticsAggregateQueryDto) {
+    return this.analytics.listAggregates(ws, query);
   }
 }

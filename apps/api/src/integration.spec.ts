@@ -1373,9 +1373,10 @@ assert.equal(activateDraft.status, 400);
     assert.equal((await req(base, `/api/v1/analytics/metric-definitions/${analyticsMetricV2Body.id}/activate`, { method:'POST', headers: authz })).status, 201);
     const analyticsActiveMetrics = await req(base, '/api/v1/analytics/metric-definitions?status=active', { headers: authz });
     assert.equal(analyticsActiveMetrics.status, 200);
-    const analyticsActiveMetricsBody = analyticsActiveMetrics.body as Array<{ id: string; status: string }>;
-    assert.equal(analyticsActiveMetricsBody.length, 1);
-    assert.equal(analyticsActiveMetricsBody[0].id, analyticsMetricV2Body.id);
+    const analyticsActiveMetricsBody = analyticsActiveMetrics.body as Array<{ id: string; status: string; key: string }>;
+    const analyticsCurrentActiveMetrics = analyticsActiveMetricsBody.filter((metric) => metric.key === `sessions-${analyticsSuffix}`);
+    assert.equal(analyticsCurrentActiveMetrics.length, 1);
+    assert.equal(analyticsCurrentActiveMetrics[0].id, analyticsMetricV2Body.id);
     const analyticsMetricConflict = await req(base, '/api/v1/analytics/metric-definitions', { method:'POST', headers: authz, body: JSON.stringify({ key:`sessions-${analyticsSuffix}`, version:1, name:'Duplicate' }) });
     assert.equal(analyticsMetricConflict.status, 409);
 
@@ -1458,6 +1459,70 @@ assert.equal(activateDraft.status, 400);
     assert.equal((await req(base, '/api/v1/analytics/connections', { method:'POST', headers: authz2, body: JSON.stringify({ sourceId:analyticsSourceBody.id, key:`cross-${analyticsSuffix}` }) })).status, 404);
     assert.equal((await req(base, '/api/v1/analytics/sources', { headers: analystAuthz })).status, 200);
     assert.equal((await req(base, '/api/v1/analytics/sources', { method:'POST', headers: analystAuthz, body: JSON.stringify({ key:`nope-${analyticsSuffix}`, name:'Nope', kind:'web' }) })).status, 403);
+
+    const collectorSuffix = Date.now() + 2;
+    const collectorSource = await req(base, '/api/v1/analytics/sources', { method:'POST', headers: authz, body: JSON.stringify({ key:`collector-${collectorSuffix}`, name:'Collector Source', kind:'sdk', config:{ rateLimitPerMinute:3 } }) });
+    assert.equal(collectorSource.status, 201);
+    const collectorSourceBody = collectorSource.body as { id: string };
+    assert.equal((await req(base, `/api/v1/analytics/sources/${collectorSourceBody.id}/status`, { method:'POST', headers: authz, body: JSON.stringify({ status:'active' }) })).status, 201);
+    const collectorStream = await req(base, '/api/v1/analytics/streams', { method:'POST', headers: authz, body: JSON.stringify({
+      sourceId:collectorSourceBody.id, key:`collector-stream-${collectorSuffix}`, name:'Collector Views', eventType:'page.view',
+      config:{ metricKey:'collector_views', dimensionKey:'path', consentCategory:'analytics' },
+    }) });
+    assert.equal(collectorStream.status, 201);
+    const collectorStreamBody = collectorStream.body as { id: string };
+    assert.equal((await req(base, `/api/v1/analytics/streams/${collectorStreamBody.id}/status`, { method:'POST', headers: authz, body: JSON.stringify({ status:'active' }) })).status, 201);
+    const collectorSchema = await req(base, '/api/v1/analytics/schemas', { method:'POST', headers: authz, body: JSON.stringify({ streamId:collectorStreamBody.id, version:1, jsonSchema:{ type:'object' } }) });
+    assert.equal(collectorSchema.status, 201);
+    const collectorSchemaBody = collectorSchema.body as { id: string };
+    assert.equal((await req(base, `/api/v1/analytics/schemas/${collectorSchemaBody.id}/activate`, { method:'POST', headers: authz })).status, 201);
+
+    const collectorBatch = await req(base, '/api/v1/analytics/collector', { method:'POST', headers: authz, body: JSON.stringify({ events:[
+      { eventId:`col-a-${collectorSuffix}`, sourceKey:`collector-${collectorSuffix}`, streamKey:`collector-stream-${collectorSuffix}`, schemaVersion:1, consent:{ analytics:true }, payload:{ path:'/collector', value:'1.5', email:'user@example.com' } },
+      { eventId:`col-no-consent-${collectorSuffix}`, sourceKey:`collector-${collectorSuffix}`, streamKey:`collector-stream-${collectorSuffix}`, schemaVersion:1, consent:{ advertising:true }, payload:{ path:'/ads' } },
+      { eventId:`col-b-${collectorSuffix}`, sourceKey:`collector-${collectorSuffix}`, streamKey:`collector-stream-${collectorSuffix}`, schemaVersion:1, consent:{ analytics:true }, payload:{ path:'/collector', value:'2.5', password:'secret' } },
+    ] }) });
+    assert.equal(collectorBatch.status, 201);
+    const collectorBatchBody = collectorBatch.body as { accepted: number; ignored: number; deduped: number };
+    assert.equal(collectorBatchBody.accepted, 2);
+    assert.equal(collectorBatchBody.ignored, 1);
+    assert.equal(collectorBatchBody.deduped, 0);
+    const collectorDuplicate = await req(base, '/api/v1/analytics/collector', { method:'POST', headers: authz, body: JSON.stringify({ events:[
+      { eventId:`col-a-${collectorSuffix}`, sourceKey:`collector-${collectorSuffix}`, streamKey:`collector-stream-${collectorSuffix}`, schemaVersion:1, consent:{ analytics:true }, payload:{ path:'/collector', value:'9.9' } },
+    ] }) });
+    assert.equal(collectorDuplicate.status, 201);
+    assert.equal((collectorDuplicate.body as { deduped: number }).deduped, 1);
+    const collectorRateLimited = await req(base, '/api/v1/analytics/collector', { method:'POST', headers: authz, body: JSON.stringify({ events:[
+      { eventId:`col-rate-${collectorSuffix}`, sourceKey:`collector-${collectorSuffix}`, streamKey:`collector-stream-${collectorSuffix}`, schemaVersion:1, consent:{ analytics:true }, payload:{ path:'/rate-limited' } },
+    ] }) });
+    assert.equal(collectorRateLimited.status, 429);
+
+    const collectorJob = await req(base, '/api/v1/analytics/ingestion-jobs', { method:'POST', headers: authz, body: JSON.stringify({ idempotencyKey:`collector-job-${collectorSuffix}`, sourceId:collectorSourceBody.id, streamId:collectorStreamBody.id }) });
+    assert.equal(collectorJob.status, 201);
+    const collectorJobBody = collectorJob.body as { id: string };
+    const collectorJobProcessed = await handleAnalyticsOutboxEvent({ eventType:'analytics.ingestion_requested', workspaceId, aggregateId:collectorJobBody.id, payload:{ workspaceId, jobId:collectorJobBody.id } });
+    assert.equal(collectorJobProcessed.status, 'succeeded');
+
+    const collectorEventsList = await req(base, `/api/v1/analytics/events?streamId=${collectorStreamBody.id}`, { headers: authz });
+    assert.equal(collectorEventsList.status, 200);
+    const collectorEventsListBody = collectorEventsList.body as Array<{ eventId: string; payload: Record<string, unknown> }>;
+    assert.equal(collectorEventsListBody.length, 2);
+    const collectorEventRow = collectorEventsListBody.find((event) => event.eventId === `col-a-${collectorSuffix}`);
+    assert.ok(collectorEventRow);
+    assert.equal(collectorEventRow.payload.path, '/collector');
+    assert.equal(collectorEventRow.payload.email, undefined);
+    assert.equal(collectorEventRow.payload.password, undefined);
+
+    const aggregates = await req(base, `/api/v1/analytics/aggregates?streamId=${collectorStreamBody.id}&metricKey=collector_views`, { headers: authz });
+    assert.equal(aggregates.status, 200);
+    const aggregatesBody = aggregates.body as Array<{ metricKey: string; dimensionKey: string; value: string; eventsCount: number }>;
+    assert.equal(aggregatesBody.length, 1);
+    assert.equal(aggregatesBody[0].metricKey, 'collector_views');
+    assert.equal(aggregatesBody[0].dimensionKey, '/collector');
+    assert.equal(aggregatesBody[0].value, '4.000000');
+    assert.equal(aggregatesBody[0].eventsCount, 2);
+    assert.equal((await req(base, '/api/v1/analytics/collector', { method:'POST', headers: authz2, body: JSON.stringify({ events:[] }) })).status, 400);
+    assert.equal((await req(base, '/api/v1/analytics/collector', { method:'POST', headers: analystAuthz, body: JSON.stringify({ events:[] }) })).status, 403);
 
     // logout
     const logout = await req(base, '/api/v1/auth/logout', {

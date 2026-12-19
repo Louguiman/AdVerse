@@ -1,12 +1,14 @@
-import { In } from 'typeorm';
+import { EntityManager, In } from 'typeorm';
 import {
   AppDataSource,
   AuditLog,
+  AnalyticsAggregate,
   AnalyticsEventEnvelope,
   AnalyticsEventStatus,
   AnalyticsIngestionError,
   AnalyticsIngestionJob,
   AnalyticsIngestionJobStatus,
+  AnalyticsStream,
   OutboxEvent,
   withWorkspaceContext,
 } from '@adverse/database';
@@ -38,6 +40,35 @@ function normalizeEvent(event: AnalyticsEventEnvelope): Record<string, unknown> 
     schemaId: event.schemaId,
     occurredAt: event.occurredAt.toISOString(),
   };
+}
+
+async function applyAnalyticsAggregate(manager: EntityManager, event: AnalyticsEventEnvelope): Promise<void> {
+  if (!event.streamId) return;
+  const stream = await manager.getRepository(AnalyticsStream).findOne({ where: { id: event.streamId, workspaceId: event.workspaceId } as any });
+  if (!stream) return;
+  const config = stream.config ?? {};
+  const configuredMetric = typeof config.metricKey === 'string' && config.metricKey.length > 0 ? config.metricKey : null;
+  const payloadMetric = typeof event.payload.metricKey === 'string' && event.payload.metricKey.length > 0 ? event.payload.metricKey : null;
+  const metricKey = (configuredMetric ?? payloadMetric ?? 'events').slice(0, 80);
+  const dimensionSource = typeof config.dimensionKey === 'string' && config.dimensionKey.length > 0
+    ? event.payload[config.dimensionKey]
+    : event.payload.dimension;
+  const dimensionKey = (dimensionSource === undefined || dimensionSource === null ? 'all' : String(dimensionSource)).slice(0, 180) || 'all';
+  const rawValue = event.payload.value ?? event.payload.amount ?? 1;
+  let value = '1';
+  if (typeof rawValue === 'number' && Number.isFinite(rawValue)) value = String(rawValue);
+  else if (typeof rawValue === 'string' && /^-?\d+(?:\.\d+)?$/.test(rawValue.trim())) value = rawValue.trim();
+  const currency = typeof event.payload.currency === 'string' ? event.payload.currency.slice(0, 8) : '';
+  const bucketStart = new Date(event.occurredAt);
+  bucketStart.setUTCMinutes(0, 0, 0);
+  await manager.query(`
+    INSERT INTO analytics_aggregates (id, workspace_id, stream_id, metric_key, dimension_key, bucket_start, value, events_count, currency)
+    VALUES (uuid_generate_v4(), $1, $2, $3, $4, $5, $6::numeric, 1, $7)
+    ON CONFLICT (workspace_id, stream_id, metric_key, dimension_key, bucket_start, currency)
+    DO UPDATE SET value = analytics_aggregates.value + EXCLUDED.value,
+      events_count = analytics_aggregates.events_count + 1,
+      updated_at = now()
+  `, [event.workspaceId, event.streamId, metricKey, dimensionKey, bucketStart, value, currency]);
 }
 
 export async function handleAnalyticsIngestionRequested(input: IngestionRequestedInput): Promise<{ ok: true; jobId: string; status: string; alreadyProcessed: boolean; recordsAccepted?: number; recordsRejected?: number }> {
@@ -72,6 +103,7 @@ export async function handleAnalyticsIngestionRequested(input: IngestionRequeste
         event.processedAt = new Date();
         event.normalizedPayload = normalizeEvent(event);
         await m.getRepository(AnalyticsEventEnvelope).save(event);
+        await applyAnalyticsAggregate(m, event);
         recordsAccepted += 1;
         await m.getRepository(OutboxEvent).insert({
           workspaceId: input.workspaceId,
@@ -134,6 +166,7 @@ export async function handleAnalyticsEventReceived(input: EventReceivedInput): P
     event.processedAt = new Date();
     event.normalizedPayload = normalizeEvent(event);
     const saved = await repository.save(event);
+    await applyAnalyticsAggregate(m, saved);
     await m.getRepository(AuditLog).insert({
       workspaceId: input.workspaceId,
       actorId: null,

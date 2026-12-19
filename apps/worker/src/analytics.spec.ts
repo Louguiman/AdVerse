@@ -42,7 +42,7 @@ async function main() {
       await m.getRepository(AnalyticsStream).insert({
         id: streamId, workspaceId, sourceId, key: `stream-${streamId.slice(0, 8)}`, name: 'Spec Stream',
         eventType: 'page.view', status: AnalyticsStreamStatus.ACTIVE,
-        config: {}, metadata: {}, createdBy: null, deletedAt: null,
+        config: { metricKey: 'page_views', dimensionKey: 'path' }, metadata: {}, createdBy: null, deletedAt: null,
       } as any);
       await m.getRepository(AnalyticsSchema).insert({
         id: schemaId, workspaceId, streamId, version: 1, jsonSchema: { type: 'object' },
@@ -103,6 +103,13 @@ async function main() {
     assert.equal(jobRow.status, 'succeeded');
     assert.equal(jobRow.records_received, 1);
     assert.equal(jobRow.records_accepted, 1);
+
+    const aggregateRows = await AppDataSource.query(`SELECT metric_key, dimension_key, events_count, value::text AS value FROM analytics_aggregates WHERE workspace_id=$1`, [workspaceId]) as Array<{ metric_key: string; dimension_key: string; events_count: number; value: string }>;
+    assert.equal(aggregateRows.length, 1);
+    assert.equal(aggregateRows[0].metric_key, 'page_views');
+    assert.equal(aggregateRows[0].dimension_key, '/spec');
+    assert.equal(aggregateRows[0].events_count, 2);
+    assert.equal(aggregateRows[0].value, '2.000000');
 
     for (const eventType of [
       'analytics.metric_definition_created',
