@@ -1853,6 +1853,95 @@ assert.equal(activateDraft.status, 400);
     assert.equal(workspaceUpdate.status, 200);
     assert.equal((workspaceUpdate.body as { name: string }).name, 'Tenant Workspace Updated');
 
+    const plans = await req(base, '/api/v1/tenant/plans', { headers: tenantAuthz });
+    assert.equal(plans.status, 200);
+    const planKeys = (plans.body as Array<{ key: string }>).map((row) => row.key);
+    assert.ok(planKeys.includes('starter') && planKeys.includes('growth') && planKeys.includes('scale'));
+    const subscription = await req(base, '/api/v1/tenant/subscription', { headers: tenantAuthz });
+    assert.equal(subscription.status, 200);
+    assert.equal((subscription.body as { plan: { key: string } }).plan.key, 'starter');
+    const planSwitch = await req(base, '/api/v1/tenant/subscription', {
+      method: 'POST',
+      headers: tenantAuthz,
+      body: JSON.stringify({ planKey: 'growth' }),
+    });
+    assert.equal(planSwitch.status, 201);
+    assert.equal((planSwitch.body as { planKey: string }).planKey, 'growth');
+    const planSwitchAgain = await req(base, '/api/v1/tenant/subscription', {
+      method: 'POST',
+      headers: tenantAuthz,
+      body: JSON.stringify({ planKey: 'growth' }),
+    });
+    assert.equal((planSwitchAgain.body as { deduped: boolean }).deduped, true);
+    const subscriptionAfter = await req(base, '/api/v1/tenant/subscription', { headers: tenantAuthz });
+    assert.equal((subscriptionAfter.body as { plan: { key: string } }).plan.key, 'growth');
+    const entitlement = await req(base, '/api/v1/tenant/plans/growth/entitlements', {
+      method: 'POST',
+      headers: tenantAuthz,
+      body: JSON.stringify({ key: 'max_members', value: '2' }),
+    });
+    assert.equal(entitlement.status, 201);
+    assert.equal((entitlement.body as { value: string }).value, '2');
+    const memberOverQuota = await req(base, '/api/v1/tenant/invitations', {
+      method: 'POST',
+      headers: tenantAuthz,
+      body: JSON.stringify({ email: `over-quota-${tenantSuffix}@example.com`, roleId: customRoleBody.id }),
+    });
+    assert.equal(memberOverQuota.status, 429);
+
+    const flag = await req(base, '/api/v1/tenant/feature-flags', {
+      method: 'POST',
+      headers: tenantAuthz,
+      body: JSON.stringify({ key: `beta-console-${tenantSuffix}`, enabled: true, rollout: '1.0000' }),
+    });
+    assert.equal(flag.status, 201);
+    const flagBody = flag.body as { id: string; key: string };
+    const flags = await req(base, '/api/v1/tenant/feature-flags', { headers: tenantAuthz });
+    assert.ok((flags.body as Array<{ id: string }>).some((row) => row.id === flagBody.id));
+    const flagEvaluation = await req(base, `/api/v1/tenant/feature-flags/${flagBody.key}/evaluate`, { headers: tenantAuthz });
+    assert.equal(flagEvaluation.status, 200);
+    assert.equal((flagEvaluation.body as { enabled: boolean }).enabled, true);
+    const flagUpdate = await req(base, `/api/v1/tenant/feature-flags/${flagBody.id}`, {
+      method: 'PATCH',
+      headers: tenantAuthz,
+      body: JSON.stringify({ enabled: false }),
+    });
+    assert.equal(flagUpdate.status, 200);
+    const flagEvaluationAfter = await req(base, `/api/v1/tenant/feature-flags/${flagBody.key}/evaluate`, { headers: tenantAuthz });
+    assert.equal((flagEvaluationAfter.body as { enabled: boolean }).enabled, false);
+    const quotas = await req(base, '/api/v1/tenant/quotas', { headers: tenantAuthz });
+    assert.equal(quotas.status, 200);
+    assert.ok((quotas.body as Array<{ resourceKey: string }>).some((row) => row.resourceKey === 'api.requests'));
+
+    const scaleEntitlement = await req(base, '/api/v1/tenant/plans/scale/entitlements', {
+      method: 'POST',
+      headers: tenantAuthz,
+      body: JSON.stringify({ key: 'api_requests_per_minute', value: '2' }),
+    });
+    assert.equal(scaleEntitlement.status, 201);
+    const rateLimitWorkspace = await req(base, '/api/v1/tenant/workspaces', {
+      method: 'POST',
+      headers: tenantUserHeader,
+      body: JSON.stringify({ name: 'Rate Limit Workspace', slug: `rate-limit-ws-${tenantSuffix}` }),
+    });
+    assert.equal(rateLimitWorkspace.status, 201);
+    const rateLimitWsId = (rateLimitWorkspace.body as { workspace: { id: string } }).workspace.id;
+    const switchedRateLimit = await req(base, '/api/v1/auth/switch-workspace', {
+      method: 'POST',
+      headers: tenantUserHeader,
+      body: JSON.stringify({ workspaceId: rateLimitWsId }),
+    });
+    assert.equal(switchedRateLimit.status, 201);
+    const rateLimitAuthz = { authorization: `Bearer ${(switchedRateLimit.body as { accessToken: string }).accessToken}` };
+    const rateLimitPlanSwitch = await req(base, '/api/v1/tenant/subscription', {
+      method: 'POST',
+      headers: rateLimitAuthz,
+      body: JSON.stringify({ planKey: 'scale' }),
+    });
+    assert.equal(rateLimitPlanSwitch.status, 201);
+    assert.equal((await req(base, '/api/v1/tenant/quotas', { headers: rateLimitAuthz })).status, 200);
+    assert.equal((await req(base, '/api/v1/tenant/plans', { headers: rateLimitAuthz })).status, 429);
+
     // logout
     const logout = await req(base, '/api/v1/auth/logout', {
       method: 'POST',

@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, HttpException, HttpStatus, Injectable, NotFoundException } from '@nestjs/common';
 import { randomBytes, timingSafeEqual } from 'crypto';
 import { DataSource, EntityManager, QueryFailedError } from 'typeorm';
 import {
@@ -7,6 +7,7 @@ import {
   Organization,
   OrganizationMember,
   OrganizationRole,
+  PlanEntitlement,
   seedWorkspaceRoles,
   TenantPlan,
   TenantPlanStatus,
@@ -16,6 +17,8 @@ import {
   WorkspaceInvitation,
   WorkspaceInvitationStatus,
   WorkspaceMember,
+  WorkspaceFeatureFlag,
+  WorkspaceQuotaCounter,
   WorkspaceRole,
   WorkspaceStatus,
   WorkspaceSubscription,
@@ -34,8 +37,17 @@ import {
   SetMemberStatusDto,
   UpdateWorkspaceRoleDto,
 } from './dto/member.dto';
+import { CreateFeatureFlagDto, CreateTenantPlanDto, SetEntitlementDto, SwitchPlanDto, UpdateFeatureFlagDto } from './dto/product.dto';
 
 const PERMISSION_PATTERN = /^[a-z][a-z0-9_.-]{0,79}$/;
+
+const RESOURCE_ENTITLEMENTS: Record<string, string> = {
+  workspaces: 'max_workspaces',
+  members: 'max_members',
+  assets: 'max_assets',
+  'api.requests': 'api_requests_per_minute',
+  'agent.runs': 'agent_runs_per_month',
+};
 
 @Injectable()
 export class TenantService {
@@ -257,6 +269,7 @@ export class TenantService {
         where: { workspaceId, email: dto.email.toLowerCase(), status: WorkspaceInvitationStatus.PENDING },
       });
       if (pending) throw new ConflictException('Pending invitation already exists');
+      await this.enforceMemberLimit(manager, workspaceId);
 
       const token = randomBytes(32).toString('base64url');
       const invitation = await invitations.save(invitations.create({
@@ -440,8 +453,296 @@ export class TenantService {
     });
   }
 
+  async listPlans() {
+    return this.dataSource.transaction(async (manager) => {
+      const plans = await manager.getRepository(TenantPlan).find({ where: { status: TenantPlanStatus.ACTIVE }, order: { createdAt: 'ASC' } });
+      const entitlements = await manager.getRepository(PlanEntitlement).find({ order: { key: 'ASC' } });
+      return plans.map((plan) => ({
+        id: plan.id,
+        key: plan.key,
+        name: plan.name,
+        description: plan.description,
+        status: plan.status,
+        limits: plan.limits,
+        entitlements: entitlements
+          .filter((entitlement) => entitlement.planId === plan.id)
+          .map((entitlement) => ({ key: entitlement.key, value: entitlement.value, metadata: entitlement.metadata })),
+      }));
+    });
+  }
+
+  async createPlan(workspaceId: string, dto: CreateTenantPlanDto, userId: string) {
+    try {
+      return await withWorkspaceContext(this.dataSource, { workspaceId, userId }, async (manager) => {
+        const plans = manager.getRepository(TenantPlan);
+        const plan = await plans.save(plans.create({
+          key: dto.key,
+          name: dto.name,
+          description: dto.description ?? null,
+          status: dto.status ?? TenantPlanStatus.ACTIVE,
+          limits: dto.limits ?? {},
+          metadata: dto.metadata ?? {},
+        }));
+        await this.audit(manager, workspaceId, userId, 'tenant.plan.created', 'tenant_plan', plan.id, { key: plan.key });
+        return plan;
+      });
+    } catch (error) {
+      if (isUniqueViolation(error)) throw new ConflictException('Tenant plan key already exists');
+      throw error;
+    }
+  }
+
+  async getSubscription(workspaceId: string, userId: string) {
+    return withWorkspaceContext(this.dataSource, { workspaceId, userId }, async (manager) => {
+      const subscription = await this.findActiveSubscription(manager, workspaceId);
+      if (!subscription) return null;
+      const plan = await manager.getRepository(TenantPlan).findOne({ where: { id: subscription.planId } });
+      if (!plan) return null;
+      const entitlements = await manager.getRepository(PlanEntitlement).find({ where: { planId: plan.id }, order: { key: 'ASC' } });
+      return {
+        id: subscription.id,
+        status: subscription.status,
+        startedAt: subscription.startedAt,
+        currentPeriodEnd: subscription.currentPeriodEnd,
+        plan: { id: plan.id, key: plan.key, name: plan.name, limits: plan.limits },
+        entitlements: entitlements.map((entitlement) => ({ key: entitlement.key, value: entitlement.value, metadata: entitlement.metadata })),
+      };
+    });
+  }
+
+  async switchPlan(workspaceId: string, dto: SwitchPlanDto, userId: string) {
+    return withWorkspaceContext(this.dataSource, { workspaceId, userId }, async (manager) => {
+      const plan = await manager.getRepository(TenantPlan).findOne({
+        where: { key: dto.planKey, status: TenantPlanStatus.ACTIVE },
+      });
+      if (!plan) throw new NotFoundException('Tenant plan not found');
+
+      const subscriptions = manager.getRepository(WorkspaceSubscription);
+      const all = await subscriptions.find({ where: { workspaceId }, order: { createdAt: 'DESC' } });
+      const active = all.find((row) => row.status === WorkspaceSubscriptionStatus.ACTIVE || row.status === WorkspaceSubscriptionStatus.TRIALING);
+      if (active?.planId === plan.id) {
+        return { id: active.id, planId: plan.id, planKey: plan.key, status: active.status, deduped: true };
+      }
+      if (active) {
+        active.status = WorkspaceSubscriptionStatus.CANCELED;
+        await subscriptions.save(active);
+      }
+
+      let next = all.find((row) => row.planId === plan.id);
+      if (!next) {
+        next = subscriptions.create({
+          workspaceId,
+          planId: plan.id,
+          status: WorkspaceSubscriptionStatus.ACTIVE,
+          startedAt: new Date(),
+          currentPeriodEnd: null,
+          metadata: {},
+        });
+      } else {
+        next.status = WorkspaceSubscriptionStatus.ACTIVE;
+        next.startedAt = new Date();
+      }
+      const saved = await subscriptions.save(next);
+      await this.audit(manager, workspaceId, userId, 'tenant.subscription.changed', 'workspace_subscription', saved.id, {
+        plan: plan.key,
+      });
+      return { id: saved.id, planId: plan.id, planKey: plan.key, status: saved.status, deduped: false };
+    });
+  }
+
+  async setEntitlement(workspaceId: string, planKey: string, dto: SetEntitlementDto, userId: string) {
+    return withWorkspaceContext(this.dataSource, { workspaceId, userId }, async (manager) => {
+      const plan = await manager.getRepository(TenantPlan).findOne({ where: { key: planKey } });
+      if (!plan) throw new NotFoundException('Tenant plan not found');
+      const entitlements = manager.getRepository(PlanEntitlement);
+      let entitlement = await entitlements.findOne({ where: { planId: plan.id, key: dto.key } });
+      if (!entitlement) {
+        entitlement = entitlements.create({ planId: plan.id, key: dto.key, value: dto.value, metadata: dto.metadata ?? {} });
+      } else {
+        entitlement.value = dto.value;
+        if (dto.metadata !== undefined) entitlement.metadata = dto.metadata;
+      }
+      const saved = await entitlements.save(entitlement);
+      await this.audit(manager, workspaceId, userId, 'tenant.entitlement.changed', 'plan_entitlement', saved.id, {
+        plan: planKey,
+        key: saved.key,
+        value: saved.value,
+      });
+      return saved;
+    });
+  }
+
+  async listFeatureFlags(workspaceId: string, userId: string) {
+    return withWorkspaceContext(this.dataSource, { workspaceId, userId }, async (manager) => {
+      return manager.getRepository(WorkspaceFeatureFlag).find({ where: { workspaceId }, order: { key: 'ASC' } });
+    });
+  }
+
+  async createFeatureFlag(workspaceId: string, dto: CreateFeatureFlagDto, userId: string) {
+    try {
+      return await withWorkspaceContext(this.dataSource, { workspaceId, userId }, async (manager) => {
+        const flags = manager.getRepository(WorkspaceFeatureFlag);
+        const flag = await flags.save(flags.create({
+          workspaceId,
+          key: dto.key,
+          enabled: dto.enabled,
+          rollout: dto.rollout,
+          description: dto.description ?? null,
+          metadata: dto.metadata ?? {},
+        }));
+        await this.audit(manager, workspaceId, userId, 'tenant.feature_flag.created', 'workspace_feature_flag', flag.id, { key: flag.key });
+        return flag;
+      });
+    } catch (error) {
+      if (isUniqueViolation(error)) throw new ConflictException('Feature flag key already exists');
+      throw error;
+    }
+  }
+
+  async updateFeatureFlag(workspaceId: string, flagId: string, dto: UpdateFeatureFlagDto, userId: string) {
+    return withWorkspaceContext(this.dataSource, { workspaceId, userId }, async (manager) => {
+      const flags = manager.getRepository(WorkspaceFeatureFlag);
+      const flag = await flags.findOne({ where: { id: flagId, workspaceId } });
+      if (!flag) throw new NotFoundException('Feature flag not found');
+      if (dto.enabled !== undefined) flag.enabled = dto.enabled;
+      if (dto.rollout !== undefined) flag.rollout = dto.rollout;
+      if (dto.description !== undefined) flag.description = dto.description;
+      if (dto.metadata !== undefined) flag.metadata = dto.metadata;
+      const saved = await flags.save(flag);
+      await this.audit(manager, workspaceId, userId, 'tenant.feature_flag.updated', 'workspace_feature_flag', flagId, {});
+      return saved;
+    });
+  }
+
+  async evaluateFeatureFlag(workspaceId: string, key: string, userId: string) {
+    return withWorkspaceContext(this.dataSource, { workspaceId, userId }, async (manager) => {
+      const flag = await manager.getRepository(WorkspaceFeatureFlag).findOne({ where: { workspaceId, key } });
+      if (!flag) return { key, enabled: false, reason: 'missing' };
+      if (!flag.enabled) return { key, enabled: false, reason: 'disabled' };
+      const threshold = BigInt(rolloutToBasisPoints(flag.rollout));
+      const hash = sha256(`${workspaceId}:${key}:${userId}`).slice(0, 8);
+      const bucket = BigInt(`0x${hash}`) % 10_000n;
+      return { key, enabled: bucket < threshold, reason: 'rollout', bucket: Number(bucket), rollout: flag.rollout };
+    });
+  }
+
+  async listQuotas(workspaceId: string, userId: string) {
+    return withWorkspaceContext(this.dataSource, { workspaceId, userId }, async (manager) => {
+      const subscription = await this.findActiveSubscription(manager, workspaceId);
+      const entitlements = subscription
+        ? await manager.getRepository(PlanEntitlement).find({ where: { planId: subscription.planId } })
+        : [];
+      const counters = await manager.getRepository(WorkspaceQuotaCounter).find({ where: { workspaceId }, order: { createdAt: 'DESC' } });
+      const keys = new Set([...Object.keys(RESOURCE_ENTITLEMENTS), ...counters.map((counter) => counter.resourceKey)]);
+      return Array.from(keys).sort().map((resourceKey) => {
+        const counter = counters.find((row) => row.resourceKey === resourceKey);
+        const entitlement = entitlements.find((row) => row.key === RESOURCE_ENTITLEMENTS[resourceKey]);
+        return {
+          resourceKey,
+          used: counter?.used ?? 0,
+          limit: entitlement ? Number(entitlement.value) : (counter?.limitValue ?? null),
+          windowStart: counter?.windowStart ?? null,
+        };
+      });
+    });
+  }
+
+  async consumeQuota(workspaceId: string, resourceKey: string, amount: number, userId: string) {
+    if (!RESOURCE_ENTITLEMENTS[resourceKey]) return null;
+    return withWorkspaceContext(this.dataSource, { workspaceId, userId }, async (manager) => {
+      return this.consumeQuotaWithManager(manager, workspaceId, resourceKey, amount, userId);
+    });
+  }
+
   private async seedWorkspaceRoles(manager: EntityManager, workspaceId: string) {
     await seedWorkspaceRoles(manager, workspaceId);
+  }
+
+  private async findActiveSubscription(manager: EntityManager, workspaceId: string) {
+    const subscriptions = await manager.getRepository(WorkspaceSubscription).find({
+      where: { workspaceId },
+      order: { createdAt: 'DESC' },
+    });
+    return subscriptions.find((row) => row.status === WorkspaceSubscriptionStatus.ACTIVE || row.status === WorkspaceSubscriptionStatus.TRIALING) ?? null;
+  }
+
+  private async getEntitlement(manager: EntityManager, workspaceId: string, key: string) {
+    const rows: Array<{ value: string }> = await manager.query(
+      `SELECT e.value::text AS value
+       FROM workspace_subscriptions s
+       JOIN plan_entitlements e ON e.plan_id = s.plan_id
+       WHERE s.workspace_id = $1 AND s.status IN ('active','trialing') AND e.key = $2
+       ORDER BY s.created_at DESC
+       LIMIT 1`,
+      [workspaceId, key],
+    );
+    const value = Number(rows[0]?.value);
+    return Number.isFinite(value) && value >= 0 ? value : null;
+  }
+
+  private async enforceMemberLimit(manager: EntityManager, workspaceId: string) {
+    const limit = await this.getEntitlement(manager, workspaceId, 'max_members');
+    if (limit === null) return;
+    const rows: Array<{ count: number }> = await manager.query(
+      `SELECT count(*)::int AS count FROM workspace_members WHERE workspace_id = $1 AND status = 'active'`,
+      [workspaceId],
+    );
+    if (rows[0].count >= Math.floor(limit)) throw rateLimitError('Member quota exceeded');
+  }
+
+  private quotaWindowStart(resourceKey: string) {
+    const now = new Date();
+    if (resourceKey === 'api.requests') return new Date(Math.floor(now.getTime() / 60_000) * 60_000);
+    if (resourceKey === 'agent.runs') return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+    return new Date(0);
+  }
+
+  private async consumeQuotaWithManager(
+    manager: EntityManager,
+    workspaceId: string,
+    resourceKey: string,
+    amount: number,
+    userId: string,
+  ) {
+    const entitlementKey = RESOURCE_ENTITLEMENTS[resourceKey];
+    if (!entitlementKey) return null;
+    const entitlementValue = await this.getEntitlement(manager, workspaceId, entitlementKey);
+    if (entitlementValue === null) return null;
+    const limit = Math.floor(entitlementValue);
+    if (limit <= 0) throw rateLimitError(`${resourceKey} quota exceeded`);
+    const windowStart = this.quotaWindowStart(resourceKey);
+    const counters = manager.getRepository(WorkspaceQuotaCounter);
+    let counter = await counters.findOne({ where: { workspaceId, resourceKey, windowStart } });
+    if (!counter) {
+      try {
+        counter = await counters.save(counters.create({
+          workspaceId,
+          resourceKey,
+          windowStart,
+          used: 0,
+          limitValue: limit,
+          metadata: { actorId: userId },
+        }));
+      } catch (error) {
+        if (!isUniqueViolation(error)) throw error;
+        counter = await counters.findOne({ where: { workspaceId, resourceKey, windowStart } });
+      }
+    }
+    if (!counter) throw rateLimitError(`${resourceKey} quota exceeded`);
+    if (counter.limitValue !== limit) {
+      counter.limitValue = limit;
+      await counters.save(counter);
+    }
+    const result: unknown = await manager.query(
+      `UPDATE workspace_quota_counters
+       SET used = used + $3, updated_at = now()
+       WHERE workspace_id = $1 AND resource_key = $2 AND window_start = $4 AND used + $3 <= limit_value
+       RETURNING used, limit_value AS "limitValue"`,
+      [workspaceId, resourceKey, amount, windowStart],
+    );
+    const rows = (Array.isArray(result) && Array.isArray(result[0]) ? result[0] : result) as Array<{ used: number; limitValue: number }>;
+    if (rows.length === 0) throw rateLimitError(`${resourceKey} quota exceeded`);
+    return rows[0];
   }
 
   private async findRole(manager: EntityManager, workspaceId: string, roleId: string) {
@@ -519,6 +820,17 @@ export class TenantService {
       ipAddress: null,
     });
   }
+}
+
+function rateLimitError(message: string): HttpException {
+  return new HttpException(message, HttpStatus.TOO_MANY_REQUESTS);
+}
+
+function rolloutToBasisPoints(value: string): number {
+  const match = /^(0(?:\.(\d{1,4}))?|1(?:\.0{1,4})?)$/.exec(value);
+  if (!match) throw new BadRequestException('Invalid rollout value');
+  const whole = value.startsWith('1') ? 1 : 0;
+  return whole * 10_000 + Number((match[2] ?? '').padEnd(4, '0'));
 }
 
 function isUniqueViolation(error: unknown): boolean {

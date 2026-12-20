@@ -17,6 +17,7 @@ import {
   SetMemberStatusDto,
   UpdateWorkspaceRoleDto,
 } from './dto/member.dto';
+import { CreateFeatureFlagDto, CreateTenantPlanDto, SetEntitlementDto, SwitchPlanDto, UpdateFeatureFlagDto } from './dto/product.dto';
 
 type TenantRequest = Request & { workspacePermissions?: string[] };
 
@@ -103,5 +104,79 @@ export class TenantWorkspaceController {
     @Body() dto: UpdateWorkspaceRoleDto,
   ) {
     return this.tenant.updateRole(ws, roleId, dto, user.userId, req.workspacePermissions ?? []);
+  }
+
+  @Get('plans')
+  @RequirePermissions(PERMISSIONS.PLANS_READ)
+  listPlans() {
+    return this.tenant.listPlans();
+  }
+
+  @Post('plans')
+  @RequirePermissions(PERMISSIONS.PLANS_MANAGE)
+  createPlan(@WorkspaceId() ws: string, @CurrentUser() user: AuthUser, @Body() dto: CreateTenantPlanDto) {
+    return this.tenant.createPlan(ws, dto, user.userId);
+  }
+
+  @Get('subscription')
+  @RequirePermissions(PERMISSIONS.PLANS_READ)
+  getSubscription(@WorkspaceId() ws: string, @CurrentUser() user: AuthUser) {
+    return this.tenant.getSubscription(ws, user.userId);
+  }
+
+  @Post('subscription')
+  @RequirePermissions(PERMISSIONS.PLANS_MANAGE)
+  switchPlan(@WorkspaceId() ws: string, @CurrentUser() user: AuthUser, @Body() dto: SwitchPlanDto) {
+    return this.tenant.switchPlan(ws, dto, user.userId);
+  }
+
+  @Post('plans/:planKey/entitlements')
+  @RequirePermissions(PERMISSIONS.PLANS_MANAGE)
+  setEntitlement(
+    @WorkspaceId() ws: string,
+    @CurrentUser() user: AuthUser,
+    @Param('planKey') planKey: string,
+    @Body() dto: SetEntitlementDto,
+  ) {
+    return this.tenant.setEntitlement(ws, planKey, dto, user.userId);
+  }
+
+  @Get('feature-flags')
+  @RequirePermissions(PERMISSIONS.FLAGS_READ)
+  listFeatureFlags(@WorkspaceId() ws: string, @CurrentUser() user: AuthUser) {
+    return this.tenant.listFeatureFlags(ws, user.userId);
+  }
+
+  @Post('feature-flags')
+  @RequirePermissions(PERMISSIONS.FLAGS_MANAGE)
+  createFeatureFlag(@WorkspaceId() ws: string, @CurrentUser() user: AuthUser, @Body() dto: CreateFeatureFlagDto) {
+    return this.tenant.createFeatureFlag(ws, dto, user.userId);
+  }
+
+  @Get('feature-flags/:key/evaluate')
+  @RequirePermissions(PERMISSIONS.FLAGS_READ)
+  evaluateFeatureFlag(
+    @WorkspaceId() ws: string,
+    @CurrentUser() user: AuthUser,
+    @Param('key') key: string,
+  ) {
+    return this.tenant.evaluateFeatureFlag(ws, key, user.userId);
+  }
+
+  @Patch('feature-flags/:flagId')
+  @RequirePermissions(PERMISSIONS.FLAGS_MANAGE)
+  updateFeatureFlag(
+    @WorkspaceId() ws: string,
+    @CurrentUser() user: AuthUser,
+    @Param('flagId', ParseUUIDPipe) flagId: string,
+    @Body() dto: UpdateFeatureFlagDto,
+  ) {
+    return this.tenant.updateFeatureFlag(ws, flagId, dto, user.userId);
+  }
+
+  @Get('quotas')
+  @RequirePermissions(PERMISSIONS.PLANS_READ)
+  listQuotas(@WorkspaceId() ws: string, @CurrentUser() user: AuthUser) {
+    return this.tenant.listQuotas(ws, user.userId);
   }
 }
