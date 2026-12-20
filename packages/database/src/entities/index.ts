@@ -119,3 +119,8 @@ export { WorkspaceFeatureFlag } from './tenant/workspace-feature-flag.entity';
 export { WorkspaceQuotaCounter } from './tenant/workspace-quota-counter.entity';
 export { SupportTicket } from './tenant/support-ticket.entity';
 export { SupportTicketMessage } from './tenant/support-ticket-message.entity';
+export { BillingAccount } from './tenant/billing-account.entity';
+export { BillingInvoice } from './tenant/billing-invoice.entity';
+export { BillingInvoiceLine } from './tenant/billing-invoice-line.entity';
+export { BillingPaymentAttempt } from './tenant/billing-payment-attempt.entity';
+export { BillingDunningState } from './tenant/billing-dunning-state.entity';

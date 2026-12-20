@@ -9,6 +9,7 @@ import { handleWorkflowRunRequested } from './workflows';
 import { handleMonetizationOutboxEvent } from './monetization';
 import { handleAnalyticsOutboxEvent } from './analytics';
 import { handleTenantOutboxEvent } from './tenant';
+import { handleBillingOutboxEvent } from './billing';
 import { clearOutboxError, recordOutboxFailure } from './outbox-failures';
 import { createQueues } from './queues/create';
 import { QUEUES, queueForEvent } from './queues/routes';
@@ -142,6 +143,15 @@ async function main() {
       if (!ws) throw new Error('workspaceId required');
       const res = await handleTenantOutboxEvent({ eventType, workspaceId: ws, aggregateId, payload: p });
       console.log('[tenant]', res);
+      return res;
+    }
+
+    if (eventType.startsWith('billing.')) {
+      const p = (data.payload ?? {}) as any;
+      const ws = p.workspaceId ?? workspaceId;
+      if (!ws) throw new Error('workspaceId required');
+      const res = await handleBillingOutboxEvent({ eventType, workspaceId: ws, aggregateId, payload: p });
+      console.log('[billing]', res);
       return res;
     }
 

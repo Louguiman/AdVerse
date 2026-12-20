@@ -22,5 +22,6 @@ export function queueForEvent(eventType: string): string {
   if (eventType.startsWith('monetization.')) return QUEUES.monetizationSync;
   if (eventType.startsWith('analytics.')) return QUEUES.analyticsIngestion;
   if (eventType.startsWith('tenant.')) return QUEUES.events;
+  if (eventType.startsWith('billing.')) return QUEUES.events;
   return QUEUES.events;
 }

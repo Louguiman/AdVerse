@@ -78,6 +78,16 @@ const tenantEventTypes = [
   'tenant.support_ticket.status_changed',
 ];
 for (const eventType of tenantEventTypes) assert.equal(queueForEvent(eventType), QUEUES.events);
+
+const billingEventTypes = [
+  'billing.invoice.finalized',
+  'billing.invoice.paid',
+  'billing.invoice.voided',
+  'billing.payment.failed',
+  'billing.dunning.retry_scheduled',
+  'billing.dunning.exhausted',
+];
+for (const eventType of billingEventTypes) assert.equal(queueForEvent(eventType), QUEUES.events);
 assert.equal(queueForEvent('unknown.event'), QUEUES.events);
 
 console.log('routes spec: OK');

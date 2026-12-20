@@ -11,6 +11,7 @@ import { handleWorkflowRunRequested } from '../../worker/src/workflows';
 import { handleMonetizationOutboxEvent } from '../../worker/src/monetization';
 import { handleAnalyticsOutboxEvent } from '../../worker/src/analytics';
 import { handleTenantOutboxEvent } from '../../worker/src/tenant';
+import { handleBillingOutboxEvent } from '../../worker/src/billing';
 import { AppModule } from './app.module';
 import { hashPassword } from './common/auth/password';
 
@@ -1954,6 +1955,118 @@ assert.equal(activateDraft.status, 400);
       'tenant.support_ticket.status_changed',
     ]) {
       const result = await handleTenantOutboxEvent({ eventType, workspaceId, aggregateId: randomUUID(), payload: {} });
+      assert.equal(result.outcome, 'acknowledged');
+    }
+
+    const billingProviders = await req(base, '/api/v1/tenant/billing/providers', { headers: tenantAuthz });
+    assert.equal(billingProviders.status, 200);
+    assert.ok((billingProviders.body as Array<{ providerKey: string; eligible: boolean }>).some((row) => row.providerKey === 'manual' && row.eligible));
+    assert.equal((await req(base, '/api/v1/tenant/billing/account', { headers: tenantAuthz })).body, null);
+    const billingAccount = await req(base, '/api/v1/tenant/billing/account', {
+      method: 'POST',
+      headers: tenantAuthz,
+      body: JSON.stringify({ providerKey: 'manual', billingEmail: inviteEmail, currency: 'USD' }),
+    });
+    assert.equal(billingAccount.status, 201);
+    assert.equal((billingAccount.body as { providerKey: string; currency: string }).providerKey, 'manual');
+    assert.equal((billingAccount.body as { providerKey: string; currency: string }).currency, 'USD');
+    const billingUsage = await req(base, '/api/v1/tenant/billing/usage', { headers: tenantAuthz });
+    assert.equal(billingUsage.status, 200);
+    assert.ok((billingUsage.body as Array<{ resourceKey: string }>).some((row) => row.resourceKey === 'api.requests'));
+    assert.equal((await req(base, '/api/v1/tenant/billing/account', {
+      method: 'POST',
+      headers: tenantAuthz,
+      body: JSON.stringify({ providerKey: 'stripe' }),
+    })).status, 400);
+
+    const invoiceNumber = `INV-${tenantSuffix}`;
+    const invoice = await req(base, '/api/v1/tenant/billing/invoices', {
+      method: 'POST',
+      headers: tenantAuthz,
+      body: JSON.stringify({
+        number: invoiceNumber,
+        taxAmount: '1.500000',
+        planKey: 'growth',
+        lines: [
+          { description: 'Seats', quantity: 2, unitAmount: '10.500000' },
+          { description: 'Usage', quantity: 1, unitAmount: '5.000000' },
+        ],
+      }),
+    });
+    assert.equal(invoice.status, 201);
+    const invoiceBody = invoice.body as { id: string; status: string; subtotal: string; tax: string; total: string; amountDue: string };
+    assert.equal(invoiceBody.status, 'draft');
+    assert.equal(invoiceBody.subtotal, '26.000000');
+    assert.equal(invoiceBody.tax, '1.500000');
+    assert.equal(invoiceBody.total, '27.500000');
+    assert.equal(invoiceBody.amountDue, '27.500000');
+    const finalized = await req(base, `/api/v1/tenant/billing/invoices/${invoiceBody.id}/finalize`, { method: 'POST', headers: tenantAuthz });
+    assert.equal(finalized.status, 201);
+    assert.equal((finalized.body as { status: string }).status, 'open');
+    assert.ok((finalized.body as { providerInvoiceId: string | null }).providerInvoiceId);
+    const paid = await req(base, `/api/v1/tenant/billing/invoices/${invoiceBody.id}/pay`, { method: 'POST', headers: tenantAuthz });
+    assert.equal(paid.status, 201);
+    assert.equal((paid.body as { invoice: { status: string; amountDue: string } }).invoice.status, 'paid');
+    assert.equal((paid.body as { invoice: { status: string; amountDue: string } }).invoice.amountDue, '0.000000');
+    assert.equal((await req(base, `/api/v1/tenant/billing/invoices/${invoiceBody.id}/pay`, { method: 'POST', headers: tenantAuthz })).status, 409);
+
+    const failedInvoice = await req(base, '/api/v1/tenant/billing/invoices', {
+      method: 'POST',
+      headers: tenantAuthz,
+      body: JSON.stringify({ number: `${invoiceNumber}-2`, lines: [{ description: 'Retry', quantity: 1, unitAmount: '3.000000' }] }),
+    });
+    assert.equal(failedInvoice.status, 201);
+    const failedInvoiceId = (failedInvoice.body as { id: string }).id;
+    assert.equal((await req(base, `/api/v1/tenant/billing/invoices/${failedInvoiceId}/finalize`, { method: 'POST', headers: tenantAuthz })).status, 201);
+    const paymentFailed = await req(base, `/api/v1/tenant/billing/invoices/${failedInvoiceId}/payment-failed`, {
+      method: 'POST',
+      headers: tenantAuthz,
+      body: JSON.stringify({ failureCode: 'card_declined', failureMessage: 'Card declined' }),
+    });
+    assert.equal(paymentFailed.status, 201);
+    assert.equal((paymentFailed.body as { dunning: { status: string; stage: number } }).dunning.status, 'retrying');
+    assert.equal((paymentFailed.body as { dunning: { status: string; stage: number } }).dunning.stage, 2);
+    const dunning = await req(base, '/api/v1/tenant/billing/dunning', { headers: tenantAuthz });
+    assert.ok((dunning.body as Array<{ invoiceId: string }>).some((row) => row.invoiceId === failedInvoiceId));
+    const retried = await req(base, `/api/v1/tenant/billing/invoices/${failedInvoiceId}/retry`, { method: 'POST', headers: tenantAuthz });
+    assert.equal(retried.status, 201);
+    assert.equal((retried.body as { invoice: { status: string } }).invoice.status, 'paid');
+    assert.equal((retried.body as { dunning: { status: string } }).dunning.status, 'resolved');
+
+    const voidInvoice = await req(base, '/api/v1/tenant/billing/invoices', {
+      method: 'POST',
+      headers: tenantAuthz,
+      body: JSON.stringify({ number: `${invoiceNumber}-3`, lines: [{ description: 'Void me', quantity: 1, unitAmount: '1.000000' }] }),
+    });
+    assert.equal(voidInvoice.status, 201);
+    const voidInvoiceId = (voidInvoice.body as { id: string }).id;
+    assert.equal((await req(base, `/api/v1/tenant/billing/invoices/${voidInvoiceId}/finalize`, { method: 'POST', headers: tenantAuthz })).status, 201);
+    const voided = await req(base, `/api/v1/tenant/billing/invoices/${voidInvoiceId}/void`, { method: 'PATCH', headers: tenantAuthz, body: JSON.stringify({ reason: 'duplicate' }) });
+    assert.equal(voided.status, 200);
+    assert.equal((voided.body as { status: string }).status, 'void');
+    const billingOutbox = (await appDs.query(`SELECT event_type FROM outbox_events WHERE workspace_id=$1 AND event_type LIKE 'billing.%' ORDER BY created_at ASC`, [tenantWorkspaceBody.workspace.id])) as Array<{ event_type: string }>;
+    assert.deepEqual(billingOutbox.map((row) => row.event_type), [
+      'billing.invoice.finalized',
+      'billing.invoice.paid',
+      'billing.invoice.finalized',
+      'billing.payment.failed',
+      'billing.dunning.retry_scheduled',
+      'billing.invoice.paid',
+      'billing.invoice.finalized',
+      'billing.invoice.voided',
+    ]);
+    assert.equal((await req(base, '/api/v1/tenant/billing/invoices', { headers: authz2 })).status, 200);
+    assert.equal(((await req(base, '/api/v1/tenant/billing/invoices', { headers: authz2 })).body as unknown[]).length, 0);
+    assert.equal((await req(base, '/api/v1/tenant/billing/invoices', { headers: analystAuthz })).status, 403);
+    for (const eventType of [
+      'billing.invoice.finalized',
+      'billing.invoice.paid',
+      'billing.invoice.voided',
+      'billing.payment.failed',
+      'billing.dunning.retry_scheduled',
+      'billing.dunning.exhausted',
+    ]) {
+      const result = await handleBillingOutboxEvent({ eventType, workspaceId, aggregateId: randomUUID(), payload: {} });
       assert.equal(result.outcome, 'acknowledged');
     }
 

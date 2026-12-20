@@ -24,6 +24,7 @@ import { MonetizationModule } from './modules/monetization/monetization.module';
 import { FinanceModule } from './modules/finance/finance.module';
 import { AnalyticsModule } from './modules/analytics/analytics.module';
 import { TenantModule } from './modules/tenant/tenant.module';
+import { BillingModule } from './modules/billing/billing.module';
 import { TenantRateLimitGuard } from './common/guards/tenant-rate-limit.guard';
 import { getApiEnv } from './config/env';
 
@@ -60,6 +61,7 @@ import { getApiEnv } from './config/env';
     FinanceModule,
     AnalyticsModule,
     TenantModule,
+    BillingModule,
   ],
   providers: [{ provide: APP_GUARD, useClass: TenantRateLimitGuard }],
 })

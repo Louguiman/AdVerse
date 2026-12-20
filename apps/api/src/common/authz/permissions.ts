@@ -22,6 +22,8 @@ export const PERMISSIONS = {
   FLAGS_MANAGE: 'flags.manage',
   SUPPORT_READ: 'support.read',
   SUPPORT_MANAGE: 'support.manage',
+  BILLING_READ: 'billing.read',
+  BILLING_MANAGE: 'billing.manage',
 } as const;
 
 export type Permission = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];

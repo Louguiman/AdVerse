@@ -6,7 +6,7 @@ import type { SearchParams } from '@/lib/page';
 
 export default async function TenantAdminPage({ searchParams }: { searchParams: SearchParams }) {
   requireSession();
-  const [organizations, members, roles, invitations, plans, subscription, featureFlags, quotas, supportTickets] = await Promise.all([
+  const [organizations, members, roles, invitations, plans, subscription, featureFlags, quotas, supportTickets, billingProviders, billingUsage, billingAccount, billingInvoices, billingDunning] = await Promise.all([
     safeApiFetch<unknown>('/tenant/organizations'),
     safeApiFetch<unknown>('/tenant/members'),
     safeApiFetch<unknown>('/tenant/roles'),
@@ -16,6 +16,11 @@ export default async function TenantAdminPage({ searchParams }: { searchParams: 
     safeApiFetch<unknown>('/tenant/feature-flags'),
     safeApiFetch<unknown>('/tenant/quotas'),
     safeApiFetch<unknown>('/tenant/support/tickets'),
+    safeApiFetch<unknown>('/tenant/billing/providers'),
+    safeApiFetch<unknown>('/tenant/billing/usage'),
+    safeApiFetch<unknown>('/tenant/billing/account'),
+    safeApiFetch<unknown>('/tenant/billing/invoices'),
+    safeApiFetch<unknown>('/tenant/billing/dunning'),
   ]);
   return (
     <>
@@ -47,6 +52,21 @@ export default async function TenantAdminPage({ searchParams }: { searchParams: 
       </Panel>
       <Panel title="Support tickets" description="Support ticket queue and details">
         {supportTickets.ok ? <JsonBlock value={supportTickets.value} /> : <div className="empty">{supportTickets.error}</div>}
+      </Panel>
+      <Panel title="Billing providers" description="Eligible SaaS billing providers">
+        {billingProviders.ok ? <JsonBlock value={billingProviders.value} /> : <div className="empty">{billingProviders.error}</div>}
+      </Panel>
+      <Panel title="Billing usage" description="Workspace usage limits shared with quota enforcement">
+        {billingUsage.ok ? <JsonBlock value={billingUsage.value} /> : <div className="empty">{billingUsage.error}</div>}
+      </Panel>
+      <Panel title="Billing account" description="Workspace billing provider, currency, and status">
+        {billingAccount.ok ? <JsonBlock value={billingAccount.value} /> : <div className="empty">{billingAccount.error}</div>}
+      </Panel>
+      <Panel title="Billing invoices" description="SaaS invoices for this workspace">
+        {billingInvoices.ok ? <JsonBlock value={billingInvoices.value} /> : <div className="empty">{billingInvoices.error}</div>}
+      </Panel>
+      <Panel title="Billing dunning" description="Failed-payment retry states">
+        {billingDunning.ok ? <JsonBlock value={billingDunning.value} /> : <div className="empty">{billingDunning.error}</div>}
       </Panel>
     </>
   );

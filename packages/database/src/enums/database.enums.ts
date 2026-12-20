@@ -500,3 +500,29 @@ export enum SupportTicketPriority {
   HIGH = 'high',
   URGENT = 'urgent',
 }
+
+export enum BillingAccountStatus {
+  ACTIVE = 'active',
+  SUSPENDED = 'suspended',
+  CLOSED = 'closed',
+}
+
+export enum BillingInvoiceStatus {
+  DRAFT = 'draft',
+  OPEN = 'open',
+  PAID = 'paid',
+  VOID = 'void',
+  UNCOLLECTIBLE = 'uncollectible',
+}
+
+export enum BillingPaymentStatus {
+  PENDING = 'pending',
+  SUCCEEDED = 'succeeded',
+  FAILED = 'failed',
+}
+
+export enum BillingDunningStatus {
+  RETRYING = 'retrying',
+  EXHAUSTED = 'exhausted',
+  RESOLVED = 'resolved',
+}

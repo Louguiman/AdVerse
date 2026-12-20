@@ -115,6 +115,11 @@ import { WorkspaceFeatureFlag } from './entities/tenant/workspace-feature-flag.e
 import { WorkspaceQuotaCounter } from './entities/tenant/workspace-quota-counter.entity';
 import { SupportTicket } from './entities/tenant/support-ticket.entity';
 import { SupportTicketMessage } from './entities/tenant/support-ticket-message.entity';
+import { BillingAccount } from './entities/tenant/billing-account.entity';
+import { BillingInvoice } from './entities/tenant/billing-invoice.entity';
+import { BillingInvoiceLine } from './entities/tenant/billing-invoice-line.entity';
+import { BillingPaymentAttempt } from './entities/tenant/billing-payment-attempt.entity';
+import { BillingDunningState } from './entities/tenant/billing-dunning-state.entity';
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) {
@@ -236,6 +241,11 @@ export const AppDataSource = new DataSource({
     WorkspaceQuotaCounter,
     SupportTicket,
     SupportTicketMessage,
+    BillingAccount,
+    BillingInvoice,
+    BillingInvoiceLine,
+    BillingPaymentAttempt,
+    BillingDunningState,
   ],
   migrations: ['src/migrations/*.ts'],
   migrationsTableName: 'typeorm_migrations',
