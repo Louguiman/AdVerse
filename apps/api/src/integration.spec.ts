@@ -1717,6 +1717,142 @@ assert.equal(activateDraft.status, 400);
     }
     assert.equal((await req(base, '/api/v1/analytics/recommendations', { method:'POST', headers: analystAuthz, body: JSON.stringify({ actionType:'custom', title:'Forbidden', rationale:'x', confidence:'0.5' }) })).status, 403);
 
+    const tenantSuffix = Date.now();
+    const tenantUserHeader = { authorization: `Bearer ${loginBody.accessToken}` };
+    const organization = await req(base, '/api/v1/tenant/organizations', {
+      method: 'POST',
+      headers: tenantUserHeader,
+      body: JSON.stringify({ key: `tenant-org-${tenantSuffix}`, name: 'Tenant Org', slug: `tenant-org-${tenantSuffix}` }),
+    });
+    assert.equal(organization.status, 201);
+    const organizationBody = organization.body as { id: string; key: string };
+    assert.equal(organizationBody.key, `tenant-org-${tenantSuffix}`);
+    const organizations = await req(base, '/api/v1/tenant/organizations', { headers: tenantUserHeader });
+    assert.equal(organizations.status, 200);
+    assert.ok((organizations.body as Array<{ id: string }>).some((row) => row.id === organizationBody.id));
+    const organizationMembers = await req(base, `/api/v1/tenant/organizations/${organizationBody.id}/members`, { headers: tenantUserHeader });
+    assert.equal(organizationMembers.status, 200);
+    assert.ok((organizationMembers.body as Array<{ role: string }>).some((row) => row.role === 'owner'));
+    const organizationCross = await req(base, `/api/v1/tenant/organizations/${organizationBody.id}/members`, {
+      headers: { authorization: `Bearer ${login2Body.accessToken}` },
+    });
+    assert.equal(organizationCross.status, 404);
+
+    const tenantWorkspace = await req(base, '/api/v1/tenant/workspaces', {
+      method: 'POST',
+      headers: tenantUserHeader,
+      body: JSON.stringify({
+        name: 'Tenant Workspace',
+        slug: `tenant-ws-${tenantSuffix}`,
+        organizationId: organizationBody.id,
+      }),
+    });
+    assert.equal(tenantWorkspace.status, 201);
+    const tenantWorkspaceBody = tenantWorkspace.body as {
+      workspace: { id: string; organizationId: string };
+      role: string;
+      subscription: { plan: string };
+    };
+    assert.equal(tenantWorkspaceBody.role, 'owner');
+    assert.equal(tenantWorkspaceBody.subscription.plan, 'starter');
+    assert.equal(tenantWorkspaceBody.workspace.organizationId, organizationBody.id);
+    const organizationWorkspaces = await req(base, `/api/v1/tenant/organizations/${organizationBody.id}/workspaces`, { headers: tenantUserHeader });
+    assert.equal((organizationWorkspaces.body as Array<{ id: string }>).some((row) => row.id === tenantWorkspaceBody.workspace.id), true);
+
+    const switchedTenant = await req(base, '/api/v1/auth/switch-workspace', {
+      method: 'POST',
+      headers: tenantUserHeader,
+      body: JSON.stringify({ workspaceId: tenantWorkspaceBody.workspace.id }),
+    });
+    assert.equal(switchedTenant.status, 201);
+    const tenantAuthz = { authorization: `Bearer ${(switchedTenant.body as { accessToken: string }).accessToken}` };
+    const tenantMembers = await req(base, '/api/v1/tenant/members', { headers: tenantAuthz });
+    assert.equal(tenantMembers.status, 200);
+    assert.ok((tenantMembers.body as Array<{ role: string }>).some((row) => row.role === 'owner'));
+
+    const customRole = await req(base, '/api/v1/tenant/roles', {
+      method: 'POST',
+      headers: tenantAuthz,
+      body: JSON.stringify({ key: `reviewer-${tenantSuffix}`, name: 'Reviewer', permissions: ['workspace.read'] }),
+    });
+    assert.equal(customRole.status, 201);
+    const customRoleBody = customRole.body as { id: string; key: string; permissions: string[] };
+    assert.deepEqual(customRoleBody.permissions, ['workspace.read']);
+    const updatedRole = await req(base, `/api/v1/tenant/roles/${customRoleBody.id}`, {
+      method: 'PATCH',
+      headers: tenantAuthz,
+      body: JSON.stringify({ name: 'Reviewer Updated' }),
+    });
+    assert.equal(updatedRole.status, 200);
+    assert.equal((updatedRole.body as { name: string }).name, 'Reviewer Updated');
+    assert.equal((await req(base, '/api/v1/tenant/invitations', { method: 'POST', headers: analystAuthz, body: JSON.stringify({}) })).status, 403);
+
+    const inviteEmail = `tenant-invitee-${tenantSuffix}@example.com`;
+    const invite = await req(base, '/api/v1/tenant/invitations', {
+      method: 'POST',
+      headers: tenantAuthz,
+      body: JSON.stringify({ email: inviteEmail, roleId: customRoleBody.id, expiresInDays: 2 }),
+    });
+    assert.equal(invite.status, 201);
+    const inviteBody = invite.body as { id: string; token: string; status: string };
+    assert.equal(inviteBody.status, 'pending');
+    assert.ok(inviteBody.token.length >= 32);
+    const duplicateInvite = await req(base, '/api/v1/tenant/invitations', {
+      method: 'POST',
+      headers: tenantAuthz,
+      body: JSON.stringify({ email: inviteEmail, roleId: customRoleBody.id }),
+    });
+    assert.equal(duplicateInvite.status, 409);
+    const invitationList = await req(base, '/api/v1/tenant/invitations', { headers: tenantAuthz });
+    assert.ok((invitationList.body as Array<{ id: string }>).some((row) => row.id === inviteBody.id));
+
+    const inviteeId = randomUUID();
+    await appDs.query(`INSERT INTO users (id,email,full_name,status,email_verified_at) VALUES ($1,$2,$3,'active',now())`, [inviteeId, inviteEmail, 'Tenant Invitee']);
+    await appDs.query(`INSERT INTO auth_identities (user_id,provider,provider_subject,password_hash) VALUES ($1,'password',$2,$3)`, [inviteeId, inviteEmail, hashPassword(password2)]);
+    const inviteeLogin = await req(base, '/api/v1/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email: inviteEmail, password: password2 }),
+    });
+    assert.equal(inviteeLogin.status, 201);
+    const inviteeHeader = { authorization: `Bearer ${(inviteeLogin.body as { accessToken: string }).accessToken}` };
+    const acceptBadToken = await req(base, '/api/v1/tenant/invitations/accept', {
+      method: 'POST',
+      headers: inviteeHeader,
+      body: JSON.stringify({ workspaceId: tenantWorkspaceBody.workspace.id, invitationId: inviteBody.id, token: 'invalid-invitation-token-0000000000000000' }),
+    });
+    assert.equal(acceptBadToken.status, 403);
+    const accepted = await req(base, '/api/v1/tenant/invitations/accept', {
+      method: 'POST',
+      headers: inviteeHeader,
+      body: JSON.stringify({ workspaceId: tenantWorkspaceBody.workspace.id, invitationId: inviteBody.id, token: inviteBody.token }),
+    });
+    assert.equal(accepted.status, 201);
+    const membersAfterAccept = await req(base, '/api/v1/tenant/members', { headers: tenantAuthz });
+    assert.ok((membersAfterAccept.body as Array<{ email: string; role: string }>).some((row) => row.email === inviteEmail && row.role === customRoleBody.key));
+    const acceptedAgain = await req(base, '/api/v1/tenant/invitations/accept', {
+      method: 'POST',
+      headers: inviteeHeader,
+      body: JSON.stringify({ workspaceId: tenantWorkspaceBody.workspace.id, invitationId: inviteBody.id, token: inviteBody.token }),
+    });
+    assert.equal(acceptedAgain.status, 409);
+
+    const orgMember = await req(base, `/api/v1/tenant/organizations/${organizationBody.id}/members`, {
+      method: 'POST',
+      headers: tenantUserHeader,
+      body: JSON.stringify({ email: inviteEmail, role: 'member' }),
+    });
+    assert.equal(orgMember.status, 201);
+    const organizationMembersAfter = await req(base, `/api/v1/tenant/organizations/${organizationBody.id}/members`, { headers: tenantUserHeader });
+    assert.ok((organizationMembersAfter.body as Array<{ email: string }>).some((row) => row.email === inviteEmail));
+
+    const workspaceUpdate = await req(base, '/api/v1/tenant/workspace', {
+      method: 'PATCH',
+      headers: tenantAuthz,
+      body: JSON.stringify({ name: 'Tenant Workspace Updated' }),
+    });
+    assert.equal(workspaceUpdate.status, 200);
+    assert.equal((workspaceUpdate.body as { name: string }).name, 'Tenant Workspace Updated');
+
     // logout
     const logout = await req(base, '/api/v1/auth/logout', {
       method: 'POST',

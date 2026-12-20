@@ -22,6 +22,7 @@ import { AgentOpsModule } from './modules/agent-ops/agent-ops.module';
 import { MonetizationModule } from './modules/monetization/monetization.module';
 import { FinanceModule } from './modules/finance/finance.module';
 import { AnalyticsModule } from './modules/analytics/analytics.module';
+import { TenantModule } from './modules/tenant/tenant.module';
 import { getApiEnv } from './config/env';
 
 @Module({
@@ -56,6 +57,7 @@ import { getApiEnv } from './config/env';
     MonetizationModule,
     FinanceModule,
     AnalyticsModule,
+    TenantModule,
   ],
 })
 export class AppModule {}
