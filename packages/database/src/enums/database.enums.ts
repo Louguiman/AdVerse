@@ -532,3 +532,15 @@ export enum ApiKeyStatus {
   ACTIVE = 'active',
   REVOKED = 'revoked',
 }
+
+
+export enum WebhookEndpointStatus {
+  ACTIVE = 'active',
+  DISABLED = 'disabled',
+}
+
+export enum WebhookDeliveryStatus {
+  PENDING = 'pending',
+  SUCCEEDED = 'succeeded',
+  DEAD_LETTER = 'dead_letter',
+}

@@ -89,7 +89,7 @@ const billingEventTypes = [
 ];
 for (const eventType of billingEventTypes) assert.equal(queueForEvent(eventType), QUEUES.events);
 
-const developerEventTypes = ['developer.api_key.created', 'developer.api_key.revoked'];
+const developerEventTypes = ['developer.api_key.created', 'developer.api_key.revoked', 'developer.webhook.delivery_requested'];
 for (const eventType of developerEventTypes) assert.equal(queueForEvent(eventType), QUEUES.events);
 assert.equal(queueForEvent('unknown.event'), QUEUES.events);
 

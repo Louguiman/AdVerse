@@ -6,7 +6,7 @@ import type { SearchParams } from '@/lib/page';
 
 export default async function TenantAdminPage({ searchParams }: { searchParams: SearchParams }) {
   requireSession();
-  const [organizations, members, roles, invitations, plans, subscription, featureFlags, quotas, supportTickets, billingProviders, billingUsage, billingAccount, billingInvoices, billingDunning, developerApiKeys] = await Promise.all([
+  const [organizations, members, roles, invitations, plans, subscription, featureFlags, quotas, supportTickets, billingProviders, billingUsage, billingAccount, billingInvoices, billingDunning, developerApiKeys, developerWebhooks, developerDeliveries] = await Promise.all([
     safeApiFetch<unknown>('/tenant/organizations'),
     safeApiFetch<unknown>('/tenant/members'),
     safeApiFetch<unknown>('/tenant/roles'),
@@ -22,6 +22,8 @@ export default async function TenantAdminPage({ searchParams }: { searchParams: 
     safeApiFetch<unknown>('/tenant/billing/invoices'),
     safeApiFetch<unknown>('/tenant/billing/dunning'),
     safeApiFetch<unknown>('/developer/api-keys'),
+    safeApiFetch<unknown>('/developer/webhooks'),
+    safeApiFetch<unknown>('/developer/webhook-deliveries'),
   ]);
   return (
     <>
@@ -71,6 +73,12 @@ export default async function TenantAdminPage({ searchParams }: { searchParams: 
       </Panel>
       <Panel title="Developer API keys" description="Scoped machine credentials for this workspace">
         {developerApiKeys.ok ? <JsonBlock value={developerApiKeys.value} /> : <div className="empty">{developerApiKeys.error}</div>}
+      </Panel>
+      <Panel title="Webhook endpoints" description="Signed outbound event destinations">
+        {developerWebhooks.ok ? <JsonBlock value={developerWebhooks.value} /> : <div className="empty">{developerWebhooks.error}</div>}
+      </Panel>
+      <Panel title="Webhook deliveries" description="Outbound delivery attempts and retries">
+        {developerDeliveries.ok ? <JsonBlock value={developerDeliveries.value} /> : <div className="empty">{developerDeliveries.error}</div>}
       </Panel>
     </>
   );

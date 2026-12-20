@@ -2,6 +2,8 @@ import 'reflect-metadata';
 import 'dotenv/config';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { DataSource } from 'typeorm';
@@ -13,6 +15,7 @@ import { handleAnalyticsOutboxEvent } from '../../worker/src/analytics';
 import { handleTenantOutboxEvent } from '../../worker/src/tenant';
 import { handleBillingOutboxEvent } from '../../worker/src/billing';
 import { handleDeveloperOutboxEvent } from '../../worker/src/developer';
+import { signWebhookPayload, verifyWebhookSignature } from '../../../packages/integration-sdk/src';
 import { AppModule } from './app.module';
 import { hashPassword } from './common/auth/password';
 
@@ -2107,6 +2110,98 @@ assert.equal(activateDraft.status, 400);
     for (const eventType of ['developer.api_key.created', 'developer.api_key.revoked']) {
       const result = await handleDeveloperOutboxEvent({ eventType, workspaceId, aggregateId: randomUUID(), payload: {} });
       assert.equal(result.outcome, 'acknowledged');
+    }
+
+    process.env.DEVELOPER_WEBHOOK_SECRET_TEST = 'test-webhook-secret';
+    process.env.WEBHOOK_ALLOW_PRIVATE_URLS = 'true';
+    const receivedWebhooks: Array<{ headers: Record<string, string | string[] | undefined>; body: string }> = [];
+    let failOnce = true;
+    const webhookServer = createServer((request, response) => {
+      let body = '';
+      request.on('data', (chunk) => { body += chunk.toString(); });
+      request.on('end', () => {
+        receivedWebhooks.push({ headers: request.headers, body });
+        const shouldFail = request.url === '/fail-once' && failOnce;
+        if (shouldFail) failOnce = false;
+        response.statusCode = shouldFail ? 500 : 204;
+        response.end();
+      });
+    });
+    await new Promise<void>((resolve) => webhookServer.listen(0, '127.0.0.1', resolve));
+    webhookServer.unref();
+    const webhookPort = (webhookServer.address() as AddressInfo).port;
+    try {
+      const webhookEndpoint = await req(base, '/api/v1/developer/webhooks', {
+        method: 'POST',
+        headers: tenantAuthz,
+        body: JSON.stringify({
+          name: `webhook-${tenantSuffix}`,
+          url: `http://127.0.0.1:${webhookPort}/hook`,
+          secretRef: 'env:DEVELOPER_WEBHOOK_SECRET_TEST',
+          events: ['developer.webhook.test'],
+        }),
+      });
+      assert.equal(webhookEndpoint.status, 201);
+      const webhookEndpointId = (webhookEndpoint.body as { id: string }).id;
+      const updatedWebhook = await req(base, `/api/v1/developer/webhooks/${webhookEndpointId}`, {
+        method: 'PATCH',
+        headers: tenantAuthz,
+        body: JSON.stringify({ events: ['developer.webhook.test', 'developer.api_key.created'] }),
+      });
+      assert.equal(updatedWebhook.status, 200);
+      const testDelivery = await req(base, `/api/v1/developer/webhooks/${webhookEndpointId}/test`, { method: 'POST', headers: tenantAuthz });
+      assert.equal(testDelivery.status, 201);
+      const deliveryId = (testDelivery.body as { id: string }).id;
+      const deliveryResult = await handleDeveloperOutboxEvent({
+        eventType: 'developer.webhook.delivery_requested',
+        workspaceId: tenantWorkspaceBody.workspace.id,
+        aggregateId: deliveryId,
+        payload: { workspaceId: tenantWorkspaceBody.workspace.id, deliveryId },
+      });
+      assert.equal(deliveryResult.outcome, 'delivered');
+      assert.equal(receivedWebhooks.length, 1);
+      const timestamp = String(receivedWebhooks[0].headers['x-adverse-timestamp']);
+      const signature = String(receivedWebhooks[0].headers['x-adverse-signature']);
+      assert.equal(verifyWebhookSignature({ secret: 'test-webhook-secret', timestamp, body: receivedWebhooks[0].body, signature }), true);
+      assert.equal(verifyWebhookSignature({ secret: 'wrong-secret', timestamp, body: receivedWebhooks[0].body, signature }), false);
+      const staleTimestamp = String(Math.floor(Date.now() / 1000) - 3600);
+      const staleSignature = `v1=${signWebhookPayload('test-webhook-secret', staleTimestamp, receivedWebhooks[0].body)}`;
+      assert.equal(verifyWebhookSignature({ secret: 'test-webhook-secret', timestamp: staleTimestamp, body: receivedWebhooks[0].body, signature: staleSignature }), false);
+      const deliveries = await req(base, `/api/v1/developer/webhook-deliveries?endpointId=${webhookEndpointId}`, { headers: tenantAuthz });
+      assert.ok((deliveries.body as Array<{ id: string; status: string }>).some((row) => row.id === deliveryId && row.status === 'succeeded'));
+      const redelivery = await req(base, `/api/v1/developer/webhook-deliveries/${deliveryId}/redeliver`, { method: 'POST', headers: tenantAuthz });
+      assert.equal(redelivery.status, 201);
+      assert.notEqual((redelivery.body as { id: string }).id, deliveryId);
+
+      const retryEndpoint = await req(base, '/api/v1/developer/webhooks', {
+        method: 'POST',
+        headers: tenantAuthz,
+        body: JSON.stringify({
+          name: `retry-webhook-${tenantSuffix}`,
+          url: `http://127.0.0.1:${webhookPort}/fail-once`,
+          secretRef: 'env:DEVELOPER_WEBHOOK_SECRET_TEST',
+          events: ['developer.webhook.test'],
+        }),
+      });
+      assert.equal(retryEndpoint.status, 201);
+      const retryEndpointId = (retryEndpoint.body as { id: string }).id;
+      const retryTestDelivery = await req(base, `/api/v1/developer/webhooks/${retryEndpointId}/test`, { method: 'POST', headers: tenantAuthz });
+      assert.equal(retryTestDelivery.status, 201);
+      const retryDeliveryId = (retryTestDelivery.body as { id: string }).id;
+      const retryEvent = {
+        eventType: 'developer.webhook.delivery_requested',
+        workspaceId: tenantWorkspaceBody.workspace.id,
+        aggregateId: retryDeliveryId,
+        payload: { workspaceId: tenantWorkspaceBody.workspace.id, deliveryId: retryDeliveryId },
+      };
+      await assert.rejects(handleDeveloperOutboxEvent(retryEvent), /Webhook delivery failed/);
+      const retryRow = (await appDs.query(`SELECT status, attempts FROM webhook_deliveries WHERE id=$1`, [retryDeliveryId])) as Array<{ status: string; attempts: number }>;
+      assert.equal(retryRow[0].status, 'pending');
+      assert.equal(retryRow[0].attempts, 1);
+      const retriedDelivery = await handleDeveloperOutboxEvent(retryEvent);
+      assert.equal(retriedDelivery.outcome, 'delivered');
+    } finally {
+      await new Promise<void>((resolve) => webhookServer.close(() => resolve()));
     }
 
     const scaleEntitlement = await req(base, '/api/v1/tenant/plans/scale/entitlements', {

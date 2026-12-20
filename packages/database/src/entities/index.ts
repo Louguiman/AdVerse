@@ -125,3 +125,5 @@ export { BillingInvoiceLine } from './tenant/billing-invoice-line.entity';
 export { BillingPaymentAttempt } from './tenant/billing-payment-attempt.entity';
 export { BillingDunningState } from './tenant/billing-dunning-state.entity';
 export { ApiKey } from './tenant/api-key.entity';
+export { WebhookEndpoint } from './tenant/webhook-endpoint.entity';
+export { WebhookDelivery } from './tenant/webhook-delivery.entity';

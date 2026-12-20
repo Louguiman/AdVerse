@@ -121,6 +121,8 @@ import { BillingInvoiceLine } from './entities/tenant/billing-invoice-line.entit
 import { BillingPaymentAttempt } from './entities/tenant/billing-payment-attempt.entity';
 import { BillingDunningState } from './entities/tenant/billing-dunning-state.entity';
 import { ApiKey } from './entities/tenant/api-key.entity';
+import { WebhookEndpoint } from './entities/tenant/webhook-endpoint.entity';
+import { WebhookDelivery } from './entities/tenant/webhook-delivery.entity';
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) {
@@ -248,6 +250,8 @@ export const AppDataSource = new DataSource({
     BillingPaymentAttempt,
     BillingDunningState,
     ApiKey,
+    WebhookEndpoint,
+    WebhookDelivery,
   ],
   migrations: ['src/migrations/*.ts'],
   migrationsTableName: 'typeorm_migrations',

@@ -11,10 +11,11 @@
 
 ## Overall Progress
 - **Current phase:** Phase 7 — External Publisher Platform & SaaS (P7.3 developer platform in progress; API-key foundation complete, signed webhooks/OpenAPI/SDK/MCP authz remaining)
-- **Overall completion (rough):** 67% (foundation + OI MVP + Asset Factory + Publisher MVP + Agent Runtime foundations + monetization ingestion/webhook/placement/policy/attribution/posting/reconciliation + advertising eligibility/consent/reporting + affiliate programs/links/conversions/commissions/payouts + immutable finance ledger/recognition/cost allocation/profitability + analytics registries/canonical events/ingestion jobs/consent-aware SDK/Postgres aggregates/dashboard feeds/intelligence/experiments and human-approved recommendation decision loop + tenant productization + SaaS billing + developer API-key foundation)
+- **Overall completion (rough):** 68% (foundation + OI MVP + Asset Factory + Publisher MVP + Agent Runtime foundations + monetization ingestion/webhook/placement/policy/attribution/posting/reconciliation + advertising eligibility/consent/reporting + affiliate programs/links/conversions/commissions/payouts + immutable finance ledger/recognition/cost allocation/profitability + analytics registries/canonical events/ingestion jobs/consent-aware SDK/Postgres aggregates/dashboard feeds/intelligence/experiments and human-approved recommendation decision loop + tenant productization + SaaS billing + developer API-key/webhook foundations)
 
 ## Latest Update (2026-12-20)
-- [~] P7.3 developer API-key foundation: added workspace-RLS hashed API keys (`1730000022000`), one-time token issuance, scoped API-key auth through the existing workspace/permission guards, developer key list/create/revoke APIs, developer permissions, worker outbox routing/ack, Control Center key panel, and integration/worker coverage; signed webhooks/OpenAPI/SDK/MCP authz remain.
+- [~] P7.3 signed webhook foundation: added workspace-RLS webhook endpoints/deliveries (`1730000023000`), SSRF-safe URL validation, HMAC-SHA256 timestamped signatures, SDK verification with replay tolerance, worker delivery with retry/dead-letter updates, test/redelivery APIs, Control Center panels, and integration coverage; OpenAPI/SDK/MCP authz remain.
+- [~] P7.3 developer API-key foundation: added workspace-RLS hashed API keys (`1730000022000`), one-time token issuance, scoped API-key auth through the existing workspace/permission guards, developer key list/create/revoke APIs, developer permissions, worker outbox routing/ack, Control Center key panel, and integration/worker coverage; OpenAPI/SDK/MCP authz remain.
 - [x] P7.2 SaaS billing completion: added workspace-RLS billing accounts, invoices/lines, payment attempts, and dunning states (`1730000021000`), an eligible-provider registry with an internal manual adapter, scoped account/usage/invoice/payment/retry/void/dunning APIs, decimal-safe invoice totals, billing permissions, worker routing/ack handling, Control Center billing panels, and integration/spec coverage.
 - [x] P7.1 tenant productization completion: added org/workspace onboarding, membership/invitation/role APIs, plans/quotas/rate limits, feature flags, support ticket/message APIs, audited outbox events for tenant domain events, tenant worker routing/ack handling, integration/worker/queue coverage, and a Control Center Tenant Admin read view.
 - [x] P6.5 experiments/decision loop completion: added workspace-RLS experiment/assignment/event and recommendation/approval/execution/outcome registries (`1730000019500`), scoped experiment lifecycle/assignment/event/results APIs, evidence-backed recommendation proposal/decision/execute/outcome APIs with audit/outbox, and idempotent worker handling for `analytics.recommendation_execution_requested`; integration/API/worker/queue coverage passes.
@@ -47,7 +48,7 @@
 - [x] P3.1/P3.4 tests: provider contract spec now covers registry validation, case-insensitive selection, custom registration, capabilities and result-schema rejection; outbox spec covers event-type filter, per-workspace limit, replay idempotency, final-attempt dead-lettering, and cross-workspace isolation (same event type in another workspace is never replayed).
 - [x] P0.5 Permission-negative coverage: integration spec now verifies analyst (read-only) is allowed `agents.read` routes but denied `workspace.read` and manage routes (`portfolios/assets/agents/tools/model-policies`), plus agent registry cross-workspace 404.
 - [x] P0.1/P0.2: env validation, request-id + request logging, structured HTTP error filter, health/readiness. CI includes Postgres/Redis, migration smoke, typecheck, worker/provider/outbox/langgraph/ai-gateway/agent-graph specs, integration, publisher build+e2e, audit+secret scan.
-- [x] Verification (local): typecheck PASS (20/20); `@adverse/ai-gateway` spec PASS; `@adverse/agent-graph` spec PASS; worker provider/outbox/monetization/analytics/tenant/billing/developer/routes specs PASS; API integration PASS (`AGENT_REGISTRY_ENABLED=true`); control-center typecheck/build PASS; migrations applied through `1730000022000-CreateDeveloperApiKeys`.
+- [x] Verification (local): typecheck PASS (20/20); `@adverse/ai-gateway` spec PASS; `@adverse/agent-graph` spec PASS; worker provider/outbox/monetization/analytics/tenant/billing/developer/routes specs PASS; API integration PASS (`AGENT_REGISTRY_ENABLED=true`); control-center typecheck/build PASS; migrations applied through `1730000023000-CreateWebhookPlatform`.
 
 ## Phase Summary
 
@@ -60,11 +61,12 @@
 | P4 | Agent Runtime & Orchestration | P1 | [~] | 66% (registry/gateway/runs/tools/approvals/workflows/memory/budget-kill-switches + LangGraph/Postgres checkpointer, persisted discovery outcomes, and polling Control Center; interrupt workflows and richer eval datasets pending) |
 | P5 | Monetization & Revenue Engine | P1 | [~] | 41% (foundation + signed/idempotent ingestion + worker processing/reprocess + provider sync/policy decisions + attribution/posting/reconciliation queues + active ads placements with eligibility checks, consent-managed loader, and reporting units) |
 | P6 | Analytics & Portfolio Intelligence | P2 | [x] | 100% |
-| P7 | External Publisher Platform / SaaS | P2 | [~] | 55% (P7.1/P7.2 complete; P7.3 API-key foundation in progress, signed webhooks/OpenAPI/SDK/MCP authz remaining) |
+| P7 | External Publisher Platform / SaaS | P2 | [~] | 65% (P7.1/P7.2 complete; P7.3 API-key and signed-webhook foundations in progress, OpenAPI/SDK/MCP authz remaining) |
 | P8 | Infra, Security & Reliability | P0 parallel | [~] | 10% (local compose only) |
 
 ## Completed / Verified
 
+- [x] P7.3 signed webhook foundation: endpoint/delivery registries, SSRF-safe URLs, HMAC timestamp signatures, SDK verification/replay tolerance, worker delivery updates, and test/redelivery APIs.
 - [x] P7.3 API-key foundation: hashed scoped keys with one-time token issuance, API-key auth through workspace/permission guards, developer key APIs, worker outbox handling, and Control Center key panel.
 - [x] P7.2 SaaS billing: eligible-provider registry, workspace billing account, invoices/lines, payment attempts, dunning states, scoped APIs, worker outbox handling, and Control Center billing panels.
 - [x] P7.1 Tenant productization: org/workspace onboarding, invitations/roles, plans/quotas/rate limits, feature flags, admin console/support surfaces (API, worker outbox, integration, and Control Center).
@@ -114,7 +116,7 @@
 8. [x] P6.5 Experiments/decision loop complete: A/B lifecycle/events/results plus evidence-backed, human-approved recommendation execution/outcome tracking.
 9. [x] P7.1 Tenant productization: org/workspace onboarding, invitations/roles, plans/quotas/rate limits, feature flags, and admin console/support surfaces.
 10. [x] P7.2 SaaS billing: subscriptions (eligible provider), invoices/usage limits/dunning; separate from property monetization.
-11. [~] P7.3 Developer platform: API-key foundation complete; signed webhooks, OpenAPI/versioned API, SDK/MCP authz, and OAuth/OIDC where needed remain.
+11. [~] P7.3 Developer platform: API-key and signed-webhook foundations complete; OpenAPI/versioned API, SDK/MCP authz, and OAuth/OIDC where needed remain.
 
 ## Decision Log
 
@@ -127,6 +129,7 @@
 
 ## Recent Progress
 
+- 2026-12-20: P7.3 signed webhook foundation: added RLS-protected webhook endpoint/delivery registries, SSRF-safe URL checks, timestamped HMAC-SHA256 signing, SDK verification with replay tolerance, worker delivery updates with retry/dead-letter behavior, and test/redelivery API coverage.
 - 2026-12-20: P7.3 developer API-key foundation: added RLS-protected hashed API keys with a lookup policy for key authentication, one-time token issuance, scope checks against the creating actor, API-key principals consumed by the existing workspace/permission guards, developer key APIs, worker outbox routing/ack, and Control Center/Integration coverage.
 - 2026-12-20: P7.2 SaaS billing completion: added billing accounts, invoices/lines, payment attempts, and dunning states with RLS; registered an eligible manual billing provider; exposed scoped account/usage/invoice/pay/retry/void/dunning APIs; routed and acknowledged billing outbox events in the worker; and added Control Center billing panels plus integration/worker coverage.
 - 2026-12-20: P7.1 tenant productization completion: added org/workspace onboarding, membership/invitation/role APIs, plans/quotas/rate limits, feature flags, support ticket/message APIs, audited outbox events for tenant domain events, tenant worker routing/ack handling, integration/worker/queue coverage, and a Control Center Tenant Admin read view.

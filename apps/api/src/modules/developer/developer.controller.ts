@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
 import type { Request } from 'express';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { WorkspaceGuard } from '../../common/guards/workspace.guard';
@@ -10,6 +10,7 @@ import { RequirePermissions } from '../../common/decorators/require-permissions.
 import { PERMISSIONS } from '../../common/authz/permissions';
 import { DeveloperService } from './developer.service';
 import { CreateApiKeyDto } from './dto/create-api-key.dto';
+import { CreateWebhookEndpointDto, ListWebhookDeliveriesDto, UpdateWebhookEndpointDto } from './dto/webhook.dto';
 
 type DeveloperRequest = Request & { workspacePermissions?: string[] };
 
@@ -33,6 +34,55 @@ export class DeveloperController {
     @Body() dto: CreateApiKeyDto,
   ) {
     return this.developer.createApiKey(ws, dto, user.userId, req.workspacePermissions ?? []);
+  }
+
+  @Get('webhooks')
+  @RequirePermissions(PERMISSIONS.DEVELOPER_READ)
+  listWebhookEndpoints(@WorkspaceId() ws: string, @CurrentUser() user: AuthUser) {
+    return this.developer.listWebhookEndpoints(ws, user.userId);
+  }
+
+  @Post('webhooks')
+  @RequirePermissions(PERMISSIONS.DEVELOPER_MANAGE)
+  createWebhookEndpoint(@WorkspaceId() ws: string, @CurrentUser() user: AuthUser, @Body() dto: CreateWebhookEndpointDto) {
+    return this.developer.createWebhookEndpoint(ws, dto, user.userId);
+  }
+
+  @Patch('webhooks/:webhookId')
+  @RequirePermissions(PERMISSIONS.DEVELOPER_MANAGE)
+  updateWebhookEndpoint(
+    @WorkspaceId() ws: string,
+    @CurrentUser() user: AuthUser,
+    @Param('webhookId', ParseUUIDPipe) webhookId: string,
+    @Body() dto: UpdateWebhookEndpointDto,
+  ) {
+    return this.developer.updateWebhookEndpoint(ws, webhookId, dto, user.userId);
+  }
+
+  @Post('webhooks/:webhookId/test')
+  @RequirePermissions(PERMISSIONS.DEVELOPER_MANAGE)
+  queueTestWebhookDelivery(
+    @WorkspaceId() ws: string,
+    @CurrentUser() user: AuthUser,
+    @Param('webhookId', ParseUUIDPipe) webhookId: string,
+  ) {
+    return this.developer.queueTestWebhookDelivery(ws, webhookId, user.userId);
+  }
+
+  @Get('webhook-deliveries')
+  @RequirePermissions(PERMISSIONS.DEVELOPER_READ)
+  listWebhookDeliveries(@WorkspaceId() ws: string, @CurrentUser() user: AuthUser, @Query() dto: ListWebhookDeliveriesDto) {
+    return this.developer.listWebhookDeliveries(ws, user.userId, dto);
+  }
+
+  @Post('webhook-deliveries/:deliveryId/redeliver')
+  @RequirePermissions(PERMISSIONS.DEVELOPER_MANAGE)
+  redeliverWebhookDelivery(
+    @WorkspaceId() ws: string,
+    @CurrentUser() user: AuthUser,
+    @Param('deliveryId', ParseUUIDPipe) deliveryId: string,
+  ) {
+    return this.developer.redeliverWebhookDelivery(ws, deliveryId, user.userId);
   }
 
   @Post('api-keys/:apiKeyId/revoke')
