@@ -2313,6 +2313,56 @@ assert.equal(activateDraft.status, 400);
     const exportOutbox = (await appDs.query(`SELECT event_type FROM outbox_events WHERE workspace_id=$1 AND aggregate_type='data_export_request' AND aggregate_id=$2`, [tenantWorkspaceBody.workspace.id, exportRequestBody.id])) as Array<{ event_type: string }>;
     assert.deepEqual(exportOutbox.map((row) => row.event_type), ['compliance.export_requested']);
 
+    const deleteWorkspace = await req(base, '/api/v1/tenant/workspaces', {
+      method: 'POST',
+      headers: tenantUserHeader,
+      body: JSON.stringify({ name: 'Delete Workspace', slug: `delete-ws-${tenantSuffix}` }),
+    });
+    assert.equal(deleteWorkspace.status, 201);
+    const deleteWorkspaceBody = deleteWorkspace.body as { workspace: { id: string; slug: string } };
+    const switchedDelete = await req(base, '/api/v1/auth/switch-workspace', {
+      method: 'POST',
+      headers: tenantUserHeader,
+      body: JSON.stringify({ workspaceId: deleteWorkspaceBody.workspace.id }),
+    });
+    assert.equal(switchedDelete.status, 201);
+    const deleteAuthz = { authorization: `Bearer ${(switchedDelete.body as { accessToken: string }).accessToken}` };
+    const badDeletion = await req(base, '/api/v1/tenant/compliance/deletions', {
+      method: 'POST',
+      headers: deleteAuthz,
+      body: JSON.stringify({ confirmWorkspaceSlug: 'wrong-slug' }),
+    });
+    assert.equal(badDeletion.status, 400);
+    const deletion = await req(base, '/api/v1/tenant/compliance/deletions', {
+      method: 'POST',
+      headers: deleteAuthz,
+      body: JSON.stringify({ confirmWorkspaceSlug: deleteWorkspaceBody.workspace.slug, reason: 'integration deletion drill' }),
+    });
+    assert.equal(deletion.status, 201);
+    const deletionBody = deletion.body as { id: string; status: string };
+    assert.equal(deletionBody.status, 'requested');
+    const approvedDeletion = await req(base, `/api/v1/tenant/compliance/deletions/${deletionBody.id}/approve`, {
+      method: 'POST',
+      headers: deleteAuthz,
+    });
+    assert.equal(approvedDeletion.status, 201);
+    assert.equal((approvedDeletion.body as { status: string }).status, 'approved');
+    const deletionProcessed = await handleComplianceOutboxEvent({
+      eventType: 'compliance.deletion_approved',
+      workspaceId: deleteWorkspaceBody.workspace.id,
+      aggregateId: deletionBody.id,
+      payload: { workspaceId: deleteWorkspaceBody.workspace.id, deletionId: deletionBody.id },
+    });
+    assert.equal(deletionProcessed.outcome, 'completed');
+    assert.ok(((deletionProcessed as { rowsDeleted?: number }).rowsDeleted ?? 0) > 0);
+    assert.equal(((await appDs.query(`SELECT id FROM workspaces WHERE id=$1`, [deleteWorkspaceBody.workspace.id])) as unknown[]).length, 0);
+    const deletionRow = (await appDs.query(`SELECT workspace_id as "workspaceId", status FROM data_deletion_requests WHERE id=$1`, [deletionBody.id]))[0] as { workspaceId: string | null; status: string };
+    assert.equal(deletionRow.workspaceId, null);
+    assert.equal(deletionRow.status, 'completed');
+    const deletionReceipts = await req(base, '/api/v1/tenant/compliance/deletion-receipts', { headers: deleteAuthz });
+    assert.equal(deletionReceipts.status, 200);
+    assert.ok((deletionReceipts.body as Array<{ id: string }>).some((row) => row.id === deletionBody.id));
+
     const rlsRows = (await appDs.query(`
       SELECT c.relname AS table_name, c.relrowsecurity AS enabled, c.relforcerowsecurity AS forced, count(p.polname)::int AS policies
       FROM pg_class c

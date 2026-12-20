@@ -2,17 +2,21 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import { DataSource, EntityManager } from 'typeorm';
 import {
   AuditLog,
+  DataDeletionRequest,
+  DataDeletionStatus,
   DataExportRequest,
   DataExportStatus,
   OutboxEvent,
   RetentionAction,
   RetentionPolicy,
   RetentionPolicyStatus,
+  Workspace,
   withWorkspaceContext,
 } from '@adverse/database';
 import type { ExportAuditLogDto } from './dto/export-audit-log.dto';
 import type { ApplyRetentionPolicyDto } from './dto/apply-retention-policy.dto';
 import type { CreateDataExportDto } from './dto/create-data-export.dto';
+import type { CreateDataDeletionDto, RejectDataDeletionDto } from './dto/create-data-deletion.dto';
 import type { UpsertRetentionPolicyDto } from './dto/upsert-retention-policy.dto';
 
 const RESOURCE_TYPE_PATTERN = /^[a-z][a-z0-9_]{1,79}$/;
@@ -96,6 +100,94 @@ export class ComplianceService {
       const row = await manager.getRepository(DataExportRequest).findOne({ where: { id: exportId, workspaceId } });
       if (!row) throw new NotFoundException('Data export request not found');
       return row;
+    });
+  }
+
+  listDeletions(workspaceId: string, userId: string) {
+    return withWorkspaceContext(this.dataSource, { workspaceId, userId }, (manager) =>
+      manager.getRepository(DataDeletionRequest).find({ where: { workspaceId }, order: { createdAt: 'DESC' } }),
+    );
+  }
+
+  getDeletion(workspaceId: string, deletionId: string, userId: string) {
+    return withWorkspaceContext(this.dataSource, { workspaceId, userId }, async (manager) => {
+      const row = await manager.getRepository(DataDeletionRequest).findOne({ where: { id: deletionId, workspaceId } });
+      if (!row) throw new NotFoundException('Data deletion request not found');
+      return row;
+    });
+  }
+
+  createDeletion(workspaceId: string, dto: CreateDataDeletionDto, userId: string) {
+    return withWorkspaceContext(this.dataSource, { workspaceId, userId }, async (manager) => {
+      const workspace = await manager.getRepository(Workspace).findOne({ where: { id: workspaceId } });
+      if (!workspace) throw new NotFoundException('Workspace not found');
+      if (workspace.slug !== dto.confirmWorkspaceSlug) throw new BadRequestException('Workspace slug confirmation does not match');
+      const repository = manager.getRepository(DataDeletionRequest);
+      const saved = await repository.save(repository.create({
+        workspaceId,
+        workspaceSlug: workspace.slug,
+        requestedBy: userId,
+        status: DataDeletionStatus.REQUESTED,
+        reason: dto.reason ?? null,
+        approvedBy: null,
+        approvedAt: null,
+        completedAt: null,
+        result: null,
+        errorMessage: null,
+        metadata: {},
+      }));
+      await this.audit(manager, workspaceId, userId, 'compliance.deletion_requested', 'data_deletion_request', saved.id, {
+        workspaceSlug: saved.workspaceSlug,
+      });
+      return saved;
+    });
+  }
+
+  approveDeletion(workspaceId: string, deletionId: string, userId: string) {
+    return withWorkspaceContext(this.dataSource, { workspaceId, userId }, async (manager) => {
+      const repository = manager.getRepository(DataDeletionRequest);
+      const request = await repository.findOne({ where: { id: deletionId, workspaceId } });
+      if (!request) throw new NotFoundException('Data deletion request not found');
+      if (request.status !== DataDeletionStatus.REQUESTED) throw new BadRequestException('Only requested deletions can be approved');
+      request.status = DataDeletionStatus.APPROVED;
+      request.approvedBy = userId;
+      request.approvedAt = new Date();
+      const saved = await repository.save(request);
+      await this.audit(manager, workspaceId, userId, 'compliance.deletion_approved', 'data_deletion_request', saved.id, {
+        workspaceSlug: saved.workspaceSlug,
+      });
+      await this.emit(manager, workspaceId, 'compliance.deletion_approved', 'data_deletion_request', saved.id, {
+        workspaceId,
+        deletionId: saved.id,
+        requestedBy: saved.requestedBy,
+      });
+      return saved;
+    });
+  }
+
+  rejectDeletion(workspaceId: string, deletionId: string, dto: RejectDataDeletionDto, userId: string) {
+    return withWorkspaceContext(this.dataSource, { workspaceId, userId }, async (manager) => {
+      const repository = manager.getRepository(DataDeletionRequest);
+      const request = await repository.findOne({ where: { id: deletionId, workspaceId } });
+      if (!request) throw new NotFoundException('Data deletion request not found');
+      if (request.status !== DataDeletionStatus.REQUESTED) throw new BadRequestException('Only requested deletions can be rejected');
+      request.status = DataDeletionStatus.REJECTED;
+      request.metadata = { ...request.metadata, rejectionReason: dto.reason ?? null };
+      const saved = await repository.save(request);
+      await this.audit(manager, workspaceId, userId, 'compliance.deletion_rejected', 'data_deletion_request', saved.id, {
+        reason: dto.reason ?? null,
+      });
+      return saved;
+    });
+  }
+
+  listMyDeletions(userId: string) {
+    return this.dataSource.transaction(async (manager) => {
+      await manager.query(`SELECT set_config('app.user_id', $1, true)`, [userId]);
+      return manager.getRepository(DataDeletionRequest).find({
+        where: { requestedBy: userId },
+        order: { createdAt: 'DESC' },
+      });
     });
   }
 

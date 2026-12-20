@@ -563,3 +563,13 @@ export enum DataExportStatus {
   COMPLETED = 'completed',
   FAILED = 'failed',
 }
+
+
+export enum DataDeletionStatus {
+  REQUESTED = 'requested',
+  APPROVED = 'approved',
+  REJECTED = 'rejected',
+  PROCESSING = 'processing',
+  COMPLETED = 'completed',
+  FAILED = 'failed',
+}

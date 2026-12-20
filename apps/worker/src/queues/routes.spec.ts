@@ -92,6 +92,7 @@ for (const eventType of billingEventTypes) assert.equal(queueForEvent(eventType)
 const developerEventTypes = ['developer.api_key.created', 'developer.api_key.revoked', 'developer.webhook.delivery_requested'];
 for (const eventType of developerEventTypes) assert.equal(queueForEvent(eventType), QUEUES.events);
 assert.equal(queueForEvent('compliance.export_requested'), QUEUES.events);
+assert.equal(queueForEvent('compliance.deletion_approved'), QUEUES.events);
 assert.equal(queueForEvent('unknown.event'), QUEUES.events);
 
 console.log('routes spec: OK');

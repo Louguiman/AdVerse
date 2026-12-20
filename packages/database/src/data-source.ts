@@ -125,6 +125,7 @@ import { WebhookEndpoint } from './entities/tenant/webhook-endpoint.entity';
 import { WebhookDelivery } from './entities/tenant/webhook-delivery.entity';
 import { RetentionPolicy } from './entities/compliance/retention-policy.entity';
 import { DataExportRequest } from './entities/compliance/data-export-request.entity';
+import { DataDeletionRequest } from './entities/compliance/data-deletion-request.entity';
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) {
@@ -256,6 +257,7 @@ export const AppDataSource = new DataSource({
     WebhookDelivery,
     RetentionPolicy,
     DataExportRequest,
+    DataDeletionRequest,
   ],
   migrations: ['src/migrations/*.ts'],
   migrationsTableName: 'typeorm_migrations',
