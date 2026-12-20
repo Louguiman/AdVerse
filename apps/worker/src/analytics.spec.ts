@@ -9,6 +9,8 @@ import {
   AnalyticsExternalReportRunStatus,
   AnalyticsIngestionJob,
   AnalyticsIngestionJobStatus,
+  AnalyticsRecommendation,
+  AnalyticsRecommendationExecution,
   AnalyticsSchema,
   AnalyticsSchemaStatus,
   AnalyticsSource,
@@ -16,6 +18,9 @@ import {
   AnalyticsSourceStatus,
   AnalyticsStream,
   AnalyticsStreamStatus,
+  RecommendationActionType,
+  RecommendationExecutionStatus,
+  RecommendationStatus,
   withWorkspaceContext,
 } from '@adverse/database';
 import { handleAnalyticsOutboxEvent } from './analytics';
@@ -38,6 +43,8 @@ async function main() {
     const jobId = randomUUID();
     const connectionId = randomUUID();
     const externalRunId = randomUUID();
+    const recommendationId = randomUUID();
+    const executionId = randomUUID();
     await withWorkspaceContext(AppDataSource, { workspaceId }, async (m) => {
       await m.getRepository(AnalyticsSource).insert({
         id: sourceId, workspaceId, key: `source-${sourceId.slice(0, 8)}`, name: 'Spec Source',
@@ -80,6 +87,20 @@ async function main() {
         feedKind: 'search', windowStart: new Date(Date.now() - 60000), windowEnd: new Date(),
         status: AnalyticsExternalReportRunStatus.REQUESTED, recordsCount: 0,
         payload: {}, errorMessage: null, requestedAt: new Date(), startedAt: null, finishedAt: null,
+      } as any);
+      await m.getRepository(AnalyticsRecommendation).insert({
+        id: recommendationId, workspaceId, key: `rec-${recommendationId.slice(0, 8)}`,
+        actionType: RecommendationActionType.CONTENT_UPDATE, status: RecommendationStatus.APPROVED,
+        title: 'Review campaign', rationale: 'Evidence-backed', evidence: { source: 'spec' },
+        confidence: '0.8000', relatedInsightId: null, relatedExperimentId: null,
+        requestedBy: null, approvedBy: null, approvedAt: new Date(), rejectedAt: null,
+        executionStatus: RecommendationExecutionStatus.PENDING, executedAt: null, metadata: {}, deletedAt: null,
+      } as any);
+      await m.getRepository(AnalyticsRecommendationExecution).insert({
+        id: executionId, workspaceId, recommendationId, idempotencyKey: `execution-${executionId.slice(0, 8)}`,
+        status: RecommendationExecutionStatus.PENDING, requestedBy: null,
+        payload: { actionType: 'content_update' }, outcome: {},
+        errorMessage: null, startedAt: null, finishedAt: null,
       } as any);
     });
 
@@ -142,6 +163,21 @@ async function main() {
     assert.equal(externalReportRow.status, 'adapter_pending');
     assert.equal(externalReportRow.payload.adapter, 'pending');
 
+    const recommendationExec = await handleAnalyticsOutboxEvent({
+      eventType: 'analytics.recommendation_execution_requested', workspaceId, aggregateId: executionId,
+      payload: { workspaceId, executionId, recommendationId },
+    });
+    assert.equal(recommendationExec.outcome, 'processed');
+    assert.equal(recommendationExec.status, 'succeeded');
+    const recommendationExecAgain = await handleAnalyticsOutboxEvent({
+      eventType: 'analytics.recommendation_execution_requested', workspaceId, aggregateId: executionId,
+      payload: { workspaceId, executionId, recommendationId },
+    });
+    assert.equal(recommendationExecAgain.outcome, 'already_processed');
+    const recommendationRow = (await AppDataSource.query(`SELECT status, execution_status FROM analytics_recommendations WHERE id=$1`, [recommendationId]))[0] as { status: string; execution_status: string };
+    assert.equal(recommendationRow.status, 'executed');
+    assert.equal(recommendationRow.execution_status, 'succeeded');
+
     for (const eventType of [
       'analytics.metric_definition_created',
       'analytics.metric_definition_activated',
@@ -162,6 +198,13 @@ async function main() {
       'analytics.investigation_updated',
       'analytics.forecast_generated',
       'analytics.forecast_outcome_recorded',
+      'analytics.experiment_created',
+      'analytics.experiment_status_changed',
+      'analytics.experiment_event_recorded',
+      'analytics.recommendation_proposed',
+      'analytics.recommendation_decided',
+      'analytics.recommendation_execution_completed',
+      'analytics.recommendation_outcome_recorded',
     ]) {
       const result = await handleAnalyticsOutboxEvent({ eventType, workspaceId, aggregateId: randomUUID(), payload: {} });
       assert.equal(result.outcome, 'acknowledged');

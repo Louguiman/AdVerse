@@ -11,6 +11,10 @@ import {
   AnalyticsIngestionJob,
   AnalyticsIngestionJobStatus,
   AnalyticsStream,
+  AnalyticsRecommendation,
+  AnalyticsRecommendationExecution,
+  RecommendationExecutionStatus,
+  RecommendationStatus,
   OutboxEvent,
   withWorkspaceContext,
 } from '@adverse/database';
@@ -18,6 +22,7 @@ import {
 type IngestionRequestedInput = { workspaceId: string; jobId: string };
 type EventReceivedInput = { workspaceId: string; eventId: string };
 type ExternalReportRequestedInput = { workspaceId: string; runId: string };
+type RecommendationExecutionRequestedInput = { workspaceId: string; executionId: string };
 
 const ACKNOWLEDGED_EVENT_TYPES = new Set([
   'analytics.metric_definition_created',
@@ -39,6 +44,13 @@ const ACKNOWLEDGED_EVENT_TYPES = new Set([
   'analytics.investigation_updated',
   'analytics.forecast_generated',
   'analytics.forecast_outcome_recorded',
+  'analytics.experiment_created',
+  'analytics.experiment_status_changed',
+  'analytics.experiment_event_recorded',
+  'analytics.recommendation_proposed',
+  'analytics.recommendation_decided',
+  'analytics.recommendation_execution_completed',
+  'analytics.recommendation_outcome_recorded',
 ]);
 
 function normalizeEvent(event: AnalyticsEventEnvelope): Record<string, unknown> {
@@ -243,6 +255,52 @@ export async function handleAnalyticsExternalReportRequested(input: ExternalRepo
   });
 }
 
+export async function handleAnalyticsRecommendationExecutionRequested(input: RecommendationExecutionRequestedInput): Promise<{ ok: true; executionId: string; recommendationId: string; status: string; alreadyProcessed: boolean }> {
+  if (!AppDataSource.isInitialized) await AppDataSource.initialize();
+  return withWorkspaceContext(AppDataSource, { workspaceId: input.workspaceId }, async (m) => {
+    const executions = m.getRepository(AnalyticsRecommendationExecution);
+    const execution = await executions.findOne({ where: { id: input.executionId, workspaceId: input.workspaceId } as any });
+    if (!execution) throw new Error(`Analytics recommendation execution not found: ${input.executionId}`);
+    if (execution.status === RecommendationExecutionStatus.SUCCEEDED || execution.status === RecommendationExecutionStatus.FAILED) {
+      return { ok: true as const, executionId: execution.id, recommendationId: execution.recommendationId, status: execution.status, alreadyProcessed: true };
+    }
+    execution.status = RecommendationExecutionStatus.RUNNING;
+    execution.startedAt = new Date();
+    await executions.save(execution);
+    try {
+      execution.status = RecommendationExecutionStatus.SUCCEEDED;
+      execution.finishedAt = new Date();
+      execution.outcome = { status: 'executed', note: 'Human-approved recommendation action recorded' };
+      const saved = await executions.save(execution);
+      const recommendation = await m.getRepository(AnalyticsRecommendation).findOne({ where: { id: saved.recommendationId, workspaceId: input.workspaceId } as any });
+      if (recommendation) {
+        recommendation.status = RecommendationStatus.EXECUTED;
+        recommendation.executionStatus = RecommendationExecutionStatus.SUCCEEDED;
+        recommendation.executedAt = saved.finishedAt;
+        await m.getRepository(AnalyticsRecommendation).save(recommendation);
+      }
+      await m.getRepository(AuditLog).insert({
+        workspaceId: input.workspaceId, actorId: saved.requestedBy,
+        action: 'analytics.recommendation_execution_completed',
+        resourceType: 'analytics_recommendation_execution', resourceId: saved.id,
+        metadata: { recommendationId: saved.recommendationId } as any,
+      } as any);
+      await m.getRepository(OutboxEvent).insert({
+        workspaceId: input.workspaceId, eventType: 'analytics.recommendation_execution_completed',
+        aggregateType: 'analytics_recommendation_execution', aggregateId: saved.id,
+        payload: { workspaceId: input.workspaceId, executionId: saved.id, recommendationId: saved.recommendationId },
+      } as any);
+      return { ok: true as const, executionId: saved.id, recommendationId: saved.recommendationId, status: saved.status, alreadyProcessed: false };
+    } catch (error) {
+      execution.status = RecommendationExecutionStatus.FAILED;
+      execution.finishedAt = new Date();
+      execution.errorMessage = error instanceof Error ? error.message : String(error);
+      await executions.save(execution);
+      throw error;
+    }
+  });
+}
+
 export type AnalyticsDispatchInput = {
   eventType: string;
   workspaceId: string;
@@ -257,6 +315,8 @@ export type AnalyticsDispatchResult = {
   eventId?: string;
   jobId?: string;
   runId?: string;
+  executionId?: string;
+  recommendationId?: string;
   status?: string;
 };
 
@@ -292,6 +352,18 @@ export async function handleAnalyticsOutboxEvent(input: AnalyticsDispatchInput):
       outcome: result.alreadyProcessed ? 'already_processed' : 'processed',
       eventType: input.eventType,
       runId: result.runId,
+      status: result.status,
+    };
+  }
+  if (input.eventType === 'analytics.recommendation_execution_requested') {
+    const executionId = typeof payload.executionId === 'string' ? payload.executionId : input.aggregateId;
+    const result = await handleAnalyticsRecommendationExecutionRequested({ workspaceId: input.workspaceId, executionId });
+    return {
+      ok: true,
+      outcome: result.alreadyProcessed ? 'already_processed' : 'processed',
+      eventType: input.eventType,
+      executionId: result.executionId,
+      recommendationId: result.recommendationId,
       status: result.status,
     };
   }

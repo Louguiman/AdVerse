@@ -127,7 +127,7 @@
 - [x] P6.2 SDK + ingestion: `@adverse/analytics-sdk` (consent-aware, no PII/sensitive form values/secrets); collector validation/dedupe/rate-limit/schema versioning; Postgres aggregates first; add ClickHouse only at measured volume/latency threshold.
 - [x] P6.3 Integrations/reporting: Search Console + GA4 (optional), monetization/finance/ops feeds; asset/portfolio dashboards (audience/acquisition/search/content/revenue/financial/ops); consistent filters; no arbitrary SQL.
 - [x] P6.4 Intelligence: asset performance score (components+confidence+data completeness), evidence-backed lifecycle states, content performance/refresh candidates, anomaly rules/alerts/investigations, statistical forecasts (conservative/base/optimistic, stored assumptions/outcomes).
-- [ ] P6.5 Experiments/decision loop: controlled A/B tests (hypothesis/sample/guardrails), recommendation records (evidence/impact/confidence/approval), execution/outcome tracking; agent-assisted, human-approved actions.
+- [x] P6.5 Experiments/decision loop: controlled A/B tests (hypothesis/sample/guardrails), recommendation records (evidence/impact/confidence/approval), execution/outcome tracking; agent-assisted, human-approved actions.
 **Exit:** sampled-source reconciliation; deduped actionable alerts; forecasts labeled estimates; evidence-backed auditable recommendations.
 
 ### Phase 7 — External Publisher Platform & SaaS (P2, Sprints 27-30)

@@ -1624,6 +1624,99 @@ assert.equal(activateDraft.status, 400);
     assert.equal((await req(base, `/api/v1/analytics/asset-performance/${monAssetBody.id}/score`, { method:'POST', headers: analystAuthz, body: JSON.stringify({}) })).status, 403);
     assert.equal((await req(base, '/api/v1/analytics/forecasts/generate', { method:'POST', headers: analystAuthz, body: JSON.stringify({ metricKey:'forbidden', horizonDays:1 }) })).status, 403);
 
+    const experimentSuffix = randomUUID().slice(0, 8);
+    const experiment = await req(base, '/api/v1/analytics/experiments', { method:'POST', headers: authz, body: JSON.stringify({
+      key:`exp-integration-${experimentSuffix}`, name:'Integration experiment', hypothesis:'A second variant improves conversion',
+      primaryMetric:'conversion', guardrails:['guardrail_events'], sampleSize:100, trafficSplit:0.5,
+      variants:[
+        { key:'control', name:'Control', isControl:true, allocation:0.5 },
+        { key:'variant-a', name:'Variant A', isControl:false, allocation:0.5 },
+      ],
+    }) });
+    assert.equal(experiment.status, 201);
+    const experimentBody = experiment.body as { id: string; key: string; status: string };
+    assert.equal(experimentBody.status, 'draft');
+    const experimentList = await req(base, '/api/v1/analytics/experiments?status=draft', { headers: authz });
+    assert.equal(experimentList.status, 200);
+    assert.ok((experimentList.body as Array<{ id: string }>).some((row) => row.id === experimentBody.id));
+    const experimentStarted = await req(base, `/api/v1/analytics/experiments/${experimentBody.id}/status`, { method:'POST', headers: authz, body: JSON.stringify({ status:'running' }) });
+    assert.equal(experimentStarted.status, 201);
+    assert.equal((experimentStarted.body as { status: string }).status, 'running');
+    const experimentDetail = await req(base, `/api/v1/analytics/experiments/${experimentBody.id}`, { headers: authz });
+    assert.equal(experimentDetail.status, 200);
+    const experimentDetailBody = experimentDetail.body as { variants: Array<{ id: string; key: string; isControl: boolean }> };
+    assert.equal(experimentDetailBody.variants.length, 2);
+    const controlVariant = experimentDetailBody.variants.find((variant) => variant.isControl);
+    const treatmentVariant = experimentDetailBody.variants.find((variant) => variant.key === 'variant-a');
+    assert.ok(controlVariant);
+    assert.ok(treatmentVariant);
+    const exposure = await req(base, `/api/v1/analytics/experiments/${experimentBody.id}/events`, { method:'POST', headers: authz, body: JSON.stringify({ variantId:controlVariant.id, subjectKey:`subject-${experimentSuffix}`, eventType:'exposure' }) });
+    assert.equal(exposure.status, 201);
+    assert.equal((exposure.body as { deduped: boolean }).deduped, false);
+    const duplicateExposure = await req(base, `/api/v1/analytics/experiments/${experimentBody.id}/events`, { method:'POST', headers: authz, body: JSON.stringify({ variantId:controlVariant.id, subjectKey:`subject-${experimentSuffix}`, eventType:'exposure' }) });
+    assert.equal(duplicateExposure.status, 201);
+    assert.equal((duplicateExposure.body as { deduped: boolean }).deduped, true);
+    const conversion = await req(base, `/api/v1/analytics/experiments/${experimentBody.id}/events`, { method:'POST', headers: authz, body: JSON.stringify({ variantId:treatmentVariant.id, subjectKey:`subject-${experimentSuffix}`, eventType:'conversion', metricValue:'3.5000' }) });
+    assert.equal(conversion.status, 201);
+    const experimentResults = await req(base, `/api/v1/analytics/experiments/${experimentBody.id}/results`, { headers: authz });
+    assert.equal(experimentResults.status, 200);
+    const experimentResultsBody = experimentResults.body as { variants: Array<{ key: string; exposures: number; conversions: number; conversion_rate: string; average_value: string }> };
+    assert.equal(experimentResultsBody.variants.length, 2);
+    assert.equal(experimentResultsBody.variants.find((variant) => variant.key === 'control')?.exposures, 1);
+    assert.equal(experimentResultsBody.variants.find((variant) => variant.key === 'variant-a')?.conversions, 1);
+    assert.equal((await req(base, `/api/v1/analytics/experiments/${experimentBody.id}/status`, { method:'POST', headers: authz, body: JSON.stringify({ status:'completed' }) })).status, 201);
+    assert.equal((await req(base, '/api/v1/analytics/experiments', { method:'POST', headers: analystAuthz, body: JSON.stringify({ key:`exp-forbidden-${experimentSuffix}`, name:'Forbidden', hypothesis:'x', primaryMetric:'x', variants:[{ key:'a', name:'A', isControl:true, allocation:0.5 }] }) })).status, 403);
+
+    const recommendation = await req(base, '/api/v1/analytics/recommendations', { method:'POST', headers: authz, body: JSON.stringify({
+      key:`rec-integration-${experimentSuffix}`, assetId:monAssetBody.id, insightId:insightBody.id, actionType:'content_update',
+      title:'Refresh integration campaign', rationale:'Experiment and insight evidence', evidence:{ experimentId:experimentBody.id },
+      projectedImpact:{ metric:'conversion' }, confidence:'0.9000',
+    }) });
+    assert.equal(recommendation.status, 201);
+    const recommendationBody = recommendation.body as { id: string; status: string; deduped: boolean };
+    assert.equal(recommendationBody.status, 'proposed');
+    assert.equal(recommendationBody.deduped, false);
+    const duplicateRecommendation = await req(base, '/api/v1/analytics/recommendations', { method:'POST', headers: authz, body: JSON.stringify({
+      key:`rec-integration-${experimentSuffix}`, actionType:'content_update', title:'Refresh integration campaign',
+      rationale:'Duplicate', confidence:'0.9000',
+    }) });
+    assert.equal((duplicateRecommendation.body as { deduped: boolean }).deduped, true);
+    const recommendationFromInsight = await req(base, `/api/v1/analytics/recommendations/from-insight/${insightBody.id}`, { method:'POST', headers: authz, body: JSON.stringify({}) });
+    assert.equal(recommendationFromInsight.status, 201);
+    const recommendationList = await req(base, `/api/v1/analytics/recommendations?assetId=${monAssetBody.id}&status=proposed`, { headers: authz });
+    assert.equal(recommendationList.status, 200);
+    assert.ok((recommendationList.body as Array<{ id: string }>).some((row) => row.id === recommendationBody.id));
+    const recommendationApproved = await req(base, `/api/v1/analytics/recommendations/${recommendationBody.id}/decide`, { method:'POST', headers: authz, body: JSON.stringify({ decision:'approve', note:'approved by integration spec' }) });
+    assert.equal(recommendationApproved.status, 201);
+    assert.equal((recommendationApproved.body as { status: string }).status, 'approved');
+    const recommendationExecuted = await req(base, `/api/v1/analytics/recommendations/${recommendationBody.id}/execute`, { method:'POST', headers: authz, body: JSON.stringify({ idempotencyKey:`exec-integration-${experimentSuffix}`, payload:{ assetId:monAssetBody.id } }) });
+    assert.equal(recommendationExecuted.status, 201);
+    assert.equal((recommendationExecuted.body as { status: string }).status, 'pending');
+    const recommendationExecutedAgain = await req(base, `/api/v1/analytics/recommendations/${recommendationBody.id}/execute`, { method:'POST', headers: authz, body: JSON.stringify({ idempotencyKey:`exec-integration-${experimentSuffix}`, payload:{} }) });
+    assert.equal((recommendationExecutedAgain.body as { deduped: boolean }).deduped, true);
+    const executionBody = recommendationExecuted.body as { id: string };
+    const recommendationExecProcessed = await handleAnalyticsOutboxEvent({ eventType:'analytics.recommendation_execution_requested', workspaceId, aggregateId:executionBody.id, payload:{ workspaceId, executionId:executionBody.id, recommendationId:recommendationBody.id } });
+    assert.equal(recommendationExecProcessed.outcome, 'processed');
+    assert.equal(recommendationExecProcessed.status, 'succeeded');
+    const recommendationExecProcessedAgain = await handleAnalyticsOutboxEvent({ eventType:'analytics.recommendation_execution_requested', workspaceId, aggregateId:executionBody.id, payload:{ workspaceId, executionId:executionBody.id, recommendationId:recommendationBody.id } });
+    assert.equal(recommendationExecProcessedAgain.outcome, 'already_processed');
+    const recommendationOutcome = await req(base, `/api/v1/analytics/recommendations/${recommendationBody.id}/outcome`, { method:'POST', headers: authz, body: JSON.stringify({ outcome:{ status:'improved', delta:'1.2500' }, note:'recorded outcome' }) });
+    assert.equal(recommendationOutcome.status, 201);
+    assert.equal((recommendationOutcome.body as { outcome: Record<string, unknown> }).outcome.delta, '1.2500');
+    for (const eventType of [
+      'analytics.experiment_created',
+      'analytics.experiment_status_changed',
+      'analytics.experiment_event_recorded',
+      'analytics.recommendation_proposed',
+      'analytics.recommendation_decided',
+      'analytics.recommendation_execution_completed',
+      'analytics.recommendation_outcome_recorded',
+    ]) {
+      const result = await handleAnalyticsOutboxEvent({ eventType, workspaceId, aggregateId: randomUUID(), payload: {} });
+      assert.equal(result.outcome, 'acknowledged');
+    }
+    assert.equal((await req(base, '/api/v1/analytics/recommendations', { method:'POST', headers: analystAuthz, body: JSON.stringify({ actionType:'custom', title:'Forbidden', rationale:'x', confidence:'0.5' }) })).status, 403);
+
     // logout
     const logout = await req(base, '/api/v1/auth/logout', {
       method: 'POST',

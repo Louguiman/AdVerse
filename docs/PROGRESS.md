@@ -1,6 +1,6 @@
 # ADVERSE — Progress Tracker
 
-**Last updated:** 2026-12-19
+**Last updated:** 2026-12-20
 **Source of truth:** `docs/IMPLEMENTATION_PLAN.md` (follow in order).
 
 ## Status Legend
@@ -10,10 +10,11 @@
 - `[!]` blocked
 
 ## Overall Progress
-- **Current phase:** Phase 6 — Analytics & Portfolio Intelligence (P6.4 intelligence complete; P6.5 experiments/decision loop next)
-- **Overall completion (rough):** 60% (foundation + OI MVP + Asset Factory + Publisher MVP + Agent Runtime foundations + monetization ingestion/webhook/placement/policy/attribution/posting/reconciliation + advertising eligibility/consent/reporting + affiliate programs/links/conversions/commissions/payouts + immutable finance ledger/recognition/cost allocation/profitability + analytics registries/canonical events/ingestion jobs/consent-aware SDK/Postgres aggregates/dashboard feeds/intelligence slice complete)
+- **Current phase:** Phase 7 — External Publisher Platform & SaaS (P7.1 tenant productization next; Phase 6 complete)
+- **Overall completion (rough):** 62% (foundation + OI MVP + Asset Factory + Publisher MVP + Agent Runtime foundations + monetization ingestion/webhook/placement/policy/attribution/posting/reconciliation + advertising eligibility/consent/reporting + affiliate programs/links/conversions/commissions/payouts + immutable finance ledger/recognition/cost allocation/profitability + analytics registries/canonical events/ingestion jobs/consent-aware SDK/Postgres aggregates/dashboard feeds/intelligence/experiments and human-approved recommendation decision loop complete)
 
-## Latest Update (2026-12-19)
+## Latest Update (2026-12-20)
+- [x] P6.5 experiments/decision loop completion: added workspace-RLS experiment/assignment/event and recommendation/approval/execution/outcome registries (`1730000019500`), scoped experiment lifecycle/assignment/event/results APIs, evidence-backed recommendation proposal/decision/execute/outcome APIs with audit/outbox, and idempotent worker handling for `analytics.recommendation_execution_requested`; integration/API/worker/queue coverage passes.
 - [x] P6.4 intelligence completion: added workspace-RLS versioned asset performance scores with weighted components/confidence/data completeness, evidence-backed lifecycle transitions, anomaly/refresh-candidate detection, investigation workflow, conservative/base/optimistic forecasts with stored assumptions and outcome recording (`1730000019400`), plus integration/worker coverage.
 - [x] P6.3 integrations/reporting completion: added workspace-RLS report snapshot and external report-run registries (`1730000019300`), asset/portfolio dashboards with consistent window/currency/feed filters, predefined audience/acquisition/search/content/revenue/financial/ops feeds (no arbitrary SQL), cached snapshots, deduped optional external feed runs, adapter-pending worker lifecycle, and integration/worker coverage.
 - [x] P6.2 SDK + ingestion completion: added consent-aware `@adverse/analytics-sdk` with payload allowlisting/sensitive-field stripping, event dedupe and batching, collector API with schema-version validation, consent checks, DB-backed per-source rate limiting (`1730000019200`) and dedupe, plus Postgres hourly aggregates maintained by the worker with aggregate query APIs and SDK/integration/worker coverage.
@@ -43,7 +44,7 @@
 - [x] P3.1/P3.4 tests: provider contract spec now covers registry validation, case-insensitive selection, custom registration, capabilities and result-schema rejection; outbox spec covers event-type filter, per-workspace limit, replay idempotency, final-attempt dead-lettering, and cross-workspace isolation (same event type in another workspace is never replayed).
 - [x] P0.5 Permission-negative coverage: integration spec now verifies analyst (read-only) is allowed `agents.read` routes but denied `workspace.read` and manage routes (`portfolios/assets/agents/tools/model-policies`), plus agent registry cross-workspace 404.
 - [x] P0.1/P0.2: env validation, request-id + request logging, structured HTTP error filter, health/readiness. CI includes Postgres/Redis, migration smoke, typecheck, worker/provider/outbox/langgraph/ai-gateway/agent-graph specs, integration, publisher build+e2e, audit+secret scan.
-- [x] Verification (local): typecheck PASS (20/20); `@adverse/ai-gateway` spec PASS; `@adverse/agent-graph` spec PASS; worker provider/outbox/monetization specs PASS; API integration PASS (`AGENT_REGISTRY_ENABLED=true`); migrations applied through `1730000017800-AddMonetizationPlacementReportingUnits`.
+- [x] Verification (local): typecheck PASS (20/20); `@adverse/ai-gateway` spec PASS; `@adverse/agent-graph` spec PASS; worker provider/outbox/monetization/analytics/routes specs PASS; API integration PASS (`AGENT_REGISTRY_ENABLED=true`); migrations applied through `1730000019500-CreateExperimentsAndRecommendations`.
 
 ## Phase Summary
 
@@ -55,7 +56,7 @@
 | P3 | OI Hardening | P1 | [~] | 78% (MVP + provider boundary + DLQ/replay + stuck-outbox reconciler) |
 | P4 | Agent Runtime & Orchestration | P1 | [~] | 66% (registry/gateway/runs/tools/approvals/workflows/memory/budget-kill-switches + LangGraph/Postgres checkpointer, persisted discovery outcomes, and polling Control Center; interrupt workflows and richer eval datasets pending) |
 | P5 | Monetization & Revenue Engine | P1 | [~] | 41% (foundation + signed/idempotent ingestion + worker processing/reprocess + provider sync/policy decisions + attribution/posting/reconciliation queues + active ads placements with eligibility checks, consent-managed loader, and reporting units) |
-| P6 | Analytics & Portfolio Intelligence | P2 | [ ] | 0% |
+| P6 | Analytics & Portfolio Intelligence | P2 | [x] | 100% |
 | P7 | External Publisher Platform / SaaS | P2 | [ ] | 0% |
 | P8 | Infra, Security & Reliability | P0 parallel | [~] | 10% (local compose only) |
 
@@ -104,6 +105,8 @@
 5. [x] P5.1 Started Monetization foundation: channels/profiles/provider accounts/assessments migration+entities+API (workspace-scoped, recommendation != activation) with integration coverage.
 6. [x] P5.2 Complete: signed webhook/idempotent ingest/reprocess, stage-aware outbox dispatch, provider sync lifecycle, policy decisions, attribution/posting/reconciliation queues, read-only reconciliation reports, and provider fetch adapter contract; provider-specific fetch implementations blocked on credentials/legal approval.
 7. [x] P5.3 AdSense eligibility/policy hooks + consent-managed script loader + reporting units; no invalid traffic/click automation.
+8. [x] P6.5 Experiments/decision loop complete: A/B lifecycle/events/results plus evidence-backed, human-approved recommendation execution/outcome tracking.
+9. [ ] P7.1 Tenant productization: org/workspace onboarding, invitations/roles, plans/quotas/rate limits, feature flags, and admin console/support surfaces.
 
 ## Decision Log
 
