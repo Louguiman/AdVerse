@@ -14,6 +14,14 @@ export const PERMISSIONS = {
   MONETIZATION_MANAGE: 'monetization.manage',
   FINANCE_READ: 'finance.read',
   FINANCE_MANAGE: 'finance.manage',
+  ORG_MANAGE: 'org.manage',
+  WORKSPACE_MANAGE: 'workspace.manage',
+  PLANS_READ: 'plans.read',
+  PLANS_MANAGE: 'plans.manage',
+  FLAGS_READ: 'flags.read',
+  FLAGS_MANAGE: 'flags.manage',
+  SUPPORT_READ: 'support.read',
+  SUPPORT_MANAGE: 'support.manage',
 } as const;
 
 export type Permission = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];

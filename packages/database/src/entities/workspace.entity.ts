@@ -17,6 +17,9 @@ export class Workspace extends BaseEntity {
   @Column({ type: 'enum', enum: WorkspaceStatus, default: WorkspaceStatus.ACTIVE })
   status!: WorkspaceStatus;
 
+  @Column({ name: 'organization_id', type: 'uuid', nullable: true })
+  organizationId!: string | null;
+
   @Column({ type: 'jsonb', default: () => "'{}'::jsonb" })
   settings!: Record<string, unknown>;
 }

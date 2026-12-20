@@ -105,6 +105,16 @@ import { AnalyticsExperimentEvent } from './entities/analytics/analytics-experim
 import { AnalyticsRecommendation } from './entities/analytics/analytics-recommendation.entity';
 import { AnalyticsRecommendationApproval } from './entities/analytics/analytics-recommendation-approval.entity';
 import { AnalyticsRecommendationExecution } from './entities/analytics/analytics-recommendation-execution.entity';
+import { Organization } from './entities/tenant/organization.entity';
+import { OrganizationMember } from './entities/tenant/organization-member.entity';
+import { TenantPlan } from './entities/tenant/tenant-plan.entity';
+import { PlanEntitlement } from './entities/tenant/plan-entitlement.entity';
+import { WorkspaceInvitation } from './entities/tenant/workspace-invitation.entity';
+import { WorkspaceSubscription } from './entities/tenant/workspace-subscription.entity';
+import { WorkspaceFeatureFlag } from './entities/tenant/workspace-feature-flag.entity';
+import { WorkspaceQuotaCounter } from './entities/tenant/workspace-quota-counter.entity';
+import { SupportTicket } from './entities/tenant/support-ticket.entity';
+import { SupportTicketMessage } from './entities/tenant/support-ticket-message.entity';
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) {
@@ -216,6 +226,16 @@ export const AppDataSource = new DataSource({
     AnalyticsRecommendation,
     AnalyticsRecommendationApproval,
     AnalyticsRecommendationExecution,
+    Organization,
+    OrganizationMember,
+    TenantPlan,
+    PlanEntitlement,
+    WorkspaceInvitation,
+    WorkspaceSubscription,
+    WorkspaceFeatureFlag,
+    WorkspaceQuotaCounter,
+    SupportTicket,
+    SupportTicketMessage,
   ],
   migrations: ['src/migrations/*.ts'],
   migrationsTableName: 'typeorm_migrations',

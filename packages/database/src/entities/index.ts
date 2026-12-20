@@ -109,3 +109,13 @@ export { AnalyticsExperimentEvent } from './analytics/analytics-experiment-event
 export { AnalyticsRecommendation } from './analytics/analytics-recommendation.entity';
 export { AnalyticsRecommendationApproval } from './analytics/analytics-recommendation-approval.entity';
 export { AnalyticsRecommendationExecution } from './analytics/analytics-recommendation-execution.entity';
+export { Organization } from './tenant/organization.entity';
+export { OrganizationMember } from './tenant/organization-member.entity';
+export { TenantPlan } from './tenant/tenant-plan.entity';
+export { PlanEntitlement } from './tenant/plan-entitlement.entity';
+export { WorkspaceInvitation } from './tenant/workspace-invitation.entity';
+export { WorkspaceSubscription } from './tenant/workspace-subscription.entity';
+export { WorkspaceFeatureFlag } from './tenant/workspace-feature-flag.entity';
+export { WorkspaceQuotaCounter } from './tenant/workspace-quota-counter.entity';
+export { SupportTicket } from './tenant/support-ticket.entity';
+export { SupportTicketMessage } from './tenant/support-ticket-message.entity';

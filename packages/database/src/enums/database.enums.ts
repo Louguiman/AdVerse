@@ -455,3 +455,48 @@ export enum RecommendationApprovalDecision {
   APPROVE = 'approve',
   REJECT = 'reject',
 }
+
+export enum OrganizationStatus {
+  ACTIVE = 'active',
+  SUSPENDED = 'suspended',
+  ARCHIVED = 'archived',
+}
+
+export enum OrganizationRole {
+  OWNER = 'owner',
+  ADMIN = 'admin',
+  MEMBER = 'member',
+}
+
+export enum WorkspaceInvitationStatus {
+  PENDING = 'pending',
+  ACCEPTED = 'accepted',
+  REVOKED = 'revoked',
+  EXPIRED = 'expired',
+}
+
+export enum TenantPlanStatus {
+  ACTIVE = 'active',
+  DEPRECATED = 'deprecated',
+  ARCHIVED = 'archived',
+}
+
+export enum WorkspaceSubscriptionStatus {
+  TRIALING = 'trialing',
+  ACTIVE = 'active',
+  CANCELED = 'canceled',
+}
+
+export enum SupportTicketStatus {
+  OPEN = 'open',
+  PENDING = 'pending',
+  RESOLVED = 'resolved',
+  CLOSED = 'closed',
+}
+
+export enum SupportTicketPriority {
+  LOW = 'low',
+  NORMAL = 'normal',
+  HIGH = 'high',
+  URGENT = 'urgent',
+}

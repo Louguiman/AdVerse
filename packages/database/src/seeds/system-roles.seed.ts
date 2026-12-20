@@ -25,6 +25,14 @@ const roles = [
       'agents.manage',
       'monetization.read',
       'monetization.manage',
+      'org.manage',
+      'workspace.manage',
+      'plans.read',
+      'plans.manage',
+      'flags.read',
+      'flags.manage',
+      'support.read',
+      'support.manage',
     ],
   },
   {
@@ -36,7 +44,7 @@ const roles = [
   {
     key: 'operator',
     name: 'Operator',
-    permissions: ['portfolios.read', 'assets.manage', 'domains.manage', 'deployments.manage', 'integrations.manage', 'analytics.read', 'analytics.manage', 'agents.read', 'monetization.read', 'finance.read', 'finance.manage'],
+    permissions: ['portfolios.read', 'assets.manage', 'domains.manage', 'deployments.manage', 'integrations.manage', 'analytics.read', 'analytics.manage', 'agents.read', 'monetization.read', 'finance.read', 'finance.manage', 'workspace.manage', 'plans.read', 'flags.read', 'flags.manage', 'support.read', 'support.manage'],
   },
 ];
 
