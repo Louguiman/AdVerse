@@ -1,7 +1,10 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
 import {
   AuditLog,
+  DataExportRequest,
+  DataExportStatus,
+  OutboxEvent,
   RetentionAction,
   RetentionPolicy,
   RetentionPolicyStatus,
@@ -9,6 +12,7 @@ import {
 } from '@adverse/database';
 import type { ExportAuditLogDto } from './dto/export-audit-log.dto';
 import type { ApplyRetentionPolicyDto } from './dto/apply-retention-policy.dto';
+import type { CreateDataExportDto } from './dto/create-data-export.dto';
 import type { UpsertRetentionPolicyDto } from './dto/upsert-retention-policy.dto';
 
 const RESOURCE_TYPE_PATTERN = /^[a-z][a-z0-9_]{1,79}$/;
@@ -52,6 +56,46 @@ export class ComplianceService {
         status: saved.status,
       });
       return saved;
+    });
+  }
+
+  listExports(workspaceId: string, userId: string) {
+    return withWorkspaceContext(this.dataSource, { workspaceId, userId }, (manager) =>
+      manager.getRepository(DataExportRequest).find({ where: { workspaceId }, order: { createdAt: 'DESC' } }),
+    );
+  }
+
+  createExport(workspaceId: string, dto: CreateDataExportDto, userId: string) {
+    return withWorkspaceContext(this.dataSource, { workspaceId, userId }, async (manager) => {
+      const repository = manager.getRepository(DataExportRequest);
+      const saved = await repository.save(repository.create({
+        workspaceId,
+        requestedBy: userId,
+        status: DataExportStatus.REQUESTED,
+        format: dto.format ?? 'json',
+        result: null,
+        errorMessage: null,
+        startedAt: null,
+        completedAt: null,
+        expiresAt: new Date(Date.now() + 7 * 86_400_000),
+        metadata: dto.metadata ?? {},
+      }));
+      await this.audit(manager, workspaceId, userId, 'compliance.export_requested', 'data_export_request', saved.id, {
+        format: saved.format,
+      });
+      await this.emit(manager, workspaceId, 'compliance.export_requested', 'data_export_request', saved.id, {
+        workspaceId,
+        exportId: saved.id,
+      });
+      return saved;
+    });
+  }
+
+  getExport(workspaceId: string, exportId: string, userId: string) {
+    return withWorkspaceContext(this.dataSource, { workspaceId, userId }, async (manager) => {
+      const row = await manager.getRepository(DataExportRequest).findOne({ where: { id: exportId, workspaceId } });
+      if (!row) throw new NotFoundException('Data export request not found');
+      return row;
     });
   }
 
@@ -134,6 +178,30 @@ export class ComplianceService {
         count: records.length,
         records,
       };
+    });
+  }
+
+  private async emit(
+    manager: EntityManager,
+    workspaceId: string,
+    eventType: string,
+    aggregateType: string,
+    aggregateId: string,
+    payload: Record<string, unknown>,
+  ) {
+    await manager.getRepository(OutboxEvent).insert({
+      workspaceId,
+      eventType,
+      aggregateType,
+      aggregateId,
+      payload: payload as any,
+      publishedAt: null,
+      processedAt: null,
+      attempts: 0,
+      lastError: null,
+      deadLetteredAt: null,
+      deadLetterReason: null,
+      createdAt: new Date(),
     });
   }
 

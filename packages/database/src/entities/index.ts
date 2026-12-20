@@ -128,3 +128,4 @@ export { ApiKey } from './tenant/api-key.entity';
 export { WebhookEndpoint } from './tenant/webhook-endpoint.entity';
 export { WebhookDelivery } from './tenant/webhook-delivery.entity';
 export { RetentionPolicy } from './compliance/retention-policy.entity';
+export { DataExportRequest } from './compliance/data-export-request.entity';

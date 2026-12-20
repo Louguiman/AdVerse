@@ -15,6 +15,7 @@ import { handleAnalyticsOutboxEvent } from '../../worker/src/analytics';
 import { handleTenantOutboxEvent } from '../../worker/src/tenant';
 import { handleBillingOutboxEvent } from '../../worker/src/billing';
 import { handleDeveloperOutboxEvent } from '../../worker/src/developer';
+import { handleComplianceOutboxEvent } from '../../worker/src/compliance';
 import { AdverseClient, signWebhookPayload, verifyWebhookSignature } from '../../../packages/integration-sdk/src';
 import { AppModule } from './app.module';
 import { hashPassword } from './common/auth/password';
@@ -2275,6 +2276,42 @@ assert.equal(activateDraft.status, 400);
     assert.ok(auditExportBody.count <= 25);
     assert.equal((await req(base, '/api/v1/tenant/compliance/audit-export?from=2026-01-02T00:00:00.000Z&to=2026-01-01T00:00:00.000Z', { headers: tenantAuthz })).status, 400);
     assert.equal((await req(base, '/api/v1/tenant/compliance/retention', { headers: analystAuthz })).status, 403);
+
+    const exportRequest = await req(base, '/api/v1/tenant/compliance/exports', {
+      method: 'POST',
+      headers: tenantAuthz,
+      body: JSON.stringify({ metadata: { source: 'integration' } }),
+    });
+    assert.equal(exportRequest.status, 201);
+    const exportRequestBody = exportRequest.body as { id: string; status: string };
+    assert.equal(exportRequestBody.status, 'requested');
+    const exportList = await req(base, '/api/v1/tenant/compliance/exports', { headers: tenantAuthz });
+    assert.ok((exportList.body as Array<{ id: string }>).some((row) => row.id === exportRequestBody.id));
+    assert.equal((await req(base, `/api/v1/tenant/compliance/exports/${exportRequestBody.id}`, { headers: authz2 })).status, 404);
+    const exportProcessed = await handleComplianceOutboxEvent({
+      eventType: 'compliance.export_requested',
+      workspaceId: tenantWorkspaceBody.workspace.id,
+      aggregateId: exportRequestBody.id,
+      payload: { workspaceId: tenantWorkspaceBody.workspace.id, exportId: exportRequestBody.id },
+    });
+    assert.equal(exportProcessed.outcome, 'completed');
+    const exportDetail = await req(base, `/api/v1/tenant/compliance/exports/${exportRequestBody.id}`, { headers: tenantAuthz });
+    assert.equal(exportDetail.status, 200);
+    const exportDetailBody = exportDetail.body as { status: string; result: { workspaceId: string; tables: Record<string, { rows: Array<Record<string, unknown>> }> } };
+    assert.equal(exportDetailBody.status, 'completed');
+    assert.equal(exportDetailBody.result.workspaceId, tenantWorkspaceBody.workspace.id);
+    const exportedKey = exportDetailBody.result.tables.api_keys.rows.find((row) => row.id === apiKeyBody.id);
+    assert.ok(exportedKey);
+    assert.equal(exportedKey.key_hash, '[redacted]');
+    const exportProcessedAgain = await handleComplianceOutboxEvent({
+      eventType: 'compliance.export_requested',
+      workspaceId: tenantWorkspaceBody.workspace.id,
+      aggregateId: exportRequestBody.id,
+      payload: { workspaceId: tenantWorkspaceBody.workspace.id, exportId: exportRequestBody.id },
+    });
+    assert.equal(exportProcessedAgain.outcome, 'already_processed');
+    const exportOutbox = (await appDs.query(`SELECT event_type FROM outbox_events WHERE workspace_id=$1 AND aggregate_type='data_export_request' AND aggregate_id=$2`, [tenantWorkspaceBody.workspace.id, exportRequestBody.id])) as Array<{ event_type: string }>;
+    assert.deepEqual(exportOutbox.map((row) => row.event_type), ['compliance.export_requested']);
 
     const rlsRows = (await appDs.query(`
       SELECT c.relname AS table_name, c.relrowsecurity AS enabled, c.relforcerowsecurity AS forced, count(p.polname)::int AS policies

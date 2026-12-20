@@ -24,5 +24,6 @@ export function queueForEvent(eventType: string): string {
   if (eventType.startsWith('tenant.')) return QUEUES.events;
   if (eventType.startsWith('billing.')) return QUEUES.events;
   if (eventType.startsWith('developer.')) return QUEUES.events;
+  if (eventType.startsWith('compliance.')) return QUEUES.events;
   return QUEUES.events;
 }

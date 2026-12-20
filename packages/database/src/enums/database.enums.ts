@@ -555,3 +555,11 @@ export enum RetentionPolicyStatus {
   ACTIVE = 'active',
   DISABLED = 'disabled',
 }
+
+
+export enum DataExportStatus {
+  REQUESTED = 'requested',
+  PROCESSING = 'processing',
+  COMPLETED = 'completed',
+  FAILED = 'failed',
+}
