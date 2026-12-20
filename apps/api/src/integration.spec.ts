@@ -42,6 +42,9 @@ async function main() {
   try {
     const health = await req(base, '/api/v1/health');
     assert.equal(health.status, 200);
+    const healthSlo = await req(base, '/api/v1/health/slo');
+    assert.equal(healthSlo.status, 200);
+    assert.ok((healthSlo.body as { objectives: unknown[] }).objectives.length >= 4);
 
     // bootstrap may already be done; both are acceptable
     const boot = await req(base, '/api/v1/auth/bootstrap', {

@@ -83,6 +83,12 @@ jobs:
         run: pnpm --filter @adverse/worker test:monetization
       - name: Worker analytics tests
         run: pnpm --filter @adverse/worker test:analytics
+      - name: Worker tenant/product tests
+        run: |
+          pnpm --filter @adverse/worker test:tenant
+          pnpm --filter @adverse/worker test:billing
+          pnpm --filter @adverse/worker test:developer
+          pnpm --filter @adverse/worker test:compliance
       - name: AI Gateway tests
         run: pnpm --filter @adverse/ai-gateway test
       - name: Agent graph tests
@@ -95,6 +101,8 @@ jobs:
         run: pnpm --filter @adverse/publisher test:e2e
       - name: Control Center build
         run: pnpm --filter @adverse/control-center build
+      - name: DR script syntax
+        run: bash -n infrastructure/scripts/dr-restore-drill.sh
       - name: Dependency audit (high+)
         run: pnpm audit --audit-level=high
         continue-on-error: true
