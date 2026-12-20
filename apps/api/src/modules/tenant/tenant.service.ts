@@ -7,8 +7,13 @@ import {
   Organization,
   OrganizationMember,
   OrganizationRole,
+  OutboxEvent,
   PlanEntitlement,
   seedWorkspaceRoles,
+  SupportTicket,
+  SupportTicketMessage,
+  SupportTicketPriority,
+  SupportTicketStatus,
   TenantPlan,
   TenantPlanStatus,
   User,
@@ -38,6 +43,7 @@ import {
   UpdateWorkspaceRoleDto,
 } from './dto/member.dto';
 import { CreateFeatureFlagDto, CreateTenantPlanDto, SetEntitlementDto, SwitchPlanDto, UpdateFeatureFlagDto } from './dto/product.dto';
+import { AddSupportMessageDto, CreateSupportTicketDto, UpdateSupportTicketDto } from './dto/support.dto';
 
 const PERMISSION_PATTERN = /^[a-z][a-z0-9_.-]{0,79}$/;
 
@@ -201,6 +207,11 @@ export class TenantService {
           organizationId: workspace.organizationId,
           plan: plan.key,
         });
+        await this.emitOutbox(manager, workspace.id, 'tenant.workspace.created', 'workspace', workspace.id, {
+          workspaceId: workspace.id,
+          organizationId: workspace.organizationId,
+          plan: plan.key,
+        });
 
         return {
           workspace: {
@@ -349,6 +360,11 @@ export class TenantService {
       await invitations.save(invitation);
       await this.audit(manager, dto.workspaceId, user.userId, 'tenant.invitation.accepted', 'workspace_invitation', invitation.id, {
         email: invitation.email,
+      });
+      await this.emitOutbox(manager, dto.workspaceId, 'tenant.invitation.accepted', 'workspace_invitation', invitation.id, {
+        workspaceId: dto.workspaceId,
+        invitationId: invitation.id,
+        userId: user.userId,
       });
       return { workspaceId: dto.workspaceId, userId: user.userId, roleId: invitation.roleId, status: MemberStatus.ACTIVE };
     });
@@ -546,6 +562,11 @@ export class TenantService {
       await this.audit(manager, workspaceId, userId, 'tenant.subscription.changed', 'workspace_subscription', saved.id, {
         plan: plan.key,
       });
+      await this.emitOutbox(manager, workspaceId, 'tenant.subscription.changed', 'workspace_subscription', saved.id, {
+        workspaceId,
+        subscriptionId: saved.id,
+        plan: plan.key,
+      });
       return { id: saved.id, planId: plan.id, planKey: plan.key, status: saved.status, deduped: false };
     });
   }
@@ -656,6 +677,126 @@ export class TenantService {
 
   private async seedWorkspaceRoles(manager: EntityManager, workspaceId: string) {
     await seedWorkspaceRoles(manager, workspaceId);
+  }
+
+  async listSupportTickets(workspaceId: string, userId: string, status?: SupportTicketStatus) {
+    return withWorkspaceContext(this.dataSource, { workspaceId, userId }, async (manager) => {
+      return manager.query(
+        `SELECT st.id, st.key, st.subject, st.status, st.priority,
+                st.requester_id as "requesterId", st.assignee_id as "assigneeId",
+                assignee.email as "assigneeEmail", st.closed_at as "closedAt", st.created_at as "createdAt"
+         FROM support_tickets st
+         LEFT JOIN users assignee ON assignee.id = st.assignee_id
+         WHERE st.workspace_id = $1 AND ($2::text IS NULL OR st.status::text = $2)
+         ORDER BY st.created_at DESC`,
+        [workspaceId, status ?? null],
+      );
+    });
+  }
+
+  async createSupportTicket(workspaceId: string, dto: CreateSupportTicketDto, userId: string) {
+    try {
+      return await withWorkspaceContext(this.dataSource, { workspaceId, userId }, async (manager) => {
+        const tickets = manager.getRepository(SupportTicket);
+        const ticket = await tickets.save(tickets.create({
+          workspaceId,
+          key: dto.key,
+          subject: dto.subject,
+          priority: dto.priority ?? SupportTicketPriority.NORMAL,
+          status: SupportTicketStatus.OPEN,
+          requesterId: userId,
+          assigneeId: null,
+          metadata: dto.metadata ?? {},
+          closedAt: null,
+        }));
+        await this.audit(manager, workspaceId, userId, 'tenant.support_ticket.created', 'support_ticket', ticket.id, { key: ticket.key });
+        await this.emitOutbox(manager, workspaceId, 'tenant.support_ticket.created', 'support_ticket', ticket.id, {
+          workspaceId,
+          ticketId: ticket.id,
+          key: ticket.key,
+        });
+        return ticket;
+      });
+    } catch (error) {
+      if (isUniqueViolation(error)) throw new ConflictException('Support ticket key already exists');
+      throw error;
+    }
+  }
+
+  async getSupportTicket(workspaceId: string, ticketId: string, userId: string) {
+    return withWorkspaceContext(this.dataSource, { workspaceId, userId }, async (manager) => {
+      const ticket = await manager.getRepository(SupportTicket).findOne({ where: { id: ticketId, workspaceId } });
+      if (!ticket) throw new NotFoundException('Support ticket not found');
+      const messages = await manager.query(
+        `SELECT sm.id, sm.body, sm.internal, sm.author_id as "authorId", author.email as "authorEmail", sm.created_at as "createdAt"
+         FROM support_ticket_messages sm
+         LEFT JOIN users author ON author.id = sm.author_id
+         WHERE sm.workspace_id = $1 AND sm.ticket_id = $2
+         ORDER BY sm.created_at ASC`,
+        [workspaceId, ticketId],
+      );
+      return { ...ticket, messages };
+    });
+  }
+
+  async addSupportMessage(workspaceId: string, ticketId: string, dto: AddSupportMessageDto, userId: string) {
+    return withWorkspaceContext(this.dataSource, { workspaceId, userId }, async (manager) => {
+      const tickets = manager.getRepository(SupportTicket);
+      const ticket = await tickets.findOne({ where: { id: ticketId, workspaceId } });
+      if (!ticket) throw new NotFoundException('Support ticket not found');
+      if (ticket.status === SupportTicketStatus.CLOSED) throw new ConflictException('Closed support tickets cannot receive messages');
+      const messages = manager.getRepository(SupportTicketMessage);
+      const message = await messages.save(messages.create({
+        workspaceId,
+        ticketId,
+        authorId: userId,
+        body: dto.body,
+        internal: dto.internal ?? false,
+      }));
+      await this.audit(manager, workspaceId, userId, 'tenant.support_ticket.message_added', 'support_ticket', ticketId, {
+        internal: message.internal,
+      });
+      await this.emitOutbox(manager, workspaceId, 'tenant.support_ticket.message_added', 'support_ticket', ticketId, {
+        workspaceId,
+        ticketId,
+        messageId: message.id,
+      });
+      return message;
+    });
+  }
+
+  async updateSupportTicket(workspaceId: string, ticketId: string, dto: UpdateSupportTicketDto, userId: string) {
+    return withWorkspaceContext(this.dataSource, { workspaceId, userId }, async (manager) => {
+      const tickets = manager.getRepository(SupportTicket);
+      const ticket = await tickets.findOne({ where: { id: ticketId, workspaceId } });
+      if (!ticket) throw new NotFoundException('Support ticket not found');
+      const previousStatus = ticket.status;
+      if (dto.status !== undefined) {
+        ticket.status = dto.status;
+        ticket.closedAt = dto.status === SupportTicketStatus.RESOLVED || dto.status === SupportTicketStatus.CLOSED ? new Date() : null;
+      }
+      if (dto.assigneeId !== undefined) {
+        const rows: Array<{ id: string }> = await manager.query(
+          `SELECT 1 as id FROM workspace_members WHERE workspace_id = $1 AND user_id = $2 AND status = 'active'`,
+          [workspaceId, dto.assigneeId],
+        );
+        if (rows.length === 0) throw new NotFoundException('Assignee is not an active workspace member');
+        ticket.assigneeId = dto.assigneeId;
+      }
+      const saved = await tickets.save(ticket);
+      await this.audit(manager, workspaceId, userId, 'tenant.support_ticket.updated', 'support_ticket', ticketId, {
+        status: dto.status,
+        assigneeId: dto.assigneeId,
+      });
+      if (dto.status !== undefined && dto.status !== previousStatus) {
+        await this.emitOutbox(manager, workspaceId, 'tenant.support_ticket.status_changed', 'support_ticket', ticketId, {
+          workspaceId,
+          ticketId,
+          status: saved.status,
+        });
+      }
+      return saved;
+    });
   }
 
   private async findActiveSubscription(manager: EntityManager, workspaceId: string) {
@@ -818,6 +959,30 @@ export class TenantService {
       resourceId,
       metadata: metadata as any,
       ipAddress: null,
+    });
+  }
+
+  private async emitOutbox(
+    manager: EntityManager,
+    workspaceId: string,
+    eventType: string,
+    aggregateType: string,
+    aggregateId: string,
+    payload: Record<string, unknown>,
+  ) {
+    await manager.getRepository(OutboxEvent).insert({
+      workspaceId,
+      eventType,
+      aggregateType,
+      aggregateId,
+      payload: payload as any,
+      publishedAt: null,
+      processedAt: null,
+      attempts: 0,
+      lastError: null,
+      deadLetteredAt: null,
+      deadLetterReason: null,
+      createdAt: new Date(),
     });
   }
 }

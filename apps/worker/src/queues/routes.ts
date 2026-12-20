@@ -21,5 +21,6 @@ export function queueForEvent(eventType: string): string {
   if (eventType === 'workflow.run_requested') return QUEUES.workflowRuns;
   if (eventType.startsWith('monetization.')) return QUEUES.monetizationSync;
   if (eventType.startsWith('analytics.')) return QUEUES.analyticsIngestion;
+  if (eventType.startsWith('tenant.')) return QUEUES.events;
   return QUEUES.events;
 }

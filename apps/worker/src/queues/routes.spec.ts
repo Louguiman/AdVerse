@@ -68,6 +68,16 @@ const analyticsEventTypes = [
   'analytics.recommendation_outcome_recorded',
 ];
 for (const eventType of analyticsEventTypes) assert.equal(queueForEvent(eventType), QUEUES.analyticsIngestion);
+
+const tenantEventTypes = [
+  'tenant.workspace.created',
+  'tenant.invitation.accepted',
+  'tenant.subscription.changed',
+  'tenant.support_ticket.created',
+  'tenant.support_ticket.message_added',
+  'tenant.support_ticket.status_changed',
+];
+for (const eventType of tenantEventTypes) assert.equal(queueForEvent(eventType), QUEUES.events);
 assert.equal(queueForEvent('unknown.event'), QUEUES.events);
 
 console.log('routes spec: OK');

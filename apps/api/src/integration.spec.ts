@@ -10,6 +10,7 @@ import { executeAgentRun } from '../../agent-runtime/src/index';
 import { handleWorkflowRunRequested } from '../../worker/src/workflows';
 import { handleMonetizationOutboxEvent } from '../../worker/src/monetization';
 import { handleAnalyticsOutboxEvent } from '../../worker/src/analytics';
+import { handleTenantOutboxEvent } from '../../worker/src/tenant';
 import { AppModule } from './app.module';
 import { hashPassword } from './common/auth/password';
 
@@ -1912,6 +1913,49 @@ assert.equal(activateDraft.status, 400);
     const quotas = await req(base, '/api/v1/tenant/quotas', { headers: tenantAuthz });
     assert.equal(quotas.status, 200);
     assert.ok((quotas.body as Array<{ resourceKey: string }>).some((row) => row.resourceKey === 'api.requests'));
+
+    const supportTicket = await req(base, '/api/v1/tenant/support/tickets', {
+      method: 'POST',
+      headers: tenantAuthz,
+      body: JSON.stringify({ key: `support-${tenantSuffix}`, subject: 'Onboarding question', priority: 'high' }),
+    });
+    assert.equal(supportTicket.status, 201);
+    const supportTicketBody = supportTicket.body as { id: string; key: string; status: string };
+    assert.equal(supportTicketBody.status, 'open');
+    const supportTickets = await req(base, '/api/v1/tenant/support/tickets', { headers: tenantAuthz });
+    assert.ok((supportTickets.body as Array<{ id: string }>).some((row) => row.id === supportTicketBody.id));
+    const supportDetail = await req(base, `/api/v1/tenant/support/tickets/${supportTicketBody.id}`, { headers: tenantAuthz });
+    assert.equal((supportDetail.body as { messages: unknown[] }).messages.length, 0);
+    const supportMessage = await req(base, `/api/v1/tenant/support/tickets/${supportTicketBody.id}/messages`, {
+      method: 'POST',
+      headers: tenantAuthz,
+      body: JSON.stringify({ body: 'Following up on onboarding', internal: true }),
+    });
+    assert.equal(supportMessage.status, 201);
+    const supportDetailAfter = await req(base, `/api/v1/tenant/support/tickets/${supportTicketBody.id}`, { headers: tenantAuthz });
+    assert.equal((supportDetailAfter.body as { messages: Array<{ internal: boolean }> }).messages[0].internal, true);
+    const supportUpdate = await req(base, `/api/v1/tenant/support/tickets/${supportTicketBody.id}`, {
+      method: 'PATCH',
+      headers: tenantAuthz,
+      body: JSON.stringify({ status: 'resolved' }),
+    });
+    assert.equal(supportUpdate.status, 200);
+    assert.equal((supportUpdate.body as { status: string }).status, 'resolved');
+    const resolvedTickets = await req(base, '/api/v1/tenant/support/tickets?status=resolved', { headers: tenantAuthz });
+    assert.ok((resolvedTickets.body as Array<{ id: string }>).some((row) => row.id === supportTicketBody.id));
+    const supportOutboxRows = (await appDs.query(`SELECT event_type FROM outbox_events WHERE aggregate_type='support_ticket' AND aggregate_id=$1 ORDER BY created_at ASC`, [supportTicketBody.id])) as Array<{ event_type: string }>;
+    assert.deepEqual(supportOutboxRows.map((row) => row.event_type), ['tenant.support_ticket.created', 'tenant.support_ticket.message_added', 'tenant.support_ticket.status_changed']);
+    for (const eventType of [
+      'tenant.workspace.created',
+      'tenant.invitation.accepted',
+      'tenant.subscription.changed',
+      'tenant.support_ticket.created',
+      'tenant.support_ticket.message_added',
+      'tenant.support_ticket.status_changed',
+    ]) {
+      const result = await handleTenantOutboxEvent({ eventType, workspaceId, aggregateId: randomUUID(), payload: {} });
+      assert.equal(result.outcome, 'acknowledged');
+    }
 
     const scaleEntitlement = await req(base, '/api/v1/tenant/plans/scale/entitlements', {
       method: 'POST',

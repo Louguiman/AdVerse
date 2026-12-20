@@ -10,6 +10,7 @@ const LINKS = [
   { href: '/memory', label: 'Memory' },
   { href: '/evaluations', label: 'Evals' },
   { href: '/workspaces', label: 'Workspaces' },
+  { href: '/tenant-admin', label: 'Tenant Admin' },
 ];
 
 export function Nav({ workspaceLabel }: { workspaceLabel: string | null }) {

@@ -1,7 +1,7 @@
 # ADVERSE — Master Implementation Plan (Production)
 
 **Status:** Active execution plan  
-**Last updated:** 2026-12-12  
+**Last updated:** 2026-12-20
 **Rule:** Follow phases in order; do not skip Definition of Done gates. Update `docs/PROGRESS.md` after every completed slice.
 
 ## 0. Baseline (repo-verified)
@@ -132,7 +132,7 @@
 
 ### Phase 7 — External Publisher Platform & SaaS (P2, Sprints 27-30)
 **Goal:** safe multi-tenant commercial product.
-- [ ] P7.1 Tenant productization: org/workspace onboarding, invitations/roles, plans/quotas/rate limits, feature flags, admin console/support.
+- [x] P7.1 Tenant productization: org/workspace onboarding, invitations/roles, plans/quotas/rate limits, feature flags, admin console/support.
 - [ ] P7.2 SaaS billing: subscriptions (eligible provider), invoices/usage limits/dunning; separate from property monetization.
 - [ ] P7.3 Developer platform: scoped hashed API keys, OAuth/OIDC where needed, signed webhooks (replay protection/retry/redelivery), OpenAPI/versioned API/SDK/MCP with same authz.
 - [ ] P7.4 Isolation/compliance: tenant isolation pen test, RLS verification, data export/delete, audit export, retention controls, SLO/on-call/DR restore drills.

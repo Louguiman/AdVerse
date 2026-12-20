@@ -1,5 +1,6 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, ParseEnumPipe, ParseUUIDPipe, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
 import type { Request } from 'express';
+import { SupportTicketStatus } from '@adverse/database';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { WorkspaceGuard } from '../../common/guards/workspace.guard';
 import { PermissionsGuard } from '../../common/guards/permissions.guard';
@@ -18,6 +19,7 @@ import {
   UpdateWorkspaceRoleDto,
 } from './dto/member.dto';
 import { CreateFeatureFlagDto, CreateTenantPlanDto, SetEntitlementDto, SwitchPlanDto, UpdateFeatureFlagDto } from './dto/product.dto';
+import { AddSupportMessageDto, CreateSupportTicketDto, UpdateSupportTicketDto } from './dto/support.dto';
 
 type TenantRequest = Request & { workspacePermissions?: string[] };
 
@@ -178,5 +180,53 @@ export class TenantWorkspaceController {
   @RequirePermissions(PERMISSIONS.PLANS_READ)
   listQuotas(@WorkspaceId() ws: string, @CurrentUser() user: AuthUser) {
     return this.tenant.listQuotas(ws, user.userId);
+  }
+
+  @Get('support/tickets')
+  @RequirePermissions(PERMISSIONS.SUPPORT_READ)
+  listSupportTickets(
+    @WorkspaceId() ws: string,
+    @CurrentUser() user: AuthUser,
+    @Query('status', new ParseEnumPipe(SupportTicketStatus, { optional: true })) status?: SupportTicketStatus,
+  ) {
+    return this.tenant.listSupportTickets(ws, user.userId, status);
+  }
+
+  @Post('support/tickets')
+  @RequirePermissions(PERMISSIONS.SUPPORT_MANAGE)
+  createSupportTicket(@WorkspaceId() ws: string, @CurrentUser() user: AuthUser, @Body() dto: CreateSupportTicketDto) {
+    return this.tenant.createSupportTicket(ws, dto, user.userId);
+  }
+
+  @Get('support/tickets/:ticketId')
+  @RequirePermissions(PERMISSIONS.SUPPORT_READ)
+  getSupportTicket(
+    @WorkspaceId() ws: string,
+    @CurrentUser() user: AuthUser,
+    @Param('ticketId', ParseUUIDPipe) ticketId: string,
+  ) {
+    return this.tenant.getSupportTicket(ws, ticketId, user.userId);
+  }
+
+  @Post('support/tickets/:ticketId/messages')
+  @RequirePermissions(PERMISSIONS.SUPPORT_MANAGE)
+  addSupportMessage(
+    @WorkspaceId() ws: string,
+    @CurrentUser() user: AuthUser,
+    @Param('ticketId', ParseUUIDPipe) ticketId: string,
+    @Body() dto: AddSupportMessageDto,
+  ) {
+    return this.tenant.addSupportMessage(ws, ticketId, dto, user.userId);
+  }
+
+  @Patch('support/tickets/:ticketId')
+  @RequirePermissions(PERMISSIONS.SUPPORT_MANAGE)
+  updateSupportTicket(
+    @WorkspaceId() ws: string,
+    @CurrentUser() user: AuthUser,
+    @Param('ticketId', ParseUUIDPipe) ticketId: string,
+    @Body() dto: UpdateSupportTicketDto,
+  ) {
+    return this.tenant.updateSupportTicket(ws, ticketId, dto, user.userId);
   }
 }
