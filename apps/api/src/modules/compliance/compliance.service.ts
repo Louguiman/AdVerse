@@ -8,9 +8,11 @@ import {
   withWorkspaceContext,
 } from '@adverse/database';
 import type { ExportAuditLogDto } from './dto/export-audit-log.dto';
+import type { ApplyRetentionPolicyDto } from './dto/apply-retention-policy.dto';
 import type { UpsertRetentionPolicyDto } from './dto/upsert-retention-policy.dto';
 
 const RESOURCE_TYPE_PATTERN = /^[a-z][a-z0-9_]{1,79}$/;
+const SUPPORTED_RETENTION_RESOURCES = new Set(['audit_logs', 'webhook_deliveries']);
 
 @Injectable()
 export class ComplianceService {
@@ -50,6 +52,54 @@ export class ComplianceService {
         status: saved.status,
       });
       return saved;
+    });
+  }
+
+  applyRetention(workspaceId: string, dto: ApplyRetentionPolicyDto, userId: string) {
+    return withWorkspaceContext(this.dataSource, { workspaceId, userId }, async (manager) => {
+      const policies = await manager.getRepository(RetentionPolicy).find({
+        where: { workspaceId, status: RetentionPolicyStatus.ACTIVE },
+      });
+      const dryRun = dto.dryRun ?? false;
+      const results: Array<{ resourceType: string; action: RetentionAction; cutoff: string; affected: number; skipped?: string }> = [];
+      for (const policy of policies) {
+        const cutoff = new Date(Date.now() - policy.retentionDays * 86_400_000);
+        if (!SUPPORTED_RETENTION_RESOURCES.has(policy.resourceType)) {
+          results.push({ resourceType: policy.resourceType, action: policy.action, cutoff: cutoff.toISOString(), affected: 0, skipped: 'unsupported' });
+          continue;
+        }
+        const table = policy.resourceType;
+        let affected = 0;
+        if (dryRun) {
+          const rows = await manager.query(
+            `SELECT count(*)::int AS affected FROM ${table} WHERE workspace_id = $1 AND created_at < $2`,
+            [workspaceId, cutoff],
+          ) as Array<{ affected: number }>;
+          affected = rows[0]?.affected ?? 0;
+        } else if (policy.action === RetentionAction.DELETE) {
+          const rows = await manager.query(
+            `WITH affected AS (
+               DELETE FROM ${table} WHERE workspace_id = $1 AND created_at < $2 RETURNING 1
+             ) SELECT count(*)::int AS affected FROM affected`,
+            [workspaceId, cutoff],
+          ) as Array<{ affected: number }>;
+          affected = rows[0]?.affected ?? 0;
+        } else {
+          const assignments = table === 'audit_logs'
+            ? `actor_id = NULL, ip_address = NULL, metadata = '{}'::jsonb`
+            : `payload = '{}'::jsonb, last_error = NULL, metadata = '{}'::jsonb, updated_at = now()`;
+          const rows = await manager.query(
+            `WITH affected AS (
+               UPDATE ${table} SET ${assignments} WHERE workspace_id = $1 AND created_at < $2 RETURNING 1
+             ) SELECT count(*)::int AS affected FROM affected`,
+            [workspaceId, cutoff],
+          ) as Array<{ affected: number }>;
+          affected = rows[0]?.affected ?? 0;
+        }
+        results.push({ resourceType: policy.resourceType, action: policy.action, cutoff: cutoff.toISOString(), affected });
+      }
+      await this.audit(manager, workspaceId, userId, 'compliance.retention_applied', 'workspace', workspaceId, { dryRun, results });
+      return { dryRun, appliedAt: new Date().toISOString(), results };
     });
   }
 

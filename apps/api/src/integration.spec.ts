@@ -2240,6 +2240,33 @@ assert.equal(activateDraft.status, 400);
     assert.equal((retentionUpsert.body as { retentionDays: number }).retentionDays, 30);
     const retentionAfter = await req(base, '/api/v1/tenant/compliance/retention', { headers: tenantAuthz });
     assert.ok((retentionAfter.body as Array<{ resourceType: string }>).some((row) => row.resourceType === 'audit_logs'));
+    const oldAuditId = randomUUID();
+    await withWorkspaceContext(appDs, { workspaceId: tenantWorkspaceBody.workspace.id }, async (manager) => {
+      await manager.query(
+        `INSERT INTO audit_logs (id, workspace_id, actor_id, action, resource_type, resource_id, metadata, ip_address, created_at)
+         VALUES ($1, $2, NULL, 'compliance.test_old', 'test', NULL, '{}'::jsonb, NULL, now() - interval '90 days')`,
+        [oldAuditId, tenantWorkspaceBody.workspace.id],
+      );
+    });
+    const retentionDryRun = await req(base, '/api/v1/tenant/compliance/retention/apply', {
+      method: 'POST',
+      headers: tenantAuthz,
+      body: JSON.stringify({ dryRun: true }),
+    });
+    assert.equal(retentionDryRun.status, 201);
+    const dryRunResults = (retentionDryRun.body as { results: Array<{ resourceType: string; affected: number }> }).results;
+    assert.ok((dryRunResults.find((row) => row.resourceType === 'audit_logs')?.affected ?? 0) >= 1);
+    assert.equal(((await appDs.query(`SELECT id FROM audit_logs WHERE id=$1`, [oldAuditId])) as unknown[]).length, 1);
+    const retentionApply = await req(base, '/api/v1/tenant/compliance/retention/apply', {
+      method: 'POST',
+      headers: tenantAuthz,
+      body: JSON.stringify({ dryRun: false }),
+    });
+    assert.equal(retentionApply.status, 201);
+    const applyResults = (retentionApply.body as { results: Array<{ resourceType: string; affected: number }> }).results;
+    assert.ok((applyResults.find((row) => row.resourceType === 'audit_logs')?.affected ?? 0) >= 1);
+    assert.equal(((await appDs.query(`SELECT id FROM audit_logs WHERE id=$1`, [oldAuditId])) as unknown[]).length, 0);
+
     const auditExport = await req(base, '/api/v1/tenant/compliance/audit-export?limit=25', { headers: tenantAuthz });
     assert.equal(auditExport.status, 200);
     const auditExportBody = auditExport.body as { count: number; records: unknown[] };

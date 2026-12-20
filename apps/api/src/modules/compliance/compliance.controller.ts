@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Put, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, Put, Query, UseGuards } from '@nestjs/common';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { WorkspaceGuard } from '../../common/guards/workspace.guard';
 import { PermissionsGuard } from '../../common/guards/permissions.guard';
@@ -10,6 +10,7 @@ import { PERMISSIONS } from '../../common/authz/permissions';
 import { ComplianceService } from './compliance.service';
 import { UpsertRetentionPolicyDto } from './dto/upsert-retention-policy.dto';
 import { ExportAuditLogDto } from './dto/export-audit-log.dto';
+import { ApplyRetentionPolicyDto } from './dto/apply-retention-policy.dto';
 
 @UseGuards(JwtAuthGuard, WorkspaceGuard, PermissionsGuard)
 @Controller('tenant/compliance')
@@ -20,6 +21,12 @@ export class ComplianceController {
   @RequirePermissions(PERMISSIONS.COMPLIANCE_READ)
   listRetention(@WorkspaceId() ws: string, @CurrentUser() user: AuthUser) {
     return this.compliance.listRetention(ws, user.userId);
+  }
+
+  @Post('retention/apply')
+  @RequirePermissions(PERMISSIONS.COMPLIANCE_MANAGE)
+  applyRetention(@WorkspaceId() ws: string, @CurrentUser() user: AuthUser, @Body() dto: ApplyRetentionPolicyDto) {
+    return this.compliance.applyRetention(ws, dto, user.userId);
   }
 
   @Put('retention/:resourceType')
