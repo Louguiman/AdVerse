@@ -11,6 +11,7 @@ import { PERMISSIONS } from '../../common/authz/permissions';
 import { DeveloperService } from './developer.service';
 import { CreateApiKeyDto } from './dto/create-api-key.dto';
 import { CreateWebhookEndpointDto, ListWebhookDeliveriesDto, UpdateWebhookEndpointDto } from './dto/webhook.dto';
+import { developerApiMeta, developerOpenApiDocument } from './openapi';
 
 type DeveloperRequest = Request & { workspacePermissions?: string[] };
 
@@ -18,6 +19,18 @@ type DeveloperRequest = Request & { workspacePermissions?: string[] };
 @Controller('developer')
 export class DeveloperController {
   constructor(private readonly developer: DeveloperService) {}
+
+  @Get('meta')
+  @RequirePermissions(PERMISSIONS.DEVELOPER_READ)
+  meta() {
+    return developerApiMeta;
+  }
+
+  @Get('openapi')
+  @RequirePermissions(PERMISSIONS.DEVELOPER_READ)
+  openapi() {
+    return developerOpenApiDocument;
+  }
 
   @Get('api-keys')
   @RequirePermissions(PERMISSIONS.DEVELOPER_READ)

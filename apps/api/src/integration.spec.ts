@@ -15,7 +15,7 @@ import { handleAnalyticsOutboxEvent } from '../../worker/src/analytics';
 import { handleTenantOutboxEvent } from '../../worker/src/tenant';
 import { handleBillingOutboxEvent } from '../../worker/src/billing';
 import { handleDeveloperOutboxEvent } from '../../worker/src/developer';
-import { signWebhookPayload, verifyWebhookSignature } from '../../../packages/integration-sdk/src';
+import { AdverseClient, signWebhookPayload, verifyWebhookSignature } from '../../../packages/integration-sdk/src';
 import { AppModule } from './app.module';
 import { hashPassword } from './common/auth/password';
 
@@ -2089,6 +2089,31 @@ assert.equal(activateDraft.status, 400);
     assert.ok(listedKey);
     assert.equal(listedKey.keyPrefix, apiKeyBody.keyPrefix);
     assert.equal(listedKey.keyHash, undefined);
+    const developerMeta = await req(base, '/api/v1/developer/meta', { headers: tenantAuthz });
+    assert.equal(developerMeta.status, 200);
+    assert.equal((developerMeta.body as { apiVersion: string }).apiVersion, 'v1');
+    const openapi = await req(base, '/api/v1/developer/openapi', { headers: tenantAuthz });
+    assert.equal(openapi.status, 200);
+    const openapiBody = openapi.body as { openapi: string; components: { securitySchemes: { apiKeyAuth: { name: string } } }; paths: Record<string, unknown> };
+    assert.equal(openapiBody.openapi, '3.1.0');
+    assert.equal(openapiBody.components.securitySchemes.apiKeyAuth.name, 'x-api-key');
+    assert.ok(openapiBody.paths['/developer/api-keys']);
+    const sdkCalls: Array<{ url: string; init: RequestInit }> = [];
+    const sdk = new AdverseClient({
+      baseUrl: 'http://adverse.test/api/v1',
+      apiKey: 'adv_sdk_test',
+      workspaceId: tenantWorkspaceBody.workspace.id,
+      fetchImpl: async (url, init) => {
+        sdkCalls.push({ url: String(url), init: init ?? {} });
+        return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { 'content-type': 'application/json' } });
+      },
+    });
+    const sdkResult = await sdk.request<{ ok: boolean }>({ path: '/tenant/members' });
+    assert.equal(sdkResult.ok, true);
+    const sdkHeaders = sdkCalls[0].init.headers as Headers;
+    assert.equal(sdkHeaders.get('x-api-key'), 'adv_sdk_test');
+    assert.equal(sdkHeaders.get('x-workspace-id'), tenantWorkspaceBody.workspace.id);
+    assert.equal(sdkCalls[0].url, 'http://adverse.test/api/v1/tenant/members');
     const apiKeyHeaders = { 'x-api-key': apiKeyBody.token };
     assert.equal((await req(base, '/api/v1/tenant/members', { headers: apiKeyHeaders })).status, 200);
     assert.equal((await req(base, '/api/v1/tenant/roles', {

@@ -1,0 +1,90 @@
+export const DEVELOPER_API_VERSION = 'v1';
+
+export const developerApiMeta = {
+  apiVersion: DEVELOPER_API_VERSION,
+  basePath: '/api/v1',
+  openapi: '/api/v1/developer/openapi',
+  auth: ['bearer', 'api-key'],
+  sdk: '@adverse/integration-sdk',
+  mcp: '@adverse/mcp-server',
+  deprecationPolicy: 'Versioned under /api/v1; breaking changes require a new major API version.',
+};
+
+export const developerOpenApiDocument = {
+  openapi: '3.1.0',
+  info: {
+    title: 'ADVERSE Developer API',
+    version: '1.0.0',
+    description: 'Workspace-scoped developer platform API for keys, webhooks, billing, and tenant administration.',
+  },
+  servers: [{ url: '/api/v1' }],
+  security: [{ bearerAuth: [] }, { apiKeyAuth: [] }],
+  components: {
+    securitySchemes: {
+      bearerAuth: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' },
+      apiKeyAuth: { type: 'apiKey', in: 'header', name: 'x-api-key' },
+    },
+    schemas: {
+      Error: {
+        type: 'object',
+        required: ['statusCode', 'message'],
+        properties: {
+          statusCode: { type: 'integer' },
+          message: { oneOf: [{ type: 'string' }, { type: 'array', items: { type: 'string' } }] },
+          error: { type: 'string' },
+        },
+      },
+    },
+  },
+  paths: {
+    '/developer/meta': {
+      get: { summary: 'Developer API metadata', security: [{ bearerAuth: [] }, { apiKeyAuth: [] }], responses: { '200': { description: 'API version and auth metadata' } } },
+    },
+    '/developer/openapi': {
+      get: { summary: 'OpenAPI document', security: [{ bearerAuth: [] }, { apiKeyAuth: [] }], responses: { '200': { description: 'OpenAPI 3.1 document' } } },
+    },
+    '/developer/api-keys': {
+      get: { summary: 'List API keys', security: [{ bearerAuth: [] }, { apiKeyAuth: [] }], responses: { '200': { description: 'API keys without hashes or tokens' } } },
+      post: { summary: 'Create API key', security: [{ bearerAuth: [] }, { apiKeyAuth: [] }], responses: { '201': { description: 'API key with one-time token' } } },
+    },
+    '/developer/api-keys/{apiKeyId}/revoke': {
+      post: {
+        summary: 'Revoke API key',
+        security: [{ bearerAuth: [] }, { apiKeyAuth: [] }],
+        parameters: [{ name: 'apiKeyId', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
+        responses: { '201': { description: 'Revoked API key' } },
+      },
+    },
+    '/developer/webhooks': {
+      get: { summary: 'List webhook endpoints', security: [{ bearerAuth: [] }, { apiKeyAuth: [] }], responses: { '200': { description: 'Webhook endpoints' } } },
+      post: { summary: 'Create webhook endpoint', security: [{ bearerAuth: [] }, { apiKeyAuth: [] }], responses: { '201': { description: 'Webhook endpoint' } } },
+    },
+    '/developer/webhooks/{webhookId}': {
+      patch: {
+        summary: 'Update webhook endpoint',
+        security: [{ bearerAuth: [] }, { apiKeyAuth: [] }],
+        parameters: [{ name: 'webhookId', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
+        responses: { '200': { description: 'Updated webhook endpoint' } },
+      },
+    },
+    '/developer/webhooks/{webhookId}/test': {
+      post: {
+        summary: 'Queue a test webhook delivery',
+        security: [{ bearerAuth: [] }, { apiKeyAuth: [] }],
+        parameters: [{ name: 'webhookId', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
+        responses: { '201': { description: 'Queued webhook delivery' } },
+      },
+    },
+    '/developer/webhook-deliveries': {
+      get: { summary: 'List webhook deliveries', security: [{ bearerAuth: [] }, { apiKeyAuth: [] }], responses: { '200': { description: 'Webhook deliveries' } } },
+    },
+    '/developer/webhook-deliveries/{deliveryId}/redeliver': {
+      post: {
+        summary: 'Redeliver a webhook',
+        security: [{ bearerAuth: [] }, { apiKeyAuth: [] }],
+        parameters: [{ name: 'deliveryId', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
+        responses: { '201': { description: 'New webhook delivery' } },
+      },
+    },
+  },
+};
