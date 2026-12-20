@@ -6,7 +6,7 @@ import type { SearchParams } from '@/lib/page';
 
 export default async function TenantAdminPage({ searchParams }: { searchParams: SearchParams }) {
   requireSession();
-  const [organizations, members, roles, invitations, plans, subscription, featureFlags, quotas, supportTickets, billingProviders, billingUsage, billingAccount, billingInvoices, billingDunning] = await Promise.all([
+  const [organizations, members, roles, invitations, plans, subscription, featureFlags, quotas, supportTickets, billingProviders, billingUsage, billingAccount, billingInvoices, billingDunning, developerApiKeys] = await Promise.all([
     safeApiFetch<unknown>('/tenant/organizations'),
     safeApiFetch<unknown>('/tenant/members'),
     safeApiFetch<unknown>('/tenant/roles'),
@@ -21,6 +21,7 @@ export default async function TenantAdminPage({ searchParams }: { searchParams: 
     safeApiFetch<unknown>('/tenant/billing/account'),
     safeApiFetch<unknown>('/tenant/billing/invoices'),
     safeApiFetch<unknown>('/tenant/billing/dunning'),
+    safeApiFetch<unknown>('/developer/api-keys'),
   ]);
   return (
     <>
@@ -67,6 +68,9 @@ export default async function TenantAdminPage({ searchParams }: { searchParams: 
       </Panel>
       <Panel title="Billing dunning" description="Failed-payment retry states">
         {billingDunning.ok ? <JsonBlock value={billingDunning.value} /> : <div className="empty">{billingDunning.error}</div>}
+      </Panel>
+      <Panel title="Developer API keys" description="Scoped machine credentials for this workspace">
+        {developerApiKeys.ok ? <JsonBlock value={developerApiKeys.value} /> : <div className="empty">{developerApiKeys.error}</div>}
       </Panel>
     </>
   );

@@ -120,6 +120,7 @@ import { BillingInvoice } from './entities/tenant/billing-invoice.entity';
 import { BillingInvoiceLine } from './entities/tenant/billing-invoice-line.entity';
 import { BillingPaymentAttempt } from './entities/tenant/billing-payment-attempt.entity';
 import { BillingDunningState } from './entities/tenant/billing-dunning-state.entity';
+import { ApiKey } from './entities/tenant/api-key.entity';
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) {
@@ -246,6 +247,7 @@ export const AppDataSource = new DataSource({
     BillingInvoiceLine,
     BillingPaymentAttempt,
     BillingDunningState,
+    ApiKey,
   ],
   migrations: ['src/migrations/*.ts'],
   migrationsTableName: 'typeorm_migrations',

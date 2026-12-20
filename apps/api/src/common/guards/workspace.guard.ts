@@ -6,6 +6,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { DataSource } from 'typeorm';
+import type { ApiKeyPrincipal } from '../auth/api-key';
 
 export interface WorkspaceRequestUser {
   userId: string;
@@ -24,6 +25,16 @@ export class WorkspaceGuard implements CanActivate {
     if (!user?.userId) throw new UnauthorizedException();
 
     const headerWorkspaceId = (req.headers['x-workspace-id'] as string | undefined)?.trim();
+    const apiKey = (req as { apiKey?: ApiKeyPrincipal }).apiKey;
+    if (apiKey) {
+      if (headerWorkspaceId && headerWorkspaceId !== apiKey.workspaceId) {
+        throw new ForbiddenException('Workspace context mismatch');
+      }
+      req.workspaceId = apiKey.workspaceId;
+      req.workspaceRole = 'api_key';
+      req.workspacePermissions = apiKey.scopes;
+      return true;
+    }
     const tokenWorkspaceId = user.workspaceId?.trim();
     if (headerWorkspaceId && tokenWorkspaceId && headerWorkspaceId !== tokenWorkspaceId) {
       throw new ForbiddenException('Workspace context mismatch');

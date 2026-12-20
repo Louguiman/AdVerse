@@ -12,6 +12,7 @@ import { handleMonetizationOutboxEvent } from '../../worker/src/monetization';
 import { handleAnalyticsOutboxEvent } from '../../worker/src/analytics';
 import { handleTenantOutboxEvent } from '../../worker/src/tenant';
 import { handleBillingOutboxEvent } from '../../worker/src/billing';
+import { handleDeveloperOutboxEvent } from '../../worker/src/developer';
 import { AppModule } from './app.module';
 import { hashPassword } from './common/auth/password';
 
@@ -2067,6 +2068,44 @@ assert.equal(activateDraft.status, 400);
       'billing.dunning.exhausted',
     ]) {
       const result = await handleBillingOutboxEvent({ eventType, workspaceId, aggregateId: randomUUID(), payload: {} });
+      assert.equal(result.outcome, 'acknowledged');
+    }
+
+    const apiKey = await req(base, '/api/v1/developer/api-keys', {
+      method: 'POST',
+      headers: tenantAuthz,
+      body: JSON.stringify({ name: 'Integration Key', scopes: ['members.manage'] }),
+    });
+    assert.equal(apiKey.status, 201);
+    const apiKeyBody = apiKey.body as { id: string; token: string; keyPrefix: string; status: string; keyHash?: string };
+    assert.match(apiKeyBody.token, /^adv_/);
+    assert.equal(apiKeyBody.status, 'active');
+    assert.equal(apiKeyBody.keyHash, undefined);
+    const apiKeyList = await req(base, '/api/v1/developer/api-keys', { headers: tenantAuthz });
+    const listedKey = (apiKeyList.body as Array<{ id: string; keyPrefix: string; keyHash?: string }>).find((row) => row.id === apiKeyBody.id);
+    assert.ok(listedKey);
+    assert.equal(listedKey.keyPrefix, apiKeyBody.keyPrefix);
+    assert.equal(listedKey.keyHash, undefined);
+    const apiKeyHeaders = { 'x-api-key': apiKeyBody.token };
+    assert.equal((await req(base, '/api/v1/tenant/members', { headers: apiKeyHeaders })).status, 200);
+    assert.equal((await req(base, '/api/v1/tenant/roles', {
+      method: 'POST',
+      headers: apiKeyHeaders,
+      body: JSON.stringify({ key: `api-key-nope-${tenantSuffix}`, name: 'Nope', permissions: ['workspace.read'] }),
+    })).status, 403);
+    assert.equal((await req(base, '/api/v1/tenant/members', { headers: { ...apiKeyHeaders, 'x-workspace-id': workspaceId } })).status, 403);
+    const apiKeyRow = (await appDs.query(`SELECT key_hash as "keyHash", last_used_at as "lastUsedAt" FROM api_keys WHERE id=$1`, [apiKeyBody.id])) as Array<{ keyHash: string; lastUsedAt: Date | null }>;
+    assert.equal(apiKeyRow[0].keyHash.length, 64);
+    assert.notEqual(apiKeyRow[0].keyHash, apiKeyBody.token);
+    assert.ok(apiKeyRow[0].lastUsedAt);
+    const revokedKey = await req(base, `/api/v1/developer/api-keys/${apiKeyBody.id}/revoke`, { method: 'POST', headers: tenantAuthz });
+    assert.equal(revokedKey.status, 201);
+    assert.equal((revokedKey.body as { status: string }).status, 'revoked');
+    assert.equal((await req(base, '/api/v1/tenant/members', { headers: apiKeyHeaders })).status, 401);
+    const developerOutbox = (await appDs.query(`SELECT event_type FROM outbox_events WHERE workspace_id=$1 AND aggregate_type='api_key' AND aggregate_id=$2 ORDER BY created_at ASC`, [tenantWorkspaceBody.workspace.id, apiKeyBody.id])) as Array<{ event_type: string }>;
+    assert.deepEqual(developerOutbox.map((row) => row.event_type), ['developer.api_key.created', 'developer.api_key.revoked']);
+    for (const eventType of ['developer.api_key.created', 'developer.api_key.revoked']) {
+      const result = await handleDeveloperOutboxEvent({ eventType, workspaceId, aggregateId: randomUUID(), payload: {} });
       assert.equal(result.outcome, 'acknowledged');
     }
 

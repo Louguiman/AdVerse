@@ -27,7 +27,8 @@
     "test:monetization": "ts-node --transpile-only src/monetization.spec.ts",
     "test:analytics": "ts-node --transpile-only src/analytics.spec.ts",
     "test:tenant": "ts-node --transpile-only src/tenant.spec.ts",
-    "test:billing": "ts-node --transpile-only src/billing.spec.ts"
+    "test:billing": "ts-node --transpile-only src/billing.spec.ts",
+    "test:developer": "ts-node --transpile-only src/developer.spec.ts"
   },
   "dependencies": {
     "@adverse/agent-graph": "workspace:*",

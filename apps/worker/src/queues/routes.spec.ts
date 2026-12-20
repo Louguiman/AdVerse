@@ -88,6 +88,9 @@ const billingEventTypes = [
   'billing.dunning.exhausted',
 ];
 for (const eventType of billingEventTypes) assert.equal(queueForEvent(eventType), QUEUES.events);
+
+const developerEventTypes = ['developer.api_key.created', 'developer.api_key.revoked'];
+for (const eventType of developerEventTypes) assert.equal(queueForEvent(eventType), QUEUES.events);
 assert.equal(queueForEvent('unknown.event'), QUEUES.events);
 
 console.log('routes spec: OK');

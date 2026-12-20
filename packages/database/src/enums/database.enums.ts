@@ -526,3 +526,9 @@ export enum BillingDunningStatus {
   EXHAUSTED = 'exhausted',
   RESOLVED = 'resolved',
 }
+
+
+export enum ApiKeyStatus {
+  ACTIVE = 'active',
+  REVOKED = 'revoked',
+}
