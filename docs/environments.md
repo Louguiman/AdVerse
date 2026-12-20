@@ -1,0 +1,62 @@
+# Environment Topology
+
+## Environments
+
+| Environment | Purpose | Data | Exposure |
+|---|---|---|---|
+| Local | Development and integration tests | Docker Compose Postgres/Redis | Loopback only |
+| Staging | Release candidate, migration, provider and restore drills | Isolated managed or dedicated Postgres/Redis/object storage | Cloudflare-protected staging hostnames, access restricted |
+| Production | Customer traffic | HA Postgres with PITR, managed Redis, versioned object storage | Cloudflare DNS/WAF/CDN/TLS, private service network |
+
+Every environment uses separate credentials, databases, buckets, JWT secrets, and webhook secrets. Never promote a staging secret to production.
+
+## Service Topology
+
+- `api`: stateless NestJS HTTP service behind a load balancer. Scale horizontally on CPU and request latency.
+- `worker`: BullMQ consumer plus outbox dispatcher and scheduled sweeps. Scale by queue depth; keep one reconciler leader or use idempotent competing consumers.
+- `publisher-runtime`: public rendering runtime, deployed independently from the control center.
+- `control-center`: internal Next.js console, restricted by access policy and Cloudflare.
+- `mcp-server`: stdio or internal transport process using the same workspace-scoped credentials as the SDK.
+- Postgres: system of record, RLS forced, least-privilege application role, connection pooling.
+- Redis: BullMQ scheduling and ephemeral coordination, persistence enabled where the deployment requires retry durability.
+- Object storage: versioned, encrypted, private bucket for exports and published assets.
+
+## Environment Matrix
+
+| Variable group | Local | Staging | Production |
+|---|---|---|---|
+| `DATABASE_URL` | Compose Postgres | Dedicated staging database | HA Postgres with PITR |
+| `REDIS_URL` | Compose Redis | Managed staging Redis | Managed HA Redis |
+| `JWT_ACCESS_SECRET` / `JWT_REFRESH_SECRET` | Dev values | Secret manager | Secret manager, rotated |
+| `STORAGE_*` | Optional local/MinIO | Staging bucket | Versioned production bucket |
+| `AGENTS_ENABLED` / `AGENT_REGISTRY_ENABLED` | Explicit opt-in | Enabled for rehearsal | Enabled only after approval |
+| `OPENROUTER_API_KEY` and other AI keys | Optional mock | Staging provider key | Production provider key with budget cap |
+| `SERPAPI_API_KEY` | Optional mock | Staging key | Production key with quota cap |
+| `ADVERSE_API_BASE_URL` | `http://127.0.0.1:3000/api/v1` | Staging API URL | Production API URL |
+| `WEBHOOK_ALLOW_PRIVATE_URLS` | May be `true` for local tests | `false` | `false` |
+| `LOG_LEVEL` | `debug` | `info` | `info` or `warn` |
+| `NODE_ENV` | `development` | `production` | `production` |
+
+Use `.env.example` as the key catalogue. Add new required variables to API validation before deployment.
+
+## Deployment Gates
+
+1. Migrations run against a restored staging copy and pass `migration:show`.
+2. Typecheck, worker specs, API integration, publisher e2e, and Control Center build pass.
+3. `infrastructure/scripts/dr-restore-drill.sh` passes against staging.
+4. Rollout starts with one instance or a small worker canary.
+5. Health, error rate, latency, outbox lag, and webhook success rate stay within SLO before full traffic.
+
+## Autoscaling
+
+- API: minimum two replicas in production; scale on CPU above 65% or p95 latency above 400 ms.
+- Worker: scale by oldest outbox age and queue depth; cap concurrency per instance based on database pool size.
+- Publisher: scale on request concurrency; keep the control center on a separate deployment.
+- Database connections: size total pools so all API and worker replicas remain below the Postgres connection limit.
+
+## Secrets and Access
+
+- Store secrets in the deployment secret manager, not in images or repository files.
+- Use workload identity or short-lived credentials for cloud services where available.
+- The application database role must not be a superuser and must not have `BYPASSRLS`.
+- Break-glass database access is audited and time-limited.

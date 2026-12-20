@@ -1,0 +1,12 @@
+.git
+.gitignore
+node_modules
+**/node_modules
+.turbo
+**/.turbo
+**/dist
+**/.next
+*.log
+.env
+.env.*
+!.env.example

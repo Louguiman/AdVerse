@@ -11,7 +11,9 @@
     "typecheck": "turbo typecheck",
     "db:migration:run": "pnpm --filter @adverse/database migration:run",
     "db:migration:revert": "pnpm --filter @adverse/database migration:revert",
-    "db:migration:show": "pnpm --filter @adverse/database migration:show"
+    "db:migration:show": "pnpm --filter @adverse/database migration:show",
+    "docker:build:api": "docker build -f infrastructure/docker/Dockerfile.node-service --build-arg APP_NAME=api -t adverse-api:local .",
+    "docker:build:worker": "docker build -f infrastructure/docker/Dockerfile.node-service --build-arg APP_NAME=worker -t adverse-worker:local ."
   },
   "devDependencies": {
     "turbo": "^2.3.3",
