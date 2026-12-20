@@ -2229,6 +2229,46 @@ assert.equal(activateDraft.status, 400);
       await new Promise<void>((resolve) => webhookServer.close(() => resolve()));
     }
 
+    const retentionBefore = await req(base, '/api/v1/tenant/compliance/retention', { headers: tenantAuthz });
+    assert.equal(retentionBefore.status, 200);
+    const retentionUpsert = await req(base, '/api/v1/tenant/compliance/retention/audit_logs', {
+      method: 'PUT',
+      headers: tenantAuthz,
+      body: JSON.stringify({ retentionDays: 30, action: 'delete' }),
+    });
+    assert.equal(retentionUpsert.status, 200);
+    assert.equal((retentionUpsert.body as { retentionDays: number }).retentionDays, 30);
+    const retentionAfter = await req(base, '/api/v1/tenant/compliance/retention', { headers: tenantAuthz });
+    assert.ok((retentionAfter.body as Array<{ resourceType: string }>).some((row) => row.resourceType === 'audit_logs'));
+    const auditExport = await req(base, '/api/v1/tenant/compliance/audit-export?limit=25', { headers: tenantAuthz });
+    assert.equal(auditExport.status, 200);
+    const auditExportBody = auditExport.body as { count: number; records: unknown[] };
+    assert.ok(auditExportBody.count > 0);
+    assert.equal(auditExportBody.records.length, auditExportBody.count);
+    assert.ok(auditExportBody.count <= 25);
+    assert.equal((await req(base, '/api/v1/tenant/compliance/audit-export?from=2026-01-02T00:00:00.000Z&to=2026-01-01T00:00:00.000Z', { headers: tenantAuthz })).status, 400);
+    assert.equal((await req(base, '/api/v1/tenant/compliance/retention', { headers: analystAuthz })).status, 403);
+
+    const rlsRows = (await appDs.query(`
+      SELECT c.relname AS table_name, c.relrowsecurity AS enabled, c.relforcerowsecurity AS forced, count(p.polname)::int AS policies
+      FROM pg_class c
+      JOIN pg_namespace n ON n.oid = c.relnamespace
+      LEFT JOIN pg_policy p ON p.polrelid = c.oid
+      WHERE n.nspname = 'public' AND c.relkind = 'r'
+        AND EXISTS (
+          SELECT 1 FROM information_schema.columns col
+          WHERE col.table_schema = 'public' AND col.table_name = c.relname AND col.column_name = 'workspace_id'
+        )
+      GROUP BY c.relname, c.relrowsecurity, c.relforcerowsecurity
+      ORDER BY c.relname
+    `)) as Array<{ table_name: string; enabled: boolean; forced: boolean; policies: number }>;
+    assert.ok(rlsRows.some((row) => row.table_name === 'retention_policies'));
+    for (const row of rlsRows) {
+      assert.equal(row.enabled, true, row.table_name);
+      assert.equal(row.forced, true, row.table_name);
+      assert.ok(row.policies > 0, row.table_name);
+    }
+
     const scaleEntitlement = await req(base, '/api/v1/tenant/plans/scale/entitlements', {
       method: 'POST',
       headers: tenantAuthz,

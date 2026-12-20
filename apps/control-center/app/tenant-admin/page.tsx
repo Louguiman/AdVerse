@@ -6,7 +6,7 @@ import type { SearchParams } from '@/lib/page';
 
 export default async function TenantAdminPage({ searchParams }: { searchParams: SearchParams }) {
   requireSession();
-  const [organizations, members, roles, invitations, plans, subscription, featureFlags, quotas, supportTickets, billingProviders, billingUsage, billingAccount, billingInvoices, billingDunning, developerApiKeys, developerWebhooks, developerDeliveries] = await Promise.all([
+  const [organizations, members, roles, invitations, plans, subscription, featureFlags, quotas, supportTickets, billingProviders, billingUsage, billingAccount, billingInvoices, billingDunning, developerApiKeys, developerWebhooks, developerDeliveries, complianceRetention, auditExport] = await Promise.all([
     safeApiFetch<unknown>('/tenant/organizations'),
     safeApiFetch<unknown>('/tenant/members'),
     safeApiFetch<unknown>('/tenant/roles'),
@@ -24,6 +24,8 @@ export default async function TenantAdminPage({ searchParams }: { searchParams: 
     safeApiFetch<unknown>('/developer/api-keys'),
     safeApiFetch<unknown>('/developer/webhooks'),
     safeApiFetch<unknown>('/developer/webhook-deliveries'),
+    safeApiFetch<unknown>('/tenant/compliance/retention'),
+    safeApiFetch<unknown>('/tenant/compliance/audit-export?limit=10'),
   ]);
   return (
     <>
@@ -79,6 +81,12 @@ export default async function TenantAdminPage({ searchParams }: { searchParams: 
       </Panel>
       <Panel title="Webhook deliveries" description="Outbound delivery attempts and retries">
         {developerDeliveries.ok ? <JsonBlock value={developerDeliveries.value} /> : <div className="empty">{developerDeliveries.error}</div>}
+      </Panel>
+      <Panel title="Retention policies" description="Workspace data retention controls">
+        {complianceRetention.ok ? <JsonBlock value={complianceRetention.value} /> : <div className="empty">{complianceRetention.error}</div>}
+      </Panel>
+      <Panel title="Audit export" description="Recent workspace audit records (10)">
+        {auditExport.ok ? <JsonBlock value={auditExport.value} /> : <div className="empty">{auditExport.error}</div>}
       </Panel>
     </>
   );

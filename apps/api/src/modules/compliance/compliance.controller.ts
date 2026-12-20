@@ -1,0 +1,41 @@
+import { Body, Controller, Get, Param, Put, Query, UseGuards } from '@nestjs/common';
+import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
+import { WorkspaceGuard } from '../../common/guards/workspace.guard';
+import { PermissionsGuard } from '../../common/guards/permissions.guard';
+import { WorkspaceId } from '../../common/decorators/workspace.decorator';
+import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import type { AuthUser } from '../../common/decorators/current-user.decorator';
+import { RequirePermissions } from '../../common/decorators/require-permissions.decorator';
+import { PERMISSIONS } from '../../common/authz/permissions';
+import { ComplianceService } from './compliance.service';
+import { UpsertRetentionPolicyDto } from './dto/upsert-retention-policy.dto';
+import { ExportAuditLogDto } from './dto/export-audit-log.dto';
+
+@UseGuards(JwtAuthGuard, WorkspaceGuard, PermissionsGuard)
+@Controller('tenant/compliance')
+export class ComplianceController {
+  constructor(private readonly compliance: ComplianceService) {}
+
+  @Get('retention')
+  @RequirePermissions(PERMISSIONS.COMPLIANCE_READ)
+  listRetention(@WorkspaceId() ws: string, @CurrentUser() user: AuthUser) {
+    return this.compliance.listRetention(ws, user.userId);
+  }
+
+  @Put('retention/:resourceType')
+  @RequirePermissions(PERMISSIONS.COMPLIANCE_MANAGE)
+  upsertRetention(
+    @WorkspaceId() ws: string,
+    @CurrentUser() user: AuthUser,
+    @Param('resourceType') resourceType: string,
+    @Body() dto: UpsertRetentionPolicyDto,
+  ) {
+    return this.compliance.upsertRetention(ws, resourceType, dto, user.userId);
+  }
+
+  @Get('audit-export')
+  @RequirePermissions(PERMISSIONS.COMPLIANCE_READ)
+  exportAuditLogs(@WorkspaceId() ws: string, @CurrentUser() user: AuthUser, @Query() dto: ExportAuditLogDto) {
+    return this.compliance.exportAuditLogs(ws, user.userId, dto);
+  }
+}

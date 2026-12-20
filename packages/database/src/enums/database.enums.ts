@@ -544,3 +544,14 @@ export enum WebhookDeliveryStatus {
   SUCCEEDED = 'succeeded',
   DEAD_LETTER = 'dead_letter',
 }
+
+
+export enum RetentionAction {
+  DELETE = 'delete',
+  ANONYMIZE = 'anonymize',
+}
+
+export enum RetentionPolicyStatus {
+  ACTIVE = 'active',
+  DISABLED = 'disabled',
+}
