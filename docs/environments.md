@@ -53,6 +53,13 @@ Use `.env.example` as the key catalogue. Add new required variables to API valid
 - Worker: scale by oldest outbox age and queue depth; cap concurrency per instance based on database pool size.
 - Publisher: scale on request concurrency; keep the control center on a separate deployment.
 - Database connections: size total pools so all API and worker replicas remain below the Postgres connection limit.
+- Baseline manifests: `infrastructure/deploy/k8s/` (API/worker Deployments, Service/HPA). Publisher-runtime/control-center deploy manifests deferred until production HTTP entrypoints are defined.
+
+## Cloudflare / Edge Baseline
+
+- Terraform baseline: `infrastructure/terraform/` (DNS records, TLS/HTTPS hardening, managed WAF, auth rate-limit baseline in simulate mode).
+- Real DNS/SSL cutover is a manual change-controlled apply with reviewed origin values and certificate validation.
+- Managed Postgres/Redis/object storage selections are tracked as environment variables/outputs until the cloud provider module is fixed.
 
 ## Secrets and Access
 

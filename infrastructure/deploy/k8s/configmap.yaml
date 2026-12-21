@@ -1,0 +1,19 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: adverse-config
+  namespace: adverse
+data:
+  NODE_ENV: "production"
+  APP_NAME: "ADVERSE"
+  API_PORT: "3000"
+  LOG_LEVEL: "info"
+  METRICS_ENABLED: "true"
+  AGENTS_ENABLED: "false"
+  AGENT_REGISTRY_ENABLED: "false"
+  WEBHOOK_ALLOW_PRIVATE_URLS: "false"
+  OUTBOX_POLL_MS: "2000"
+  OUTBOX_RECONCILE_MS: "30000"
+  OUTBOX_STALE_AFTER_MS: "60000"
+  APPROVAL_TIMEOUT_SWEEP_MS: "60000"
+  DATA_EXPORT_ROW_LIMIT: "10000"
