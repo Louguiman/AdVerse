@@ -20,6 +20,12 @@ function required(name: string): string {
   return value;
 }
 
+function optionalCsv(name: string): string[] {
+  const value = process.env[name]?.trim();
+  if (!value) return [];
+  return value.split(',').map((item) => item.trim()).filter(Boolean);
+}
+
 export interface ApiEnv {
   nodeEnv: string;
   port: number;
@@ -30,6 +36,8 @@ export interface ApiEnv {
   agentsEnabled: boolean;
   agentActivationRequireEvaluation: boolean;
   agentActivationMinScore: number;
+  corsOrigins: string[];
+  trustProxy: boolean;
 }
 
 let cached: ApiEnv | null = null;
@@ -57,6 +65,8 @@ export function getApiEnv(): ApiEnv {
     agentsEnabled: process.env.AGENTS_ENABLED?.trim()?.toLowerCase() === 'true',
     agentActivationRequireEvaluation: optionalBoolean('AGENT_ACTIVATION_REQUIRE_EVALUATION', true),
     agentActivationMinScore: optionalScore('AGENT_ACTIVATION_MIN_SCORE', 0),
+    corsOrigins: optionalCsv('CORS_ORIGINS'),
+    trustProxy: optionalBoolean('TRUST_PROXY', nodeEnv === 'production'),
   };
   return cached;
 }

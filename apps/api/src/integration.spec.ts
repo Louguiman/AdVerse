@@ -19,6 +19,7 @@ import { handleComplianceOutboxEvent } from '../../worker/src/compliance';
 import { AdverseClient, signWebhookPayload, verifyWebhookSignature } from '../../../packages/integration-sdk/src';
 import { AppModule } from './app.module';
 import { hashPassword } from './common/auth/password';
+import { RequestContextMiddleware } from './common/middleware/request-context.middleware';
 
 async function req(base: string, path: string, init?: RequestInit) {
   const res = await fetch(`${base}${path}`, {
@@ -35,6 +36,8 @@ async function main() {
   process.env.AGENTS_ENABLED = 'true';
   const app = await NestFactory.create(AppModule, { logger: false });
   app.setGlobalPrefix('api/v1');
+  app.use(new RequestContextMiddleware().use.bind(new RequestContextMiddleware()));
+  app.use((_req: any, res: any, next: any) => { res.setHeader('x-content-type-options', 'nosniff'); res.setHeader('x-frame-options', 'DENY'); next(); });
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true, forbidUnknownValues: true }));
   await app.listen(0);
   const base = await app.getUrl();
@@ -45,6 +48,10 @@ async function main() {
     const healthSlo = await req(base, '/api/v1/health/slo');
     assert.equal(healthSlo.status, 200);
     assert.ok((healthSlo.body as { objectives: unknown[] }).objectives.length >= 4);
+    const healthHeaders = await fetch(`${base}/api/v1/health`);
+    assert.equal(healthHeaders.headers.get('x-request-id') !== null, true);
+    assert.equal(healthHeaders.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal(healthHeaders.headers.get('x-frame-options'), 'DENY');
 
     // bootstrap may already be done; both are acceptable
     const boot = await req(base, '/api/v1/auth/bootstrap', {

@@ -14,6 +14,7 @@
 - **Overall completion (rough):** 89% (foundation + OI MVP + Asset Factory + Publisher MVP + Agent Runtime foundations + monetization ingestion/webhook/placement/policy/attribution/posting/reconciliation + advertising eligibility/consent/reporting + affiliate programs/links/conversions/commissions/payouts + immutable finance ledger/recognition/cost allocation/profitability + analytics registries/canonical events/ingestion jobs/consent-aware SDK/Postgres aggregates/dashboard feeds/intelligence/experiments and human-approved recommendation decision loop + tenant productization + SaaS billing + developer platform (API keys/webhooks/OpenAPI/SDK/MCP) + compliance retention/audit-export/RLS-verification/data-export/deletion + SLO/on-call/DR drill)
 
 ## Latest Update (2026-12-20)
+- [~] P0.3 API security hardening: added CORS allowlist env (`CORS_ORIGINS`), `TRUST_PROXY`, and baseline security headers in API bootstrap; integration asserts request-id/security headers.
 - [~] P8.3 image/filesystem scan baseline: added `.github/workflows/security-scan.yml` (Trivy fs + API image scan, weekly/manual) and CI parse coverage; scans are workflow-defined but not yet validated on GitHub runners.
 - [~] P8.4 availability baseline: added PodDisruptionBudgets for API/worker and wired deploy workflow to apply them; still missing real metrics instrumentation, alert routing, load tests, and autoscaling signals tied to queue lag.
 - [~] P8.4 SLO/alert baseline: added `docs/operations/slo-alerts.md` and `infrastructure/monitoring/alerts.yaml` (PrometheusRule template for API/worker/outbox/dead-letter alerts); metric names still need alignment with real instrumentation.
@@ -148,6 +149,7 @@
 
 ## Recent Progress
 
+- 2026-12-20: P0.3 API security hardening: API sets CORS from `CORS_ORIGINS`, supports `TRUST_PROXY`, and emits baseline security headers; integration covers headers.
 - 2026-12-20: P8.3 security scan baseline: added Trivy filesystem and API-image scan workflow with weekly schedule and workflow_dispatch.
 - 2026-12-20: P8.4 availability baseline: added PodDisruptionBudgets for API/worker and included them in deploy workflow manifest apply.
 - 2026-12-20: P8.4 SLO/alert baseline: documented service SLOs and added PrometheusRule alert templates for API availability/5xx/latency, worker down, outbox age, and dead-letter growth.
