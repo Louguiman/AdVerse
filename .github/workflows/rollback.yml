@@ -1,0 +1,73 @@
+name: Rollback
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Target environment
+        type: choice
+        options:
+          - staging
+          - production
+        required: true
+      target:
+        description: Rollback target
+        type: choice
+        options:
+          - previous-revision
+          - image-tag
+        required: true
+        default: previous-revision
+      image_tag:
+        description: Image tag (required when target=image-tag)
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-${{ inputs.environment }}
+  cancel-in-progress: false
+
+env:
+  IMAGE_PREFIX: ghcr.io/${{ github.repository_owner }}/adverse
+  KUBE_NAMESPACE: adverse
+
+jobs:
+  rollback:
+    name: Roll back API and worker
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate deploy configuration
+        env:
+          KUBE_CONFIG_B64: ${{ secrets.KUBE_CONFIG_B64 }}
+        run: |
+          test -n "$KUBE_CONFIG_B64" || (echo "KUBE_CONFIG_B64 secret is required for rollback" && exit 1)
+          if [ "${{ inputs.target }}" = "image-tag" ]; then
+            test -n "${{ inputs.image_tag }}" || (echo "image_tag is required when target=image-tag" && exit 1)
+          fi
+      - name: Configure kubectl
+        env:
+          KUBE_CONFIG_B64: ${{ secrets.KUBE_CONFIG_B64 }}
+        run: |
+          mkdir -p "$HOME/.kube"
+          echo "$KUBE_CONFIG_B64" | base64 -d > "$HOME/.kube/config"
+          chmod 600 "$HOME/.kube/config"
+      - name: Roll back workloads
+        run: |
+          if [ "${{ inputs.target }}" = "previous-revision" ]; then
+            kubectl -n "$KUBE_NAMESPACE" rollout undo deployment/adverse-api
+            kubectl -n "$KUBE_NAMESPACE" rollout undo deployment/adverse-worker
+          else
+            kubectl -n "$KUBE_NAMESPACE" set image deployment/adverse-api api=${IMAGE_PREFIX}-api:${{ inputs.image_tag }}
+            kubectl -n "$KUBE_NAMESPACE" set image deployment/adverse-worker worker=${IMAGE_PREFIX}-worker:${{ inputs.image_tag }}
+          fi
+          kubectl -n "$KUBE_NAMESPACE" rollout status deployment/adverse-api --timeout=300s
+          kubectl -n "$KUBE_NAMESPACE" rollout status deployment/adverse-worker --timeout=300s
+      - name: Post-rollback health check
+        run: |
+          kubectl -n "$KUBE_NAMESPACE" run adverse-rollback-health-${GITHUB_RUN_ID} --rm -i --restart=Never --image=curlimages/curl:8.12.1 -- \
+            curl -fsS http://adverse-api/api/v1/health/ready
