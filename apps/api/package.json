@@ -9,6 +9,7 @@
     "dev": "ts-node-dev --respawn --transpile-only src/main.ts",
     "start": "node dist/main.js",
     "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test:logging": "ts-node --transpile-only src/common/middleware/request-logger.middleware.spec.ts",
     "test:metrics": "ts-node --transpile-only src/common/metrics/metrics.registry.spec.ts",
     "test:rate-limit": "ts-node --transpile-only src/common/middleware/rate-limit.middleware.spec.ts",
     "test:integration": "ts-node --transpile-only src/integration.spec.ts"

@@ -14,6 +14,7 @@
 - **Overall completion (rough):** 90% (foundation + OI MVP + Asset Factory + Publisher MVP + Agent Runtime foundations + monetization ingestion/webhook/placement/policy/attribution/posting/reconciliation + advertising eligibility/consent/reporting + affiliate programs/links/conversions/commissions/payouts + immutable finance ledger/recognition/cost allocation/profitability + analytics registries/canonical events/ingestion jobs/consent-aware SDK/Postgres aggregates/dashboard feeds/intelligence/experiments and human-approved recommendation decision loop + tenant productization + SaaS billing + developer platform (API keys/webhooks/OpenAPI/SDK/MCP) + compliance retention/audit-export/RLS-verification/data-export/deletion + SLO/on-call/DR drill)
 
 ## Latest Update (2026-12-20)
+- [~] P0.5 structured request logging: added redaction helpers and status-based log levels, wired the API request logger through them, and added focused CI coverage.
 - [~] P0.5 worker/Scrape metrics baseline: added worker outbox-age/dead-letter metrics, HTTP `/metrics`, ServiceMonitor scrape wiring, and aligned dead-letter alerting with the current backlog gauge.
 - [~] P0.5 API metrics baseline: added Prometheus-format HTTP request/duration metrics at `/api/v1/metrics`, normalization to prevent high-cardinality path labels, unit/integration coverage, and alert-doc alignment.
 - [~] P0.2 worker env verification: added focused spec for defaults, overrides, and invalid integer rejection; CI wiring added.
@@ -157,6 +158,7 @@
 
 ## Recent Progress
 
+- 2026-12-20: P0.5 structured request logging: added secret/PII redaction, status-based levels, injected structured logger for HTTP requests, focused spec, and CI coverage.
 - 2026-12-20: P0.5 worker/Scrape metrics baseline: added worker DB-backed outbox age and dead-letter count gauges, HTTP `/metrics`, env/configmap/k8s service wiring, ServiceMonitor targets, focused spec, and alert alignment.
 - 2026-12-20: P0.5 API metrics baseline: added Prometheus-format HTTP request count and duration histogram metrics, path normalization, `/api/v1/metrics`, focused spec, integration assertion, CI wiring, and alert documentation alignment.
 - 2026-12-20: P0.2 worker env verification: added focused env spec and CI coverage for defaults, overrides, and invalid integer rejection.
