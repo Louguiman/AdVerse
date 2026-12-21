@@ -60,6 +60,8 @@ kind: Service
 metadata:
   name: adverse-api
   namespace: adverse
+  labels:
+    app: adverse-api
 spec:
   selector:
     app: adverse-api

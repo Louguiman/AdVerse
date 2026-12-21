@@ -9,6 +9,7 @@ function clearEnv(): void {
   delete process.env.OUTBOX_STALE_AFTER_MS;
   delete process.env.APPROVAL_TIMEOUT_SWEEP_MS;
   delete process.env.WORKER_CONCURRENCY;
+  delete process.env.WORKER_METRICS_PORT;
 }
 
 clearEnv();
@@ -21,6 +22,7 @@ assert.deepEqual(getWorkerEnv(), {
   outboxStaleAfterMs: 60_000,
   approvalTimeoutSweepMs: 60_000,
   workerConcurrency: 5,
+  metricsPort: 9464,
 });
 
 process.env.NODE_ENV = 'test';
@@ -30,6 +32,7 @@ process.env.OUTBOX_RECONCILE_MS = '15000';
 process.env.OUTBOX_STALE_AFTER_MS = '45000';
 process.env.APPROVAL_TIMEOUT_SWEEP_MS = '30000';
 process.env.WORKER_CONCURRENCY = '9';
+process.env.WORKER_METRICS_PORT = '9465';
 resetWorkerEnvCacheForTests();
 assert.deepEqual(getWorkerEnv(), {
   nodeEnv: 'test',
@@ -39,6 +42,7 @@ assert.deepEqual(getWorkerEnv(), {
   outboxStaleAfterMs: 45_000,
   approvalTimeoutSweepMs: 30_000,
   workerConcurrency: 9,
+  metricsPort: 9465,
 });
 
 process.env.OUTBOX_POLL_MS = '0';

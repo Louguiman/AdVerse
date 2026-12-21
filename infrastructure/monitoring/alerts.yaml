@@ -50,10 +50,10 @@ spec:
             summary: ADVERSE outbox backlog aging
             description: Oldest pending outbox event age exceeded 5 minutes.
         - alert: AdverseDeadLetterGrowth
-          expr: increase(adverse_dead_letter_total[15m]) > 0
+          expr: adverse_dead_letter_total > 0
           for: 15m
           labels:
             severity: warning
           annotations:
             summary: ADVERSE dead letters detected
-            description: Dead-letter events increased in the last 15 minutes.
+            description: Dead-letter events are present for 15 minutes and require replay or triage.

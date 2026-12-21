@@ -18,6 +18,7 @@ import { QUEUES, queueForEvent } from './queues/routes';
 import { reconcileStuckEvents } from './outbox-reconciler';
 import { expireDueApprovals } from './approval-timeout';
 import { getWorkerEnv } from './env';
+import { createWorkerMetricsServer } from './metrics';
 
 type OutboxRow = {
   id: string;
@@ -32,6 +33,9 @@ type OutboxRow = {
 async function main() {
   const env = getWorkerEnv();
   if (!AppDataSource.isInitialized) await AppDataSource.initialize();
+
+  const metricsServer = createWorkerMetricsServer();
+  await new Promise<void>((resolve) => metricsServer.listen(env.metricsPort, '0.0.0.0', resolve));
 
   const connection = new IORedis(env.redisUrl, { maxRetriesPerRequest: null });
   const queues = createQueues(connection);

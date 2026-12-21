@@ -10,6 +10,7 @@
     "start": "node dist/main.js",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test:env": "ts-node --transpile-only src/env.spec.ts",
+    "test:metrics": "ts-node --transpile-only src/metrics.spec.ts",
     "replay:dead-letters": "ts-node src/replay-dead-letters.ts",
     "reconcile:outbox": "ts-node src/reconcile-stuck-outbox.ts",
     "reconcile:usage": "ts-node src/reconcile-usage.ts",

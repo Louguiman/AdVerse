@@ -13,7 +13,7 @@ Every environment uses separate credentials, databases, buckets, JWT secrets, an
 ## Service Topology
 
 - `api`: stateless NestJS HTTP service behind a load balancer. Scale horizontally on CPU and request latency.
-- `worker`: BullMQ consumer plus outbox dispatcher and scheduled sweeps. Scale by queue depth; keep one reconciler leader or use idempotent competing consumers.
+- `worker`: BullMQ consumer plus outbox dispatcher and scheduled sweeps. Scale by queue depth; keep one reconciler leader or use idempotent competing consumers. Exposes Prometheus outbox/dead-letter metrics on `WORKER_METRICS_PORT` (default `9464`).
 - `publisher-runtime`: public rendering runtime, deployed independently from the control center.
 - `control-center`: internal Next.js console, restricted by access policy and Cloudflare.
 - `mcp-server`: stdio or internal transport process using the same workspace-scoped credentials as the SDK.
@@ -54,6 +54,7 @@ Use `.env.example` as the key catalogue. Add new required variables to API valid
 - Publisher: scale on request concurrency; keep the control center on a separate deployment.
 - Database connections: size total pools so all API and worker replicas remain below the Postgres connection limit.
 - Baseline manifests: `infrastructure/deploy/k8s/` (API/worker Deployments, Service/HPA, migration Job). Publisher-runtime/control-center deploy manifests deferred until production HTTP entrypoints are defined.
+- Monitoring manifests: `infrastructure/monitoring/alerts.yaml` and `servicemonitors.yaml`; apply after the Prometheus Operator CRDs are installed.
 
 ## Cloudflare / Edge Baseline
 

@@ -86,6 +86,8 @@ jobs:
           STRICT_ROLE=false infrastructure/scripts/verify-db-security.sh
       - name: Worker env tests
         run: pnpm --filter @adverse/worker test:env
+      - name: Worker metrics tests
+        run: pnpm --filter @adverse/worker test:metrics
       - name: Worker provider tests
         run: pnpm --filter @adverse/worker test:provider
       - name: Worker outbox tests

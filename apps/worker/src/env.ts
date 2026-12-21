@@ -6,6 +6,7 @@ export interface WorkerEnv {
   outboxStaleAfterMs: number;
   approvalTimeoutSweepMs: number;
   workerConcurrency: number;
+  metricsPort: number;
 }
 
 let cached: WorkerEnv | null = null;
@@ -32,6 +33,7 @@ export function getWorkerEnv(): WorkerEnv {
     outboxStaleAfterMs: optionalPositiveInt('OUTBOX_STALE_AFTER_MS', 60_000),
     approvalTimeoutSweepMs: optionalPositiveInt('APPROVAL_TIMEOUT_SWEEP_MS', 60_000),
     workerConcurrency: optionalPositiveInt('WORKER_CONCURRENCY', 5),
+    metricsPort: optionalPositiveInt('WORKER_METRICS_PORT', 9464),
   };
   return cached;
 }

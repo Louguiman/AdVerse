@@ -1,0 +1,41 @@
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: adverse-api
+  namespace: adverse
+spec:
+  selector:
+    matchLabels:
+      app: adverse-api
+  namespaceSelector:
+    matchNames:
+      - adverse
+  endpoints:
+    - port: http
+      path: /api/v1/metrics
+      interval: 15s
+      scrapeTimeout: 10s
+      relabelings:
+        - targetLabel: job
+          replacement: adverse-api
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: adverse-worker
+  namespace: adverse
+spec:
+  selector:
+    matchLabels:
+      app: adverse-worker
+  namespaceSelector:
+    matchNames:
+      - adverse
+  endpoints:
+    - port: metrics
+      path: /metrics
+      interval: 15s
+      scrapeTimeout: 10s
+      relabelings:
+        - targetLabel: job
+          replacement: adverse-worker

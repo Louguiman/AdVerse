@@ -26,7 +26,7 @@ The API exposes Prometheus-format HTTP metrics at `GET /api/v1/metrics`:
 
 Paths are normalized before labeling so IDs do not create unbounded label cardinality. Scrape config must add `job="adverse-api"`; the alert expressions already use that label. The API metrics endpoint is excluded from rate limiting and its own request accounting.
 
-Worker/outbox/dead-letter metric names remain a deploy-ready template until a worker metrics endpoint and Prometheus scrape target are added.
+The worker exposes `adverse_outbox_oldest_pending_age_seconds` and `adverse_dead_letter_total` at `GET /metrics` on `WORKER_METRICS_PORT` (default `9464`). `infrastructure/monitoring/servicemonitors.yaml` adds scrape targets and re-labels them with `job="adverse-api"` and `job="adverse-worker"`, matching the alert expressions. `adverse_dead_letter_total` is a current backlog gauge, so its alert fires while any dead letters remain unresolved for 15 minutes.
 
 ## Response
 

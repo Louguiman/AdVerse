@@ -23,6 +23,9 @@ spec:
         - name: worker
           image: ghcr.io/REPLACE_ORG/adverse-worker:REPLACE_TAG
           imagePullPolicy: IfNotPresent
+          ports:
+            - name: metrics
+              containerPort: 9464
           envFrom:
             - configMapRef:
                 name: adverse-config
@@ -40,6 +43,21 @@ spec:
             readOnlyRootFilesystem: false
             capabilities:
               drop: ["ALL"]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: adverse-worker-metrics
+  namespace: adverse
+  labels:
+    app: adverse-worker
+spec:
+  selector:
+    app: adverse-worker
+  ports:
+    - name: metrics
+      port: 9464
+      targetPort: 9464
 ---
 apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler
