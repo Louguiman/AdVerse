@@ -14,6 +14,7 @@
 - **Overall completion (rough):** 90% (foundation + OI MVP + Asset Factory + Publisher MVP + Agent Runtime foundations + monetization ingestion/webhook/placement/policy/attribution/posting/reconciliation + advertising eligibility/consent/reporting + affiliate programs/links/conversions/commissions/payouts + immutable finance ledger/recognition/cost allocation/profitability + analytics registries/canonical events/ingestion jobs/consent-aware SDK/Postgres aggregates/dashboard feeds/intelligence/experiments and human-approved recommendation decision loop + tenant productization + SaaS billing + developer platform (API keys/webhooks/OpenAPI/SDK/MCP) + compliance retention/audit-export/RLS-verification/data-export/deletion + SLO/on-call/DR drill)
 
 ## Latest Update (2026-12-20)
+- [~] P0.5 API metrics baseline: added Prometheus-format HTTP request/duration metrics at `/api/v1/metrics`, normalization to prevent high-cardinality path labels, unit/integration coverage, and alert-doc alignment.
 - [~] P0.2 worker env verification: added focused spec for defaults, overrides, and invalid integer rejection; CI wiring added.
 - [~] P0.3 API rate-limit verification: added focused spec for health exemptions, global/auth limits, headers, 429 envelope, forwarded-IP separation, and CI wiring.
 - [~] P8.3 SAST/DB-check CI baseline: added CodeQL workflow and CI DB-security verification step (non-strict on superuser local role); still needs real GitHub runner results and least-privilege non-local DB role.
@@ -155,6 +156,7 @@
 
 ## Recent Progress
 
+- 2026-12-20: P0.5 API metrics baseline: added Prometheus-format HTTP request count and duration histogram metrics, path normalization, `/api/v1/metrics`, focused spec, integration assertion, CI wiring, and alert documentation alignment.
 - 2026-12-20: P0.2 worker env verification: added focused env spec and CI coverage for defaults, overrides, and invalid integer rejection.
 - 2026-12-20: P0.3 API rate-limit verification: added focused middleware spec and CI coverage for health exemptions, global/auth limits, headers, 429 envelope, and forwarded-IP separation.
 - 2026-12-20: P8.3 SAST/DB-check CI baseline: added CodeQL workflow and CI post-migration DB security verification.

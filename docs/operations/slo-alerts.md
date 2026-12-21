@@ -18,7 +18,15 @@
 - Outbox oldest pending age
 - Dead-letter growth
 
-These are baseline expressions. Metric names must be aligned with the actual metrics backend during observability rollout (P8.4/P8.5). Until metrics are emitted, treat this file as a deploy-ready template, not an active guarantee.
+The API exposes Prometheus-format HTTP metrics at `GET /api/v1/metrics`:
+- `http_server_requests_total{method,path,status}`
+- `http_server_request_duration_seconds_bucket{le,method,path,status}`
+- `http_server_request_duration_seconds_sum{...}`
+- `http_server_request_duration_seconds_count{...}`
+
+Paths are normalized before labeling so IDs do not create unbounded label cardinality. Scrape config must add `job="adverse-api"`; the alert expressions already use that label. The API metrics endpoint is excluded from rate limiting and its own request accounting.
+
+Worker/outbox/dead-letter metric names remain a deploy-ready template until a worker metrics endpoint and Prometheus scrape target are added.
 
 ## Response
 

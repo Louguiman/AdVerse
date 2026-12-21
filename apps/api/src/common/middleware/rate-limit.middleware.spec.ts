@@ -62,7 +62,12 @@ async function main() {
     middleware.use(createRequest('127.0.0.1', '/api/v1/health/ready'), res as unknown as Response, next);
     assert.equal(res.statusCode, 200);
   }
-  assert.equal(nextCalls, 5);
+  for (let index = 0; index < 5; index += 1) {
+    const res = createResponse();
+    middleware.use(createRequest('127.0.0.1', '/api/v1/metrics'), res as unknown as Response, next);
+    assert.equal(res.statusCode, 200);
+  }
+  assert.equal(nextCalls, 10);
 
   const first = createResponse();
   middleware.use(createRequest('10.0.0.1', '/api/v1/workspaces'), first as unknown as Response, next);
@@ -104,7 +109,7 @@ async function main() {
   middleware.use(createRequest('10.0.0.9', '/api/v1/workspaces', '203.0.113.4, 10.0.0.9'), forwarded as unknown as Response, next);
   assert.equal(forwarded.statusCode, 200);
 
-  assert.equal(nextCalls, 10);
+  assert.equal(nextCalls, 15);
   console.log('rate limit spec: OK');
 }
 

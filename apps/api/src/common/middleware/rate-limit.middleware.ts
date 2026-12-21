@@ -11,7 +11,7 @@ export class RateLimitMiddleware implements NestMiddleware {
     const env = getApiEnv();
     const windowMs = env.rateLimitWindowMs;
     const path = req.originalUrl ?? req.url;
-    if (path.startsWith('/api/v1/health')) {
+    if (path.startsWith('/api/v1/health') || path.startsWith('/api/v1/metrics')) {
       next();
       return;
     }

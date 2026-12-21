@@ -3,6 +3,7 @@ import { APP_GUARD } from '@nestjs/core';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AppDataSource } from '@adverse/database';
 import { HealthModule } from './modules/health/health.module';
+import { MetricsModule } from './modules/metrics/metrics.module';
 import { PortfolioModule } from './modules/portfolio/portfolio.module';
 import { AssetModule } from './modules/asset/asset.module';
 import { OpportunityModule } from './modules/opportunity/opportunity.module';
@@ -42,6 +43,7 @@ import { getApiEnv } from './config/env';
       },
     }),
     HealthModule,
+    MetricsModule,
     AuthModule,
     WorkspaceModule,
     PortfolioModule,
