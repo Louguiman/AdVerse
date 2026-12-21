@@ -17,6 +17,7 @@ import { createQueues } from './queues/create';
 import { QUEUES, queueForEvent } from './queues/routes';
 import { reconcileStuckEvents } from './outbox-reconciler';
 import { expireDueApprovals } from './approval-timeout';
+import { getWorkerEnv } from './env';
 
 type OutboxRow = {
   id: string;
@@ -28,11 +29,11 @@ type OutboxRow = {
   attempts: number;
 };
 
-const redisUrl = process.env.REDIS_URL ?? 'redis://localhost:6379';
 async function main() {
+  const env = getWorkerEnv();
   if (!AppDataSource.isInitialized) await AppDataSource.initialize();
 
-  const connection = new IORedis(redisUrl, { maxRetriesPerRequest: null });
+  const connection = new IORedis(env.redisUrl, { maxRetriesPerRequest: null });
   const queues = createQueues(connection);
 
   const processor = async (job: any) => {
@@ -178,7 +179,7 @@ async function main() {
     return { ignored: true, eventType };
   };
 
-  const workers = Object.values(QUEUES).map((name) => new Worker(name, processor, { connection, concurrency: Number(process.env.WORKER_CONCURRENCY ?? 5) }));
+  const workers = Object.values(QUEUES).map((name) => new Worker(name, processor, { connection, concurrency: env.workerConcurrency }));
   for (const w of workers) {
     w.on('failed', (job, err) => {
       console.error('[dispatch] job failed', job?.queueName, job?.id, err.message);
@@ -197,10 +198,10 @@ async function main() {
 
   console.log('ADVERSE worker started (outbox -> bullmq, multi-queue)');
 
-  const intervalMs = Number(process.env.OUTBOX_POLL_MS ?? 2000);
-  const reconcileMs = Number(process.env.OUTBOX_RECONCILE_MS ?? 30_000);
-  const staleAfterMs = Number(process.env.OUTBOX_STALE_AFTER_MS ?? 60_000);
-  const approvalTimeoutMs = Number(process.env.APPROVAL_TIMEOUT_SWEEP_MS ?? 60_000);
+  const intervalMs = env.outboxPollMs;
+  const reconcileMs = env.outboxReconcileMs;
+  const staleAfterMs = env.outboxStaleAfterMs;
+  const approvalTimeoutMs = env.approvalTimeoutSweepMs;
   let lastReconcileAt = 0;
   let lastApprovalSweepAt = 0;
   for (;;) {
