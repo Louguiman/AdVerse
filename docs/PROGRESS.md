@@ -11,9 +11,10 @@
 
 ## Overall Progress
 - **Current phase:** Phase 8 — Infrastructure, Security & Reliability (P0 parallel, finalize before external beta; Phase 7 complete)
-- **Overall completion (rough):** 89% (foundation + OI MVP + Asset Factory + Publisher MVP + Agent Runtime foundations + monetization ingestion/webhook/placement/policy/attribution/posting/reconciliation + advertising eligibility/consent/reporting + affiliate programs/links/conversions/commissions/payouts + immutable finance ledger/recognition/cost allocation/profitability + analytics registries/canonical events/ingestion jobs/consent-aware SDK/Postgres aggregates/dashboard feeds/intelligence/experiments and human-approved recommendation decision loop + tenant productization + SaaS billing + developer platform (API keys/webhooks/OpenAPI/SDK/MCP) + compliance retention/audit-export/RLS-verification/data-export/deletion + SLO/on-call/DR drill)
+- **Overall completion (rough):** 90% (foundation + OI MVP + Asset Factory + Publisher MVP + Agent Runtime foundations + monetization ingestion/webhook/placement/policy/attribution/posting/reconciliation + advertising eligibility/consent/reporting + affiliate programs/links/conversions/commissions/payouts + immutable finance ledger/recognition/cost allocation/profitability + analytics registries/canonical events/ingestion jobs/consent-aware SDK/Postgres aggregates/dashboard feeds/intelligence/experiments and human-approved recommendation decision loop + tenant productization + SaaS billing + developer platform (API keys/webhooks/OpenAPI/SDK/MCP) + compliance retention/audit-export/RLS-verification/data-export/deletion + SLO/on-call/DR drill)
 
 ## Latest Update (2026-12-20)
+- [~] P8.3 SAST/DB-check CI baseline: added CodeQL workflow and CI DB-security verification step (non-strict on superuser local role); still needs real GitHub runner results and least-privilege non-local DB role.
 - [~] P0.2 worker env validation baseline: added `apps/worker/src/env.ts` (validated numeric envs + redis URL default) and wired worker/main + outbox reconciler; scripts still read command-specific envs directly.
 - [~] P0.3 API rate-limit baseline: added in-memory IP rate limit middleware (global + stricter auth, health exempt, env-configured) and configmap/env defaults; integration passes with high limits.
 - [~] P0.4 DB security verification baseline: added `infrastructure/scripts/verify-db-security.sh` to assert workspace-table RLS/force/policy coverage and flag superuser/BYPASSRLS app roles (`STRICT_ROLE=true` for staging/prod); local role is currently superuser/bypassrls (dev-only warning).
@@ -80,7 +81,7 @@
 | P5 | Monetization & Revenue Engine | P1 | [~] | 41% (foundation + signed/idempotent ingestion + worker processing/reprocess + provider sync/policy decisions + attribution/posting/reconciliation queues + active ads placements with eligibility checks, consent-managed loader, and reporting units) |
 | P6 | Analytics & Portfolio Intelligence | P2 | [x] | 100% |
 | P7 | External Publisher Platform / SaaS | P2 | [x] | 100% |
-| P8 | Infra, Security & Reliability | P0 parallel | [~] | 60% (local compose, CI/deploy/rollback/security-scan workflow skeletons, DR/async/incident/rollback runbooks, threat model, SLO/alert baseline, dependabot, non-root image+K8s securityContext+PDBs, Cloudflare/K8s baseline manifests) |
+| P8 | Infra, Security & Reliability | P0 parallel | [~] | 62% (local compose, CI/deploy/rollback/security-scan/CodeQL workflow skeletons, DB-security check, DR/async/incident/rollback runbooks, threat model, SLO/alert baseline, non-root image+K8s securityContext+PDBs, Cloudflare/K8s baseline manifests) |
 
 ## Completed / Verified
 
@@ -152,6 +153,7 @@
 
 ## Recent Progress
 
+- 2026-12-20: P8.3 SAST/DB-check CI baseline: added CodeQL workflow and CI post-migration DB security verification.
 - 2026-12-20: P0.2 worker env validation baseline: centralized worker runtime env parsing/validation for poll/reconcile/timeout/concurrency/Redis URL.
 - 2026-12-20: P0.3 API rate-limit baseline: added request middleware with env-tunable global/auth limits and standard rate-limit headers; Redis/distributed limiter remains follow-up.
 - 2026-12-20: P0.4 DB security verification: added script to verify workspace-table RLS coverage and detect unsafe app DB roles; local compose role remains privileged and must be replaced before non-local deploy.

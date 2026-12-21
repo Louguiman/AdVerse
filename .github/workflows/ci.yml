@@ -123,7 +123,7 @@ jobs:
           python3 -m pip install --quiet pyyaml
           python3 - <<'PY'
           import glob, yaml
-          for wf in ['.github/workflows/deploy.yml', '.github/workflows/rollback.yml', '.github/workflows/security-scan.yml']:
+          for wf in ['.github/workflows/deploy.yml', '.github/workflows/rollback.yml', '.github/workflows/security-scan.yml', '.github/workflows/codeql.yml']:
               yaml.safe_load(open(wf).read())
               print('ok', wf)
           for p in sorted(glob.glob('infrastructure/deploy/k8s/*.yaml')) + sorted(glob.glob('infrastructure/monitoring/*.yaml')):
