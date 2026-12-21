@@ -109,6 +109,20 @@ async function main() {
   await middleware.use(createRequest('10.0.0.9', '/api/v1/workspaces', '203.0.113.4, 10.0.0.9'), forwarded as unknown as Response, next);
   assert.equal(forwarded.statusCode, 200);
 
+  const spoofed = createResponse();
+  await middleware.use(createRequest('10.0.0.1', '/api/v1/workspaces', '203.0.113.99'), spoofed as unknown as Response, next);
+  assert.equal(spoofed.statusCode, 429);
+
+  process.env.TRUST_PROXY = 'true';
+  resetApiEnvCacheForTests();
+  const trusted = new RateLimitMiddleware();
+  const trustedFirst = createResponse();
+  await trusted.use(createRequest('10.0.0.20', '/api/v1/workspaces', '203.0.113.10'), trustedFirst as unknown as Response, next);
+  assert.equal(trustedFirst.statusCode, 200);
+  const trustedSecond = createResponse();
+  await trusted.use(createRequest('10.0.0.20', '/api/v1/workspaces', '203.0.113.11'), trustedSecond as unknown as Response, next);
+  assert.equal(trustedSecond.statusCode, 200);
+
   const failing = new RateLimitMiddleware({
     async take() {
       throw new Error('store down');
@@ -126,7 +140,7 @@ async function main() {
     requestId: null,
   });
 
-  assert.equal(nextCalls, 15);
+  assert.equal(nextCalls, 17);
   console.log('rate limit spec: OK');
 }
 

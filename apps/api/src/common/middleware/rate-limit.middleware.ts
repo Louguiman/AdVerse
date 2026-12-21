@@ -17,7 +17,9 @@ export class RateLimitMiddleware implements NestMiddleware {
     }
     const isAuth = path.startsWith('/api/v1/auth/');
     const limit = isAuth ? env.authRateLimitMax : env.rateLimitMax;
-    const forwarded = typeof req.headers['x-forwarded-for'] === 'string' ? req.headers['x-forwarded-for'].split(',')[0]?.trim() : '';
+    const forwarded = env.trustProxy && typeof req.headers['x-forwarded-for'] === 'string'
+      ? req.headers['x-forwarded-for'].split(',')[0]?.trim()
+      : '';
     const ip = forwarded || req.ip || req.socket.remoteAddress || 'unknown';
     const key = `${isAuth ? 'auth' : 'api'}:${ip}`;
     try {

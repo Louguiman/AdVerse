@@ -14,6 +14,7 @@
 - **Overall completion (rough):** 90% (foundation + OI MVP + Asset Factory + Publisher MVP + Agent Runtime foundations + monetization ingestion/webhook/placement/policy/attribution/posting/reconciliation + advertising eligibility/consent/reporting + affiliate programs/links/conversions/commissions/payouts + immutable finance ledger/recognition/cost allocation/profitability + analytics registries/canonical events/ingestion jobs/consent-aware SDK/Postgres aggregates/dashboard feeds/intelligence/experiments and human-approved recommendation decision loop + tenant productization + SaaS billing + developer platform (API keys/webhooks/OpenAPI/SDK/MCP) + compliance retention/audit-export/RLS-verification/data-export/deletion + SLO/on-call/DR drill)
 
 ## Latest Update (2026-12-20)
+- [~] P0.4 rate-limit spoof hardening: `X-Forwarded-For` now affects rate-limit keys only when `TRUST_PROXY=true`, with focused spoof/trusted-proxy coverage.
 - [~] P0.4 distributed rate limiting: added a Redis-backed shared fixed-window store, fail-closed middleware behavior, env/configmap wiring, focused specs, and CI coverage.
 - [~] P0.4 least-privilege DB roles: added an idempotent provisioning script for `adverse_app`, expanded DB security verification to assert role flags, and wired both into CI.
 - [~] P0.5 structured request logging: added redaction helpers and status-based log levels, wired the API request logger through them, and added focused CI coverage.
@@ -160,6 +161,7 @@
 
 ## Recent Progress
 
+- 2026-12-20: P0.4 rate-limit spoof hardening: ignored `X-Forwarded-For` unless `TRUST_PROXY=true`, added spoof rejection and trusted-proxy separation coverage, and documented the behavior.
 - 2026-12-20: P0.4 distributed rate limiting: added `RedisRateLimitStore`, switched API middleware to async shared counters with fail-closed 503 behavior, wired `RATE_LIMIT_BACKEND=redis` for K8s, and added focused store/middleware specs.
 - 2026-12-20: P0.4 least-privilege DB roles: added `infrastructure/scripts/provision-db-roles.sh`, verified non-superuser/non-BYPASSRLS app role and CRUD grants, and added CI provisioning/verification steps.
 - 2026-12-20: P0.5 structured request logging: added secret/PII redaction, status-based levels, injected structured logger for HTTP requests, focused spec, and CI coverage.

@@ -70,5 +70,6 @@ Use `.env.example` as the key catalogue. Add new required variables to API valid
 - Set `APP_ROLE_PASSWORD` from the secret manager when the role needs password login, or provision login credentials outside this script.
 - Verify DB role/RLS before deploy: `infrastructure/scripts/verify-db-security.sh` (set `STRICT_ROLE=true APP_ROLE=adverse_app` in staging/production).
 - Set `RATE_LIMIT_BACKEND=redis` for multi-replica deployments; the default is in-memory for local/dev and production defaults to Redis when the variable is omitted.
+- `X-Forwarded-For` is used for rate-limit keys only when `TRUST_PROXY=true`; otherwise the socket/client IP is used to prevent header spoofing.
 - The Redis-backed limiter fails closed with HTTP 503 if the shared store is unavailable.
 - Break-glass database access is audited and time-limited.
