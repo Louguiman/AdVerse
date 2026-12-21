@@ -120,6 +120,8 @@ jobs:
               list(yaml.safe_load_all(open(p).read()))
               print('ok', p)
           PY
+      - name: API container image build
+        run: docker build -f infrastructure/docker/Dockerfile.node-service --build-arg APP_NAME=api -t adverse-api:ci .
       - name: Dependency audit (high+)
         run: pnpm audit --audit-level=high
         continue-on-error: true

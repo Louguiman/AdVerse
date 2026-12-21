@@ -13,6 +13,12 @@ spec:
       labels:
         app: adverse-worker
     spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: worker
           image: ghcr.io/REPLACE_ORG/adverse-worker:REPLACE_TAG
@@ -29,6 +35,11 @@ spec:
             limits:
               cpu: "1000m"
               memory: "1Gi"
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: false
+            capabilities:
+              drop: ["ALL"]
 ---
 apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler

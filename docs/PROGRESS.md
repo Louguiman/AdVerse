@@ -11,9 +11,10 @@
 
 ## Overall Progress
 - **Current phase:** Phase 8 — Infrastructure, Security & Reliability (P0 parallel, finalize before external beta; Phase 7 complete)
-- **Overall completion (rough):** 83% (foundation + OI MVP + Asset Factory + Publisher MVP + Agent Runtime foundations + monetization ingestion/webhook/placement/policy/attribution/posting/reconciliation + advertising eligibility/consent/reporting + affiliate programs/links/conversions/commissions/payouts + immutable finance ledger/recognition/cost allocation/profitability + analytics registries/canonical events/ingestion jobs/consent-aware SDK/Postgres aggregates/dashboard feeds/intelligence/experiments and human-approved recommendation decision loop + tenant productization + SaaS billing + developer platform (API keys/webhooks/OpenAPI/SDK/MCP) + compliance retention/audit-export/RLS-verification/data-export/deletion + SLO/on-call/DR drill)
+- **Overall completion (rough):** 84% (foundation + OI MVP + Asset Factory + Publisher MVP + Agent Runtime foundations + monetization ingestion/webhook/placement/policy/attribution/posting/reconciliation + advertising eligibility/consent/reporting + affiliate programs/links/conversions/commissions/payouts + immutable finance ledger/recognition/cost allocation/profitability + analytics registries/canonical events/ingestion jobs/consent-aware SDK/Postgres aggregates/dashboard feeds/intelligence/experiments and human-approved recommendation decision loop + tenant productization + SaaS billing + developer platform (API keys/webhooks/OpenAPI/SDK/MCP) + compliance retention/audit-export/RLS-verification/data-export/deletion + SLO/on-call/DR drill)
 
 ## Latest Update (2026-12-20)
+- [~] P8.3 security hardening baseline: Node service image runs as non-root (`node`), K8s workloads set pod/container securityContext (runAsNonRoot/UID 1000, seccomp RuntimeDefault, drop ALL caps), and CI adds API image-build smoke; still missing threat model, SAST/secret-manager wiring, image scanning policy, load tests, and SLO alerting.
 - [~] P8.3/P8.4 security+reliability runbooks: added incident-response and rollback runbooks, Dependabot config, and CI/deploy workflow concurrency+least-permission settings; still missing threat model, SAST/secret-manager wiring, load tests, and SLO alerting.
 - [~] P8.4 async ops runbook: added `docs/runbooks/async-ops.md` covering outbox reconciliation, dead-letter replay, usage/cost reconciliation, and incident stop/rollback steps; CI now parses deploy workflow + K8s manifests.
 - [~] P8.2 CI/CD baseline: added `.github/workflows/deploy.yml` (manual staging/production dispatch, GHCR API/worker image build+push, K8s manifest apply, migration-gate Job, rollout verification, in-cluster `/health/ready` check); workflow is unvalidated on GitHub runners and requires `KUBE_CONFIG_B64` plus pre-provisioned cluster/secret/managed services.
@@ -71,7 +72,7 @@
 | P5 | Monetization & Revenue Engine | P1 | [~] | 41% (foundation + signed/idempotent ingestion + worker processing/reprocess + provider sync/policy decisions + attribution/posting/reconciliation queues + active ads placements with eligibility checks, consent-managed loader, and reporting units) |
 | P6 | Analytics & Portfolio Intelligence | P2 | [x] | 100% |
 | P7 | External Publisher Platform / SaaS | P2 | [x] | 100% |
-| P8 | Infra, Security & Reliability | P0 parallel | [~] | 45% (local compose, CI/deploy workflow skeletons, DR/async/incident/rollback runbooks, dependabot, health/SLO surface, API/worker images, Cloudflare/K8s baseline manifests) |
+| P8 | Infra, Security & Reliability | P0 parallel | [~] | 48% (local compose, CI/deploy workflow skeletons, DR/async/incident/rollback runbooks, dependabot, non-root image+K8s securityContext, health/SLO surface, Cloudflare/K8s baseline manifests) |
 
 ## Completed / Verified
 
@@ -143,6 +144,7 @@
 
 ## Recent Progress
 
+- 2026-12-20: P8.3 security hardening: switched service image to non-root execution, added K8s pod/container security contexts for API/worker/migrate job, and added CI API image-build smoke.
 - 2026-12-20: P8.3/P8.4 security/reliability baseline: added incident-response and rollback runbooks, Dependabot updates for npm/actions, and CI/deploy workflow permissions+concurrency guards.
 - 2026-12-20: P8.4 reliability runbooks: added async-ops runbook for outbox/dead-letter/usage reconciliation and added CI syntax/parse checks for deploy workflow and Kubernetes manifests.
 - 2026-12-20: P8.2 CI/CD baseline: added manual deploy workflow for staging/production that builds/pushes API/worker images to GHCR, applies K8s baseline manifests, runs the migration-gate Job, verifies rollouts, and performs an in-cluster API readiness check; requires GitHub environment secrets and real cluster/services.

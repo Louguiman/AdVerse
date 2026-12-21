@@ -9,6 +9,8 @@ RUN pnpm --filter @adverse/database build
 ARG APP_NAME
 ENV APP_NAME=$APP_NAME
 RUN pnpm --filter @adverse/${APP_NAME} build
+RUN chown -R node:node /app
+USER node
 
 ENV NODE_ENV=production
 CMD ["sh", "-c", "exec pnpm --filter @adverse/${APP_NAME} start"]

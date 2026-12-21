@@ -8,6 +8,12 @@ spec:
   template:
     spec:
       restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: migrate
           image: ghcr.io/REPLACE_ORG/adverse-api:REPLACE_TAG
@@ -18,3 +24,8 @@ spec:
                 name: adverse-config
             - secretRef:
                 name: adverse-secrets
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: false
+            capabilities:
+              drop: ["ALL"]
