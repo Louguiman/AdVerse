@@ -136,7 +136,7 @@
 10. [x] P7.2 SaaS billing: subscriptions (eligible provider), invoices/usage limits/dunning; separate from property monetization.
 11. [x] P7.3 Developer platform complete: scoped hashed API keys, signed webhooks, OpenAPI/versioned API metadata, SDK client, MCP auth forwarding; OAuth/OIDC deferred until an external IdP requirement is defined.
 12. [x] P7.4 Isolation/compliance complete: retention controls/enforcement, audit export, RLS catalog verification, workspace data export/deletion, SLO contract, on-call/DR runbooks, and restore drill.
-13. [~] P8 Infra/Security/Reliability: container images, env topology, Cloudflare/K8s baseline, and deploy workflow skeleton added; real managed services/provisioning, GitHub-runner validation, blue-green/canary/rollback automation, security hardening, SLO alerts, and compliance finalization remain.
+13. [~] P8 Infra/Security/Reliability: container images, env topology, Cloudflare/K8s baseline, deploy/rollback/scan workflow skeletons, runbooks, SLO/alert baseline, PDBs, non-root workload hardening, and DB security verification added; real managed services/provisioning, GitHub-runner validation, blue-green/canary automation, secret-manager/IaC apply, metrics/alert wiring, and compliance finalization remain.
 
 ## Decision Log
 

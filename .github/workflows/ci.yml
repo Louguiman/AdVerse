@@ -109,7 +109,9 @@ jobs:
       - name: Control Center build
         run: pnpm --filter @adverse/control-center build
       - name: DR script syntax
-        run: bash -n infrastructure/scripts/dr-restore-drill.sh
+        run: |
+          bash -n infrastructure/scripts/dr-restore-drill.sh
+          bash -n infrastructure/scripts/verify-db-security.sh
       - name: Deploy/K8s manifest syntax
         run: |
           python3 -m pip install --quiet pyyaml
