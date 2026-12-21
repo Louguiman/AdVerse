@@ -106,6 +106,8 @@ jobs:
         run: pnpm --filter @adverse/ai-gateway test
       - name: Agent graph tests
         run: pnpm --filter @adverse/agent-graph test
+      - name: API rate-limit tests
+        run: pnpm --filter @adverse/api test:rate-limit
       - name: Integration tests
         run: pnpm --filter @adverse/api test:integration
       - name: Publisher build
