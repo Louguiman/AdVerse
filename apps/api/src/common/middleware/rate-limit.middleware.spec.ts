@@ -59,29 +59,29 @@ async function main() {
 
   for (let index = 0; index < 5; index += 1) {
     const res = createResponse();
-    middleware.use(createRequest('127.0.0.1', '/api/v1/health/ready'), res as unknown as Response, next);
+    await middleware.use(createRequest('127.0.0.1', '/api/v1/health/ready'), res as unknown as Response, next);
     assert.equal(res.statusCode, 200);
   }
   for (let index = 0; index < 5; index += 1) {
     const res = createResponse();
-    middleware.use(createRequest('127.0.0.1', '/api/v1/metrics'), res as unknown as Response, next);
+    await middleware.use(createRequest('127.0.0.1', '/api/v1/metrics'), res as unknown as Response, next);
     assert.equal(res.statusCode, 200);
   }
   assert.equal(nextCalls, 10);
 
   const first = createResponse();
-  middleware.use(createRequest('10.0.0.1', '/api/v1/workspaces'), first as unknown as Response, next);
+  await middleware.use(createRequest('10.0.0.1', '/api/v1/workspaces'), first as unknown as Response, next);
   assert.equal(first.statusCode, 200);
   assert.equal(first.headers['x-ratelimit-limit'], '2');
   assert.equal(first.headers['x-ratelimit-remaining'], '1');
 
   const second = createResponse();
-  middleware.use(createRequest('10.0.0.1', '/api/v1/workspaces'), second as unknown as Response, next);
+  await middleware.use(createRequest('10.0.0.1', '/api/v1/workspaces'), second as unknown as Response, next);
   assert.equal(second.statusCode, 200);
   assert.equal(second.headers['x-ratelimit-remaining'], '0');
 
   const third = createResponse();
-  middleware.use(createRequest('10.0.0.1', '/api/v1/workspaces'), third as unknown as Response, next);
+  await middleware.use(createRequest('10.0.0.1', '/api/v1/workspaces'), third as unknown as Response, next);
   assert.equal(third.statusCode, 429);
   assert.ok(Number(third.headers['retry-after']) > 0);
   assert.deepEqual(third.body, {
@@ -93,21 +93,38 @@ async function main() {
   });
 
   const otherIp = createResponse();
-  middleware.use(createRequest('10.0.0.2', '/api/v1/workspaces'), otherIp as unknown as Response, next);
+  await middleware.use(createRequest('10.0.0.2', '/api/v1/workspaces'), otherIp as unknown as Response, next);
   assert.equal(otherIp.statusCode, 200);
 
   const authFirst = createResponse();
-  middleware.use(createRequest('10.0.0.3', '/api/v1/auth/login'), authFirst as unknown as Response, next);
+  await middleware.use(createRequest('10.0.0.3', '/api/v1/auth/login'), authFirst as unknown as Response, next);
   assert.equal(authFirst.statusCode, 200);
   assert.equal(authFirst.headers['x-ratelimit-limit'], '1');
 
   const authSecond = createResponse();
-  middleware.use(createRequest('10.0.0.3', '/api/v1/auth/login'), authSecond as unknown as Response, next);
+  await middleware.use(createRequest('10.0.0.3', '/api/v1/auth/login'), authSecond as unknown as Response, next);
   assert.equal(authSecond.statusCode, 429);
 
   const forwarded = createResponse();
-  middleware.use(createRequest('10.0.0.9', '/api/v1/workspaces', '203.0.113.4, 10.0.0.9'), forwarded as unknown as Response, next);
+  await middleware.use(createRequest('10.0.0.9', '/api/v1/workspaces', '203.0.113.4, 10.0.0.9'), forwarded as unknown as Response, next);
   assert.equal(forwarded.statusCode, 200);
+
+  const failing = new RateLimitMiddleware({
+    async take() {
+      throw new Error('store down');
+    },
+  });
+  const unavailable = createResponse();
+  await failing.use(createRequest('10.0.0.10', '/api/v1/workspaces'), unavailable as unknown as Response, next);
+  assert.equal(unavailable.statusCode, 503);
+  assert.equal(unavailable.headers['retry-after'], '1');
+  assert.deepEqual(unavailable.body, {
+    statusCode: 503,
+    error: 'Service Unavailable',
+    message: 'Rate limit store unavailable',
+    path: '/api/v1/workspaces',
+    requestId: null,
+  });
 
   assert.equal(nextCalls, 15);
   console.log('rate limit spec: OK');

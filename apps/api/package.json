@@ -12,6 +12,7 @@
     "test:logging": "ts-node --transpile-only src/common/middleware/request-logger.middleware.spec.ts",
     "test:metrics": "ts-node --transpile-only src/common/metrics/metrics.registry.spec.ts",
     "test:rate-limit": "ts-node --transpile-only src/common/middleware/rate-limit.middleware.spec.ts",
+    "test:rate-limit-store": "ts-node --transpile-only src/common/middleware/redis-rate-limit.store.spec.ts",
     "test:integration": "ts-node --transpile-only src/integration.spec.ts"
   },
   "dependencies": {
@@ -29,6 +30,7 @@
     "class-transformer": "^0.5.1",
     "class-validator": "^0.14.1",
     "dotenv": "^16.4.7",
+    "ioredis": "^5.4.2",
     "passport": "^0.7.0",
     "passport-jwt": "^4.0.1",
     "pg": "^8.13.1",

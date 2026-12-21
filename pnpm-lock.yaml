@@ -81,6 +81,9 @@ importers:
       dotenv:
         specifier: ^16.4.7
         version: 16.6.1
+      ioredis:
+        specifier: ^5.4.2
+        version: 5.11.1
       passport:
         specifier: ^0.7.0
         version: 0.7.0

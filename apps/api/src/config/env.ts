@@ -34,6 +34,8 @@ function optionalPositiveInt(name: string, fallback: number): number {
   return parsed;
 }
 
+export type RateLimitBackend = 'memory' | 'redis';
+
 export interface ApiEnv {
   nodeEnv: string;
   port: number;
@@ -49,6 +51,8 @@ export interface ApiEnv {
   rateLimitWindowMs: number;
   rateLimitMax: number;
   authRateLimitMax: number;
+  rateLimitBackend: RateLimitBackend;
+  redisUrl: string;
 }
 
 let cached: ApiEnv | null = null;
@@ -66,6 +70,11 @@ export function getApiEnv(): ApiEnv {
   if (nodeEnv === 'production' && jwtAccessSecret === 'dev-insecure-change-me') {
     throw new Error('JWT_ACCESS_SECRET must be set in production');
   }
+  const rateLimitBackendValue = process.env.RATE_LIMIT_BACKEND?.trim().toLowerCase() ?? (nodeEnv === 'production' ? 'redis' : 'memory');
+  if (rateLimitBackendValue !== 'memory' && rateLimitBackendValue !== 'redis') {
+    throw new Error(`Invalid RATE_LIMIT_BACKEND: ${rateLimitBackendValue}`);
+  }
+  const redisUrl = process.env.REDIS_URL?.trim() || 'redis://127.0.0.1:6379';
   cached = {
     nodeEnv,
     port: Number(process.env.API_PORT ?? 3001),
@@ -81,6 +90,8 @@ export function getApiEnv(): ApiEnv {
     rateLimitWindowMs: optionalPositiveInt('RATE_LIMIT_WINDOW_MS', 60_000),
     rateLimitMax: optionalPositiveInt('RATE_LIMIT_MAX', 300),
     authRateLimitMax: optionalPositiveInt('AUTH_RATE_LIMIT_MAX', 30),
+    rateLimitBackend: rateLimitBackendValue,
+    redisUrl,
   };
   return cached;
 }

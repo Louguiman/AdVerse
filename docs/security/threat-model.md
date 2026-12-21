@@ -34,7 +34,7 @@ ADVERSE control plane (NestJS API), async workers (BullMQ), PostgreSQL, Redis, p
 | Secrets leakage | Full compromise | Env/secret-manager expected, redaction, basic CI secret scan, no secrets in repo | SAST/secret scanning in GitHub, managed secret store wiring, rotation |
 | Supply-chain compromise | Code execution/backdoor | Lockfile, CI build/tests, dependency audit, Dependabot | Signed images/SBOM/provenance, enforced audit gate |
 | Data loss | Service/integrity loss | Migrations, PITR expected in managed Postgres, restore drill script | Managed backup config + scheduled restore drills |
-| DoS / queue poisoning | Availability loss | Rate limits (tenant + Cloudflare baseline), BullMQ retries/backoff | Global/API rate limiting, WAF tuning, autoscaling on queue lag |
+| DoS / queue poisoning | Availability loss | Global/API rate limits with Redis-backed shared counters, tenant quota guard, Cloudflare baseline, BullMQ retries/backoff | WAF tuning, autoscaling on queue lag |
 
 ## Security Requirements for New Features
 

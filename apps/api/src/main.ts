@@ -9,6 +9,9 @@ import { RequestContextMiddleware } from './common/middleware/request-context.mi
 import { RequestLoggerMiddleware } from './common/middleware/request-logger.middleware';
 import { MetricsMiddleware } from './common/middleware/metrics.middleware';
 import { RateLimitMiddleware } from './common/middleware/rate-limit.middleware';
+import { InMemoryRateLimitStore } from './common/middleware/rate-limit.store';
+import { RedisRateLimitStore } from './common/middleware/redis-rate-limit.store';
+import type { RateLimitStore } from './common/middleware/rate-limit.store';
 import { HttpExceptionFilter } from './common/filters/http-exception.filter';
 
 async function bootstrap() {
@@ -38,7 +41,11 @@ async function bootstrap() {
   app.setGlobalPrefix('api/v1');
   app.use(new MetricsMiddleware().use.bind(new MetricsMiddleware()));
   app.use(new RequestContextMiddleware().use.bind(new RequestContextMiddleware()));
-  app.use(new RateLimitMiddleware().use.bind(new RateLimitMiddleware()));
+  const rateLimitStore: RateLimitStore = env.rateLimitBackend === 'redis'
+    ? new RedisRateLimitStore(env.redisUrl)
+    : new InMemoryRateLimitStore();
+  const rateLimitMiddleware = new RateLimitMiddleware(rateLimitStore);
+  app.use(rateLimitMiddleware.use.bind(rateLimitMiddleware));
   app.use(new RequestLoggerMiddleware().use.bind(new RequestLoggerMiddleware()));
   app.useGlobalFilters(new HttpExceptionFilter());
   app.useGlobalPipes(
