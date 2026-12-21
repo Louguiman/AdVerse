@@ -11,9 +11,10 @@
 
 ## Overall Progress
 - **Current phase:** Phase 8 — Infrastructure, Security & Reliability (P0 parallel, finalize before external beta; Phase 7 complete)
-- **Overall completion (rough):** 86% (foundation + OI MVP + Asset Factory + Publisher MVP + Agent Runtime foundations + monetization ingestion/webhook/placement/policy/attribution/posting/reconciliation + advertising eligibility/consent/reporting + affiliate programs/links/conversions/commissions/payouts + immutable finance ledger/recognition/cost allocation/profitability + analytics registries/canonical events/ingestion jobs/consent-aware SDK/Postgres aggregates/dashboard feeds/intelligence/experiments and human-approved recommendation decision loop + tenant productization + SaaS billing + developer platform (API keys/webhooks/OpenAPI/SDK/MCP) + compliance retention/audit-export/RLS-verification/data-export/deletion + SLO/on-call/DR drill)
+- **Overall completion (rough):** 87% (foundation + OI MVP + Asset Factory + Publisher MVP + Agent Runtime foundations + monetization ingestion/webhook/placement/policy/attribution/posting/reconciliation + advertising eligibility/consent/reporting + affiliate programs/links/conversions/commissions/payouts + immutable finance ledger/recognition/cost allocation/profitability + analytics registries/canonical events/ingestion jobs/consent-aware SDK/Postgres aggregates/dashboard feeds/intelligence/experiments and human-approved recommendation decision loop + tenant productization + SaaS billing + developer platform (API keys/webhooks/OpenAPI/SDK/MCP) + compliance retention/audit-export/RLS-verification/data-export/deletion + SLO/on-call/DR drill)
 
 ## Latest Update (2026-12-20)
+- [~] P8.4 SLO/alert baseline: added `docs/operations/slo-alerts.md` and `infrastructure/monitoring/alerts.yaml` (PrometheusRule template for API/worker/outbox/dead-letter alerts); metric names still need alignment with real instrumentation.
 - [~] P8.2 rollback workflow baseline: added `.github/workflows/rollback.yml` (manual previous-revision or image-tag rollback for API/worker with rollout verification and health check); still unvalidated on GitHub runners and requires `KUBE_CONFIG_B64`.
 - [~] P8.3 security baseline: added `docs/security/threat-model.md`, switched service image to non-root (`node`), added K8s pod/container securityContext for API/worker/migrate job, and added CI API image-build smoke; still missing SAST/secret-manager wiring, image scanning policy, load tests, and SLO alerting.
 - [~] P8.3/P8.4 security+reliability runbooks: added incident-response and rollback runbooks, Dependabot config, and CI/deploy workflow concurrency+least-permission settings; still missing threat model, SAST/secret-manager wiring, load tests, and SLO alerting.
@@ -73,7 +74,7 @@
 | P5 | Monetization & Revenue Engine | P1 | [~] | 41% (foundation + signed/idempotent ingestion + worker processing/reprocess + provider sync/policy decisions + attribution/posting/reconciliation queues + active ads placements with eligibility checks, consent-managed loader, and reporting units) |
 | P6 | Analytics & Portfolio Intelligence | P2 | [x] | 100% |
 | P7 | External Publisher Platform / SaaS | P2 | [x] | 100% |
-| P8 | Infra, Security & Reliability | P0 parallel | [~] | 52% (local compose, CI/deploy/rollback workflow skeletons, DR/async/incident/rollback runbooks, threat model, dependabot, non-root image+K8s securityContext, health/SLO surface, Cloudflare/K8s baseline manifests) |
+| P8 | Infra, Security & Reliability | P0 parallel | [~] | 55% (local compose, CI/deploy/rollback workflow skeletons, DR/async/incident/rollback runbooks, threat model, SLO/alert baseline, dependabot, non-root image+K8s securityContext, Cloudflare/K8s baseline manifests) |
 
 ## Completed / Verified
 
@@ -145,6 +146,7 @@
 
 ## Recent Progress
 
+- 2026-12-20: P8.4 SLO/alert baseline: documented service SLOs and added PrometheusRule alert templates for API availability/5xx/latency, worker down, outbox age, and dead-letter growth.
 - 2026-12-20: P8.2 rollback baseline: added manual rollback workflow for API/worker with previous-revision or fixed-image-tag modes and post-rollback readiness check.
 - 2026-12-20: P8.3 threat model baseline: documented trust boundaries, key threats/controls/gaps, and required security checks for new tenant/mutating/external/async features.
 - 2026-12-20: P8.3 security hardening: switched service image to non-root execution, added K8s pod/container security contexts for API/worker/migrate job, and added CI API image-build smoke.

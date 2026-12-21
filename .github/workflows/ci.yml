@@ -118,7 +118,7 @@ jobs:
           for wf in ['.github/workflows/deploy.yml', '.github/workflows/rollback.yml']:
               yaml.safe_load(open(wf).read())
               print('ok', wf)
-          for p in sorted(glob.glob('infrastructure/deploy/k8s/*.yaml')):
+          for p in sorted(glob.glob('infrastructure/deploy/k8s/*.yaml')) + sorted(glob.glob('infrastructure/monitoring/*.yaml')):
               list(yaml.safe_load_all(open(p).read()))
               print('ok', p)
           PY

@@ -1,0 +1,59 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: adverse-baseline-alerts
+  namespace: adverse
+spec:
+  groups:
+    - name: adverse.api
+      rules:
+        - alert: AdverseApiDown
+          expr: min(up{job="adverse-api"}) == 0
+          for: 2m
+          labels:
+            severity: critical
+          annotations:
+            summary: ADVERSE API is down
+            description: No healthy adverse-api targets for 2 minutes.
+        - alert: AdverseApiHigh5xxRate
+          expr: sum(rate(http_server_requests_total{job="adverse-api",status=~"5.."}[5m])) / clamp_min(sum(rate(http_server_requests_total{job="adverse-api"}[5m])), 0.001) > 0.02
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: ADVERSE API 5xx rate is high
+            description: 5xx ratio exceeded 2% for 10 minutes.
+        - alert: AdverseApiHighLatencyP95
+          expr: histogram_quantile(0.95, sum(rate(http_server_request_duration_seconds_bucket{job="adverse-api"}[5m])) by (le)) > 0.4
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: ADVERSE API p95 latency is high
+            description: p95 latency exceeded 400ms for 10 minutes.
+    - name: adverse.worker
+      rules:
+        - alert: AdverseWorkerDown
+          expr: min(up{job="adverse-worker"}) == 0
+          for: 5m
+          labels:
+            severity: critical
+          annotations:
+            summary: ADVERSE worker is down
+            description: No healthy adverse-worker targets for 5 minutes.
+        - alert: AdverseOutboxBacklogOldestAge
+          expr: max(adverse_outbox_oldest_pending_age_seconds) > 300
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: ADVERSE outbox backlog aging
+            description: Oldest pending outbox event age exceeded 5 minutes.
+        - alert: AdverseDeadLetterGrowth
+          expr: increase(adverse_dead_letter_total[15m]) > 0
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: ADVERSE dead letters detected
+            description: Dead-letter events increased in the last 15 minutes.
