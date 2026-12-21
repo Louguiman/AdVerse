@@ -53,7 +53,7 @@ Use `.env.example` as the key catalogue. Add new required variables to API valid
 - Worker: scale by oldest outbox age and queue depth; cap concurrency per instance based on database pool size.
 - Publisher: scale on request concurrency; keep the control center on a separate deployment.
 - Database connections: size total pools so all API and worker replicas remain below the Postgres connection limit.
-- Baseline manifests: `infrastructure/deploy/k8s/` (API/worker Deployments, Service/HPA). Publisher-runtime/control-center deploy manifests deferred until production HTTP entrypoints are defined.
+- Baseline manifests: `infrastructure/deploy/k8s/` (API/worker Deployments, Service/HPA, migration Job). Publisher-runtime/control-center deploy manifests deferred until production HTTP entrypoints are defined.
 
 ## Cloudflare / Edge Baseline
 

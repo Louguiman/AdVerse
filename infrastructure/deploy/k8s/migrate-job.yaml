@@ -1,0 +1,20 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: adverse-migrate
+  namespace: adverse
+spec:
+  backoffLimit: 0
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: migrate
+          image: ghcr.io/REPLACE_ORG/adverse-api:REPLACE_TAG
+          imagePullPolicy: IfNotPresent
+          command: ["sh", "-c", "pnpm --filter @adverse/database migration:run && pnpm --filter @adverse/database migration:show"]
+          envFrom:
+            - configMapRef:
+                name: adverse-config
+            - secretRef:
+                name: adverse-secrets

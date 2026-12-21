@@ -12,6 +12,7 @@ Files:
 - `namespace.yaml` namespace
 - `configmap.yaml` non-secret config
 - `secret.example.yaml` secret shape (do not commit real values)
+- `migrate-job.yaml` controlled migration gate job
 - `api.yaml` API deployment/service + HPA
 - `worker.yaml` worker deployment + HPA
 
