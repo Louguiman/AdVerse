@@ -14,6 +14,7 @@
 - **Overall completion (rough):** 89% (foundation + OI MVP + Asset Factory + Publisher MVP + Agent Runtime foundations + monetization ingestion/webhook/placement/policy/attribution/posting/reconciliation + advertising eligibility/consent/reporting + affiliate programs/links/conversions/commissions/payouts + immutable finance ledger/recognition/cost allocation/profitability + analytics registries/canonical events/ingestion jobs/consent-aware SDK/Postgres aggregates/dashboard feeds/intelligence/experiments and human-approved recommendation decision loop + tenant productization + SaaS billing + developer platform (API keys/webhooks/OpenAPI/SDK/MCP) + compliance retention/audit-export/RLS-verification/data-export/deletion + SLO/on-call/DR drill)
 
 ## Latest Update (2026-12-20)
+- [~] P0.3 API rate-limit baseline: added in-memory IP rate limit middleware (global + stricter auth, health exempt, env-configured) and configmap/env defaults; integration passes with high limits.
 - [~] P0.4 DB security verification baseline: added `infrastructure/scripts/verify-db-security.sh` to assert workspace-table RLS/force/policy coverage and flag superuser/BYPASSRLS app roles (`STRICT_ROLE=true` for staging/prod); local role is currently superuser/bypassrls (dev-only warning).
 - [~] P0.3 API security hardening: added CORS allowlist env (`CORS_ORIGINS`), `TRUST_PROXY`, and baseline security headers in API bootstrap; integration asserts request-id/security headers.
 - [~] P8.3 image/filesystem scan baseline: added `.github/workflows/security-scan.yml` (Trivy fs + API image scan, weekly/manual) and CI parse coverage; scans are workflow-defined but not yet validated on GitHub runners.
@@ -150,6 +151,7 @@
 
 ## Recent Progress
 
+- 2026-12-20: P0.3 API rate-limit baseline: added request middleware with env-tunable global/auth limits and standard rate-limit headers; Redis/distributed limiter remains follow-up.
 - 2026-12-20: P0.4 DB security verification: added script to verify workspace-table RLS coverage and detect unsafe app DB roles; local compose role remains privileged and must be replaced before non-local deploy.
 - 2026-12-20: P0.3 API security hardening: API sets CORS from `CORS_ORIGINS`, supports `TRUST_PROXY`, and emits baseline security headers; integration covers headers.
 - 2026-12-20: P8.3 security scan baseline: added Trivy filesystem and API-image scan workflow with weekly schedule and workflow_dispatch.

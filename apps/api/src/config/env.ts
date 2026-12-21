@@ -26,6 +26,14 @@ function optionalCsv(name: string): string[] {
   return value.split(',').map((item) => item.trim()).filter(Boolean);
 }
 
+function optionalPositiveInt(name: string, fallback: number): number {
+  const value = process.env[name]?.trim();
+  if (!value) return fallback;
+  const parsed = Number(value);
+  if (!Number.isInteger(parsed) || parsed <= 0) throw new Error(`Invalid positive integer env ${name}: ${value}`);
+  return parsed;
+}
+
 export interface ApiEnv {
   nodeEnv: string;
   port: number;
@@ -38,6 +46,9 @@ export interface ApiEnv {
   agentActivationMinScore: number;
   corsOrigins: string[];
   trustProxy: boolean;
+  rateLimitWindowMs: number;
+  rateLimitMax: number;
+  authRateLimitMax: number;
 }
 
 let cached: ApiEnv | null = null;
@@ -67,6 +78,9 @@ export function getApiEnv(): ApiEnv {
     agentActivationMinScore: optionalScore('AGENT_ACTIVATION_MIN_SCORE', 0),
     corsOrigins: optionalCsv('CORS_ORIGINS'),
     trustProxy: optionalBoolean('TRUST_PROXY', nodeEnv === 'production'),
+    rateLimitWindowMs: optionalPositiveInt('RATE_LIMIT_WINDOW_MS', 60_000),
+    rateLimitMax: optionalPositiveInt('RATE_LIMIT_MAX', 300),
+    authRateLimitMax: optionalPositiveInt('AUTH_RATE_LIMIT_MAX', 30),
   };
   return cached;
 }

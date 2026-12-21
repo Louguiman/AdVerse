@@ -7,6 +7,7 @@ import { AppModule } from './app.module';
 import { getApiEnv } from './config/env';
 import { RequestContextMiddleware } from './common/middleware/request-context.middleware';
 import { RequestLoggerMiddleware } from './common/middleware/request-logger.middleware';
+import { RateLimitMiddleware } from './common/middleware/rate-limit.middleware';
 import { HttpExceptionFilter } from './common/filters/http-exception.filter';
 
 async function bootstrap() {
@@ -35,6 +36,7 @@ async function bootstrap() {
   });
   app.setGlobalPrefix('api/v1');
   app.use(new RequestContextMiddleware().use.bind(new RequestContextMiddleware()));
+  app.use(new RateLimitMiddleware().use.bind(new RateLimitMiddleware()));
   app.use(new RequestLoggerMiddleware().use.bind(new RequestLoggerMiddleware()));
   app.useGlobalFilters(new HttpExceptionFilter());
   app.useGlobalPipes(
