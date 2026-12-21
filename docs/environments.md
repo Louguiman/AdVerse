@@ -66,6 +66,7 @@ Use `.env.example` as the key catalogue. Add new required variables to API valid
 
 - Store secrets in the deployment secret manager, not in images or repository files.
 - Use workload identity or short-lived credentials for cloud services where available.
-- The application database role must not be a superuser and must not have `BYPASSRLS`.
-- Verify DB role/RLS before deploy: `infrastructure/scripts/verify-db-security.sh` (set `STRICT_ROLE=true` in staging/production).
+- Provision the least-privilege application role with `infrastructure/scripts/provision-db-roles.sh`; it creates `adverse_app` without superuser/`BYPASSRLS` and grants CRUD on application tables plus usage on sequences/functions.
+- Set `APP_ROLE_PASSWORD` from the secret manager when the role needs password login, or provision login credentials outside this script.
+- Verify DB role/RLS before deploy: `infrastructure/scripts/verify-db-security.sh` (set `STRICT_ROLE=true APP_ROLE=adverse_app` in staging/production).
 - Break-glass database access is audited and time-limited.

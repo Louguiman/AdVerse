@@ -25,7 +25,7 @@ ADVERSE control plane (NestJS API), async workers (BullMQ), PostgreSQL, Redis, p
 
 | Threat | Impact | Baseline control | Gap / next |
 |---|---|---|---|
-| Cross-tenant data access | Critical data leak | `withWorkspaceContext` + RLS + `FORCE ROW LEVEL SECURITY` + workspace guard/RBAC + integration RLS catalog check | Real least-privilege DB role (no superuser/BYPASSRLS), periodic pen test |
+| Cross-tenant data access | Critical data leak | `withWorkspaceContext` + RLS + `FORCE ROW LEVEL SECURITY` + workspace guard/RBAC + integration RLS catalog check + least-privilege role provisioning/verification | Periodic pen test |
 | Auth bypass / token theft | Account takeover | JWT access+hashed refresh sessions, scoped API keys hashed at rest, permission checks | MFA/IdP for operators, rate limits on all auth endpoints, secret rotation automation |
 | SSRF via webhooks/provider URLs | Internal network access | Webhook URL validation, private URL blocked by default | Egress allowlist/DNS pinning in production |
 | Webhook forgery/replay | False state changes | HMAC SHA256 timestamped signatures, replay-tolerant verification | Per-provider replay window enforcement and monitoring |

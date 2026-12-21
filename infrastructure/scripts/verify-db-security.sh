@@ -7,6 +7,7 @@ POSTGRES_SERVICE="${POSTGRES_SERVICE:-postgres}"
 POSTGRES_USER="${POSTGRES_USER:-adverse}"
 POSTGRES_DB="${POSTGRES_DB:-adverse}"
 STRICT_ROLE="${STRICT_ROLE:-false}"
+APP_ROLE="${APP_ROLE:-}"
 
 if command -v psql >/dev/null 2>&1; then
   USE_HOST_TOOLS=true
@@ -18,9 +19,9 @@ run_sql() {
   local sql="$1"
   if $USE_HOST_TOOLS; then
     : "${DATABASE_URL:?DATABASE_URL is required when host psql is used}"
-    psql "$DATABASE_URL" -Atc "$sql"
+    psql "$DATABASE_URL" -Atq -c "$sql"
   else
-    docker compose -f "$COMPOSE_FILE" exec -T "$POSTGRES_SERVICE" psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atc "$sql"
+    docker compose -f "$COMPOSE_FILE" exec -T "$POSTGRES_SERVICE" psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atq -c "$sql"
   fi
 }
 
@@ -34,7 +35,7 @@ bad="$(run_sql "select count(*) from pg_class c join pg_namespace n on n.oid=c.r
 [ "$bad" = "0" ] || fail "workspace tables missing RLS/force/policy count=$bad"
 echo "OK workspace RLS coverage"
 
-echo "Checking app role flags..."
+echo "Checking current role flags..."
 role_info="$(run_sql "select rolname, rolsuper, rolbypassrls from pg_roles where rolname=current_user;" | tr -d '\r')"
 echo "ROLE $role_info"
 role_super="$(echo "$role_info" | awk -F'|' '{print $2}')"
@@ -45,7 +46,22 @@ if [ "$role_super" = "t" ] || [ "$role_bypass" = "t" ]; then
   fi
   echo "WARN current role is superuser/bypassrls (acceptable for local dev only)"
 else
-  echo "OK role is least-privilege"
+  echo "OK current role is least-privilege"
+fi
+
+if [ -n "$APP_ROLE" ]; then
+  if [[ ! "$APP_ROLE" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then
+    fail "invalid APP_ROLE: $APP_ROLE"
+  fi
+  echo "Checking app role flags..."
+  app_role_info="$(run_sql "select rolname, rolsuper, rolbypassrls from pg_roles where rolname='${APP_ROLE}';" | tr -d '\r')"
+  [ -n "$app_role_info" ] || fail "app role missing: $APP_ROLE"
+  echo "APP_ROLE $app_role_info"
+  app_role_super="$(echo "$app_role_info" | awk -F'|' '{print $2}')"
+  app_role_bypass="$(echo "$app_role_info" | awk -F'|' '{print $3}')"
+  [ "$app_role_super" = "f" ] || fail "app role is superuser: $app_role_info"
+  [ "$app_role_bypass" = "f" ] || fail "app role has BYPASSRLS: $app_role_info"
+  echo "OK app role is least-privilege"
 fi
 
 echo "Tables without workspace_id (review expected):"

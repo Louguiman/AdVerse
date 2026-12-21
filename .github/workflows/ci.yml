@@ -78,12 +78,17 @@ jobs:
         run: |
           pnpm --filter @adverse/database migration:run
           pnpm --filter @adverse/database migration:show
-      - name: DB security verification
+      - name: DB role provisioning
         env:
           DATABASE_URL: postgresql://adverse:change-me@127.0.0.1:5432/adverse
         run: |
           sudo apt-get update && sudo apt-get install -y postgresql-client
-          STRICT_ROLE=false infrastructure/scripts/verify-db-security.sh
+          APP_ROLE=adverse_app infrastructure/scripts/provision-db-roles.sh
+      - name: DB security verification
+        env:
+          DATABASE_URL: postgresql://adverse:change-me@127.0.0.1:5432/adverse
+        run: |
+          STRICT_ROLE=false APP_ROLE=adverse_app infrastructure/scripts/verify-db-security.sh
       - name: Worker env tests
         run: pnpm --filter @adverse/worker test:env
       - name: Worker metrics tests
