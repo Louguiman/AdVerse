@@ -11,10 +11,11 @@
 
 ## Overall Progress
 - **Current phase:** Phase 8 — Infrastructure, Security & Reliability (P0 parallel, finalize before external beta; Phase 7 complete)
-- **Overall completion (rough):** 80% (foundation + OI MVP + Asset Factory + Publisher MVP + Agent Runtime foundations + monetization ingestion/webhook/placement/policy/attribution/posting/reconciliation + advertising eligibility/consent/reporting + affiliate programs/links/conversions/commissions/payouts + immutable finance ledger/recognition/cost allocation/profitability + analytics registries/canonical events/ingestion jobs/consent-aware SDK/Postgres aggregates/dashboard feeds/intelligence/experiments and human-approved recommendation decision loop + tenant productization + SaaS billing + developer platform (API keys/webhooks/OpenAPI/SDK/MCP) + compliance retention/audit-export/RLS-verification/data-export/deletion + SLO/on-call/DR drill)
+- **Overall completion (rough):** 81% (foundation + OI MVP + Asset Factory + Publisher MVP + Agent Runtime foundations + monetization ingestion/webhook/placement/policy/attribution/posting/reconciliation + advertising eligibility/consent/reporting + affiliate programs/links/conversions/commissions/payouts + immutable finance ledger/recognition/cost allocation/profitability + analytics registries/canonical events/ingestion jobs/consent-aware SDK/Postgres aggregates/dashboard feeds/intelligence/experiments and human-approved recommendation decision loop + tenant productization + SaaS billing + developer platform (API keys/webhooks/OpenAPI/SDK/MCP) + compliance retention/audit-export/RLS-verification/data-export/deletion + SLO/on-call/DR drill)
 
 ## Latest Update (2026-12-20)
-- [~] P8.1 infra baseline: added shared API/worker image build, environment topology, Cloudflare Terraform baseline (DNS/TLS/WAF/auth rate-limit scaffold), and Kubernetes baseline manifests/HPA for API/worker/publisher-runtime; real apply, managed Postgres/Redis/object-storage provisioning, and CI/CD rollout remain.
+- [~] P8.2 CI/CD baseline: added `.github/workflows/deploy.yml` (manual staging/production dispatch, GHCR API/worker image build+push, K8s manifest apply, migration-gate Job, rollout verification, in-cluster `/health/ready` check); workflow is unvalidated on GitHub runners and requires `KUBE_CONFIG_B64` plus pre-provisioned cluster/secret/managed services.
+- [~] P8.1 infra baseline: added shared API/worker image build, environment topology, Cloudflare Terraform baseline (DNS/TLS/WAF/auth rate-limit scaffold), and Kubernetes baseline manifests/HPA for API/worker; real apply, managed Postgres/Redis/object-storage provisioning, and publisher/control deploy contracts remain.
 - [x] P7.4 SLO/on-call/DR completion: added a health SLO contract, on-call and disaster-recovery runbooks, and a verified Docker-backed PostgreSQL restore drill that compares migrations, workspaces, and forced-RLS table counts; Phase 7 is complete.
 - [~] P7.4 workspace data deletion: added owner-approved deletion requests (`1730000026000`), workspace-slug confirmation, requester-visible deletion receipts, dependency-aware workspace purge with per-table counts, and an integration deletion drill; SLO/on-call and DR restore drills remain.
 - [~] P7.4 workspace data export: added RLS-protected export requests (`1730000025000`), scoped request/list/detail APIs, worker-generated workspace exports with per-table row caps and sensitive-column redaction, compliance worker routing/ack, Control Center visibility, and integration/worker coverage; workspace deletion, SLO/on-call, and DR restore drills remain.
@@ -68,7 +69,7 @@
 | P5 | Monetization & Revenue Engine | P1 | [~] | 41% (foundation + signed/idempotent ingestion + worker processing/reprocess + provider sync/policy decisions + attribution/posting/reconciliation queues + active ads placements with eligibility checks, consent-managed loader, and reporting units) |
 | P6 | Analytics & Portfolio Intelligence | P2 | [x] | 100% |
 | P7 | External Publisher Platform / SaaS | P2 | [x] | 100% |
-| P8 | Infra, Security & Reliability | P0 parallel | [~] | 28% (local compose, CI draft, health/SLO surface, verified DR restore drill, API/worker images, Cloudflare/K8s baseline manifests) |
+| P8 | Infra, Security & Reliability | P0 parallel | [~] | 35% (local compose, CI draft, deploy workflow skeleton, health/SLO surface, verified DR restore drill, API/worker images, Cloudflare/K8s baseline manifests) |
 
 ## Completed / Verified
 
@@ -126,7 +127,7 @@
 10. [x] P7.2 SaaS billing: subscriptions (eligible provider), invoices/usage limits/dunning; separate from property monetization.
 11. [x] P7.3 Developer platform complete: scoped hashed API keys, signed webhooks, OpenAPI/versioned API metadata, SDK client, MCP auth forwarding; OAuth/OIDC deferred until an external IdP requirement is defined.
 12. [x] P7.4 Isolation/compliance complete: retention controls/enforcement, audit export, RLS catalog verification, workspace data export/deletion, SLO contract, on-call/DR runbooks, and restore drill.
-13. [~] P8 Infra/Security/Reliability: container images, environment topology, Cloudflare IaC baseline, and K8s/HPA baseline added; real managed services/provisioning, CI/CD deploy, security hardening, SLO alerts, and compliance finalization remain.
+13. [~] P8 Infra/Security/Reliability: container images, env topology, Cloudflare/K8s baseline, and deploy workflow skeleton added; real managed services/provisioning, GitHub-runner validation, blue-green/canary/rollback automation, security hardening, SLO alerts, and compliance finalization remain.
 
 ## Decision Log
 
@@ -140,6 +141,7 @@
 
 ## Recent Progress
 
+- 2026-12-20: P8.2 CI/CD baseline: added manual deploy workflow for staging/production that builds/pushes API/worker images to GHCR, applies K8s baseline manifests, runs the migration-gate Job, verifies rollouts, and performs an in-cluster API readiness check; requires GitHub environment secrets and real cluster/services.
 - 2026-12-20: P8.1 infra baseline: added Cloudflare Terraform baseline (DNS records, TLS/HTTPS hardening, managed WAF, auth rate-limit simulate rule) and Kubernetes baseline manifests/HPA for API and worker, plus environment-topology updates for managed services and edge cutover.
 - 2026-12-20: P8.1 container/environment foundation: added a shared Node service Dockerfile used to build API and worker images, root docker build scripts, `.dockerignore`, and an environment topology runbook covering local/staging/production separation, service topology, env matrix, deployment gates, autoscaling, and secrets/access expectations.
 - 2026-12-20: P7.4 compliance controls: added retention-policy storage and APIs including dry-run/apply enforcement for supported resources, workspace audit export with its own audit record, asynchronous workspace export requests with redacted table snapshots, owner-approved workspace deletion requests with deletion receipts and a dependency-aware purge drill, compliance permissions, Control Center visibility, an integration check that all workspace-scoped tables have forced RLS with at least one policy, a health SLO contract, on-call/DR runbooks, and a verified PostgreSQL restore drill.

@@ -4,9 +4,11 @@ These manifests are a deployment baseline for P8.1. They assume images built fro
 
 Before apply:
 - replace `REPLACE_*` values and image tags
-- provide secrets through a secret manager/ExternalSecret in real environments
+- provide secrets through a secret manager/ExternalSecret in real environments (CI deploy expects `KUBE_CONFIG_B64` and a pre-created `adverse-secrets`)
 - set `DATABASE_URL` to a non-superuser role without `BYPASSRLS`
 - run migrations as a controlled release step before rolling workloads
+
+Deploy workflow: `.github/workflows/deploy.yml` builds/pushes `api`/`worker` images to GHCR, applies baseline manifests, runs `adverse-migrate`, then verifies rollout and in-cluster `/health/ready`.
 
 Files:
 - `namespace.yaml` namespace
