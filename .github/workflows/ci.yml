@@ -103,6 +103,16 @@ jobs:
         run: pnpm --filter @adverse/control-center build
       - name: DR script syntax
         run: bash -n infrastructure/scripts/dr-restore-drill.sh
+      - name: Deploy/K8s manifest syntax
+        run: |
+          python3 -m pip install --quiet pyyaml
+          python3 - <<'PY'
+          import glob, yaml
+          yaml.safe_load(open('.github/workflows/deploy.yml').read())
+          for p in sorted(glob.glob('infrastructure/deploy/k8s/*.yaml')):
+              list(yaml.safe_load_all(open(p).read()))
+              print('ok', p)
+          PY
       - name: Dependency audit (high+)
         run: pnpm audit --audit-level=high
         continue-on-error: true
