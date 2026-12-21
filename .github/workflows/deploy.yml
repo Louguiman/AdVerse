@@ -97,6 +97,7 @@ jobs:
         run: |
           kubectl apply -f infrastructure/deploy/k8s/namespace.yaml
           kubectl apply -f infrastructure/deploy/k8s/configmap.yaml
+          kubectl apply -f infrastructure/deploy/k8s/pdb.yaml
           sed "s|ghcr.io/REPLACE_ORG/adverse-api:REPLACE_TAG|${IMAGE_PREFIX}-api:${{ steps.meta.outputs.tag }}|g" infrastructure/deploy/k8s/api.yaml | kubectl apply -f -
           sed "s|ghcr.io/REPLACE_ORG/adverse-worker:REPLACE_TAG|${IMAGE_PREFIX}-worker:${{ steps.meta.outputs.tag }}|g" infrastructure/deploy/k8s/worker.yaml | kubectl apply -f -
       - name: Run migration gate

@@ -1,0 +1,21 @@
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: adverse-api
+  namespace: adverse
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: adverse-api
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: adverse-worker
+  namespace: adverse
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: adverse-worker

@@ -17,5 +17,6 @@ Files:
 - `migrate-job.yaml` controlled migration gate job
 - `api.yaml` API deployment/service + HPA
 - `worker.yaml` worker deployment + HPA
+- `pdb.yaml` PodDisruptionBudgets for API/worker
 
 Publisher runtime/control center deploy manifests are deferred until each app has a production HTTP entrypoint/container contract.
