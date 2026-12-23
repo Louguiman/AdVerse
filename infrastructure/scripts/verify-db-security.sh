@@ -35,6 +35,21 @@ bad="$(run_sql "select count(*) from pg_class c join pg_namespace n on n.oid=c.r
 [ "$bad" = "0" ] || fail "workspace tables missing RLS/force/policy count=$bad"
 echo "OK workspace RLS coverage"
 
+echo "Checking workspace-table leading indexes..."
+missing_indexes="$(run_sql "select count(*) from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='public' and c.relkind='r' and c.relname not in ('typeorm_migrations') and exists(select 1 from information_schema.columns col where col.table_schema='public' and col.table_name=c.relname and col.column_name='workspace_id') and not exists(select 1 from pg_index i where i.indrelid=c.oid and i.indkey[0]=(select attnum from pg_attribute a where a.attrelid=c.oid and a.attname='workspace_id'));" | tr -d '\r')"
+[ "$missing_indexes" = "0" ] || fail "workspace tables missing leading workspace_id index count=$missing_indexes"
+echo "OK workspace leading indexes"
+
+echo "Checking workspace-scoped composite foreign keys..."
+unpaired_fks="$(run_sql "select count(*) from pg_constraint fk join pg_class c on c.oid=fk.conrelid join pg_namespace n on n.oid=c.relnamespace join pg_class r on r.oid=fk.confrelid where n.nspname='public' and fk.contype='f' and exists(select 1 from information_schema.columns where table_schema='public' and table_name=c.relname and column_name='workspace_id') and exists(select 1 from information_schema.columns where table_schema='public' and table_name=r.relname and column_name='workspace_id') and (array_position(fk.conkey, (select attnum from pg_attribute where attrelid=c.oid and attname='workspace_id')) is null or array_position(fk.confkey, (select attnum from pg_attribute where attrelid=r.oid and attname='workspace_id')) is null) and not exists(select 1 from pg_constraint cfk where cfk.conrelid=fk.conrelid and cfk.confrelid=fk.confrelid and cfk.contype='f' and array_position(cfk.conkey, (select attnum from pg_attribute where attrelid=c.oid and attname='workspace_id')) is not null and array_position(cfk.confkey, (select attnum from pg_attribute where attrelid=r.oid and attname='workspace_id')) is not null and fk.conkey[1]=any(cfk.conkey[2:]) and fk.confkey[1]=any(cfk.confkey[2:]));" | tr -d '\r')"
+[ "$unpaired_fks" = "0" ] || fail "workspace-scoped foreign keys without composite counterpart count=$unpaired_fks"
+echo "OK workspace-scoped composite foreign keys"
+
+echo "Checking resolver function privileges..."
+resolver_bad="$(run_sql "select count(*) from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and p.proname in ('resolve_published_asset','resolve_affiliate_link') and (not p.prosecdef or coalesce(array_to_string(p.proconfig, ','), '') not like '%search_path=public%' or has_function_privilege('public', p.oid, 'EXECUTE'));" | tr -d '\r')"
+[ "$resolver_bad" = "0" ] || fail "resolver functions missing security-definer/search_path hardening or exposed to PUBLIC count=$resolver_bad"
+echo "OK resolver function privileges"
+
 echo "Checking current role flags..."
 role_info="$(run_sql "select rolname, rolsuper, rolbypassrls from pg_roles where rolname=current_user;" | tr -d '\r')"
 echo "ROLE $role_info"
@@ -61,7 +76,9 @@ if [ -n "$APP_ROLE" ]; then
   app_role_bypass="$(echo "$app_role_info" | awk -F'|' '{print $3}')"
   [ "$app_role_super" = "f" ] || fail "app role is superuser: $app_role_info"
   [ "$app_role_bypass" = "f" ] || fail "app role has BYPASSRLS: $app_role_info"
-  echo "OK app role is least-privilege"
+  resolver_grants="$(run_sql "select count(*) from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and p.proname in ('resolve_published_asset','resolve_affiliate_link') and not has_function_privilege('${APP_ROLE}', p.oid, 'EXECUTE');" | tr -d '\r')"
+  [ "$resolver_grants" = "0" ] || fail "app role missing resolver execute grants count=$resolver_grants"
+  echo "OK app role is least-privilege with resolver execute grants"
 fi
 
 echo "Tables without workspace_id (review expected):"

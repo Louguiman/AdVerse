@@ -2400,6 +2400,71 @@ assert.equal(activateDraft.status, 400);
       assert.ok(row.policies > 0, row.table_name);
     }
 
+    const missingWorkspaceIndexes = (await appDs.query(`
+      SELECT c.relname AS table_name
+      FROM pg_class c
+      JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE n.nspname = 'public' AND c.relkind = 'r' AND c.relname <> 'typeorm_migrations'
+        AND EXISTS (
+          SELECT 1 FROM information_schema.columns col
+          WHERE col.table_schema = 'public' AND col.table_name = c.relname AND col.column_name = 'workspace_id'
+        )
+        AND NOT EXISTS (
+          SELECT 1 FROM pg_index i
+          WHERE i.indrelid = c.oid
+            AND i.indkey[0] = (SELECT attnum FROM pg_attribute a WHERE a.attrelid = c.oid AND a.attname = 'workspace_id')
+        )
+    `)) as Array<{ table_name: string }>;
+    assert.deepEqual(missingWorkspaceIndexes, []);
+
+    const unpairedWorkspaceForeignKeys = (await appDs.query(`
+      SELECT fk.conname
+      FROM pg_constraint fk
+      JOIN pg_class c ON c.oid = fk.conrelid
+      JOIN pg_namespace n ON n.oid = c.relnamespace
+      JOIN pg_class r ON r.oid = fk.confrelid
+      WHERE n.nspname = 'public' AND fk.contype = 'f'
+        AND EXISTS (
+          SELECT 1 FROM information_schema.columns col
+          WHERE col.table_schema = 'public' AND col.table_name = c.relname AND col.column_name = 'workspace_id'
+        )
+        AND EXISTS (
+          SELECT 1 FROM information_schema.columns col
+          WHERE col.table_schema = 'public' AND col.table_name = r.relname AND col.column_name = 'workspace_id'
+        )
+        AND (
+          array_position(fk.conkey, (SELECT attnum FROM pg_attribute a WHERE a.attrelid = c.oid AND a.attname = 'workspace_id')) IS NULL
+          OR array_position(fk.confkey, (SELECT attnum FROM pg_attribute a WHERE a.attrelid = r.oid AND a.attname = 'workspace_id')) IS NULL
+        )
+        AND NOT EXISTS (
+          SELECT 1 FROM pg_constraint cfk
+          WHERE cfk.conrelid = fk.conrelid AND cfk.confrelid = fk.confrelid AND cfk.contype = 'f'
+            AND array_position(cfk.conkey, (SELECT attnum FROM pg_attribute a WHERE a.attrelid = c.oid AND a.attname = 'workspace_id')) IS NOT NULL
+            AND array_position(cfk.confkey, (SELECT attnum FROM pg_attribute a WHERE a.attrelid = r.oid AND a.attname = 'workspace_id')) IS NOT NULL
+            AND fk.conkey[1] = ANY(cfk.conkey[2:])
+            AND fk.confkey[1] = ANY(cfk.confkey[2:])
+        )
+    `)) as Array<{ conname: string }>;
+    assert.deepEqual(unpairedWorkspaceForeignKeys, []);
+
+    const resolverRows = (await appDs.query(`
+      SELECT p.proname AS name, p.prosecdef AS security_definer,
+        array_to_string(p.proconfig, ',') AS config,
+        has_function_privilege('public', p.oid, 'EXECUTE') AS public_execute,
+        has_function_privilege('adverse_app', p.oid, 'EXECUTE') AS app_execute
+      FROM pg_proc p
+      JOIN pg_namespace n ON n.oid = p.pronamespace
+      WHERE n.nspname = 'public' AND p.proname IN ('resolve_published_asset', 'resolve_affiliate_link')
+      ORDER BY p.proname
+    `)) as Array<{ name: string; security_definer: boolean; config: string; public_execute: boolean; app_execute: boolean }>;
+    assert.equal(resolverRows.length, 2);
+    for (const row of resolverRows) {
+      assert.equal(row.security_definer, true, row.name);
+      assert.ok(row.config.includes('search_path=public'), row.name);
+      assert.equal(row.public_execute, false, row.name);
+      assert.equal(row.app_execute, true, row.name);
+    }
+
     const scaleEntitlement = await req(base, '/api/v1/tenant/plans/scale/entitlements', {
       method: 'POST',
       headers: tenantAuthz,
