@@ -33,7 +33,30 @@ export function renderWorkerMetrics(metrics: WorkerMetrics): string {
 }
 
 export function createWorkerMetricsServer(): Server {
-  return createServer(async (_req, res) => {
+  return createServer(async (req, res) => {
+    const path = (req.url ?? '').split('?')[0];
+    if (path === '/health/live') {
+      res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' });
+      res.end('ok');
+      return;
+    }
+    if (path === '/health/ready') {
+      try {
+        await collectWorkerMetrics();
+        res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' });
+        res.end('ready');
+      } catch (error) {
+        console.error('[health/ready]', error);
+        res.writeHead(503, { 'content-type': 'text/plain; charset=utf-8' });
+        res.end('not ready');
+      }
+      return;
+    }
+    if (path !== '/metrics') {
+      res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
+      res.end('not found');
+      return;
+    }
     try {
       const metrics = await collectWorkerMetrics();
       res.writeHead(200, { 'content-type': 'text/plain; version=0.0.4; charset=utf-8' });

@@ -32,6 +32,18 @@ spec:
                 name: adverse-config
             - secretRef:
                 name: adverse-secrets
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: metrics
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health/live
+              port: metrics
+            initialDelaySeconds: 20
+            periodSeconds: 20
           resources:
             requests:
               cpu: "250m"

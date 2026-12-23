@@ -14,6 +14,7 @@
 - **Overall completion (rough):** 90% (foundation + OI MVP + Asset Factory + Publisher MVP + Agent Runtime foundations + monetization ingestion/webhook/placement/policy/attribution/posting/reconciliation + advertising eligibility/consent/reporting + affiliate programs/links/conversions/commissions/payouts + immutable finance ledger/recognition/cost allocation/profitability + analytics registries/canonical events/ingestion jobs/consent-aware SDK/Postgres aggregates/dashboard feeds/intelligence/experiments and human-approved recommendation decision loop + tenant productization + SaaS billing + developer platform (API keys/webhooks/OpenAPI/SDK/MCP) + compliance retention/audit-export/RLS-verification/data-export/deletion + SLO/on-call/DR drill)
 
 ## Latest Update (2026-12-20)
+- [~] P8.4 worker health probes: added `/health/live`, `/health/ready` (DB-backed), and `/metrics` routing on the worker metrics server, wired K8s readiness/liveness probes, and extended the worker metrics spec.
 - [~] P8.4 graceful API shutdown: SIGTERM/SIGINT now close the Nest application and Redis rate-limit store; added focused shutdown spec and K8s termination grace period.
 - [~] P8.4 graceful worker shutdown: SIGTERM/SIGINT now stop the outbox poll loop and close BullMQ workers/queues, metrics HTTP server, Redis connection, and TypeORM datasource; added focused shutdown spec and K8s termination grace period.
 - [~] P0.4 DB/RLS audit hardening: added migrations `1730000027000` and `1730000028000` for missing leading `workspace_id` indexes, `SECURITY DEFINER` resolver privilege hardening, and composite workspace foreign keys; expanded DB security verification and integration catalog checks to assert all three.
@@ -164,6 +165,7 @@
 
 ## Recent Progress
 
+- 2026-12-20: P8.4 worker health probes: added `/health/live`, `/health/ready`, and `/metrics` routing with K8s readiness/liveness probes and focused spec assertions.
 - 2026-12-20: P8.4 graceful API shutdown: added SIGTERM/SIGINT handling to close Nest app and Redis rate-limit store, plus `test:shutdown` and K8s `terminationGracePeriodSeconds: 45`.
 - 2026-12-20: P8.4 graceful worker shutdown: added SIGTERM/SIGINT handling to close outbox polling, BullMQ workers/queues, metrics server, Redis, and DB; added `test:shutdown` and K8s `terminationGracePeriodSeconds: 45`.
 - 2026-12-20: P0.4 DB/RLS audit hardening: added additive migrations for leading `workspace_id` indexes, `SECURITY DEFINER` resolver privilege hardening, and composite workspace foreign keys; DB security verification and integration catalog checks assert index coverage, composite FK counterparts, and no `PUBLIC` execute on resolver functions.

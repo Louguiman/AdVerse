@@ -47,6 +47,14 @@ async function main() {
     assert.match(text, /adverse_dead_letter_total \d+/);
 
     const address = server.address() as AddressInfo;
+    const live = await fetch(`http://127.0.0.1:${address.port}/health/live`);
+    assert.equal(live.status, 200);
+    assert.equal(await live.text(), 'ok');
+    const ready = await fetch(`http://127.0.0.1:${address.port}/health/ready`);
+    assert.equal(ready.status, 200);
+    assert.equal(await ready.text(), 'ready');
+    const notFound = await fetch(`http://127.0.0.1:${address.port}/unknown`);
+    assert.equal(notFound.status, 404);
     const response = await fetch(`http://127.0.0.1:${address.port}/metrics`);
     assert.equal(response.status, 200);
     assert.match(await response.text(), /adverse_dead_letter_total \d+/);
