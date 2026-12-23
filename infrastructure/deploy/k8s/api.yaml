@@ -13,6 +13,7 @@ spec:
       labels:
         app: adverse-api
     spec:
+      terminationGracePeriodSeconds: 45
       securityContext:
         runAsNonRoot: true
         runAsUser: 1000

@@ -13,6 +13,7 @@ import { InMemoryRateLimitStore } from './common/middleware/rate-limit.store';
 import { RedisRateLimitStore } from './common/middleware/redis-rate-limit.store';
 import type { RateLimitStore } from './common/middleware/rate-limit.store';
 import { HttpExceptionFilter } from './common/filters/http-exception.filter';
+import { registerApiShutdown } from './common/shutdown';
 
 async function bootstrap() {
   const env = getApiEnv();
@@ -56,6 +57,7 @@ async function bootstrap() {
     }),
   );
   await app.listen(env.port);
+  registerApiShutdown(app, rateLimitStore);
   // eslint-disable-next-line no-console
   console.log(`ADVERSE API listening on ${env.port}`);
 }
