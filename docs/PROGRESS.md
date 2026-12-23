@@ -14,6 +14,7 @@
 - **Overall completion (rough):** 90% (foundation + OI MVP + Asset Factory + Publisher MVP + Agent Runtime foundations + monetization ingestion/webhook/placement/policy/attribution/posting/reconciliation + advertising eligibility/consent/reporting + affiliate programs/links/conversions/commissions/payouts + immutable finance ledger/recognition/cost allocation/profitability + analytics registries/canonical events/ingestion jobs/consent-aware SDK/Postgres aggregates/dashboard feeds/intelligence/experiments and human-approved recommendation decision loop + tenant productization + SaaS billing + developer platform (API keys/webhooks/OpenAPI/SDK/MCP) + compliance retention/audit-export/RLS-verification/data-export/deletion + SLO/on-call/DR drill)
 
 ## Latest Update (2026-12-20)
+- [~] P0.2 full DB role suite: `provision-db-roles.sh` now provisions least-privilege `migrator`, `app`, `worker`, `readonly`, and `publisher_resolver` roles, and DB security verification asserts role flags and distinct grants; CI and environment docs updated.
 - [~] P8.4 API readiness dependency checks: `/api/v1/health/ready` now runs registered dependency probes (Redis ping when `RATE_LIMIT_BACKEND=redis`) and returns 503 on failure; added focused readiness spec.
 - [~] P8.4 worker health probes: added `/health/live`, `/health/ready` (DB-backed), and `/metrics` routing on the worker metrics server, wired K8s readiness/liveness probes, and extended the worker metrics spec.
 - [~] P8.4 graceful API shutdown: SIGTERM/SIGINT now close the Nest application and Redis rate-limit store; added focused shutdown spec and K8s termination grace period.
@@ -166,6 +167,7 @@
 
 ## Recent Progress
 
+- 2026-12-20: P0.2 full DB role suite: added `adverse_migrator`, `adverse_worker`, `adverse_readonly`, and `adverse_publisher_resolver` provisioning alongside `adverse_app`, role-specific grant verification, CI coverage, and password-login checks with special characters.
 - 2026-12-20: P8.4 API readiness dependency checks: registered Redis readiness ping for Redis-backed rate limiting, updated `/api/v1/health/ready` to return 503 when dependencies fail, and added `test:readiness`.
 - 2026-12-20: P8.4 worker health probes: added `/health/live`, `/health/ready`, and `/metrics` routing with K8s readiness/liveness probes and focused spec assertions.
 - 2026-12-20: P8.4 graceful API shutdown: added SIGTERM/SIGINT handling to close Nest app and Redis rate-limit store, plus `test:shutdown` and K8s `terminationGracePeriodSeconds: 45`.

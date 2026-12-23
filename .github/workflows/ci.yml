@@ -83,12 +83,12 @@ jobs:
           DATABASE_URL: postgresql://adverse:change-me@127.0.0.1:5432/adverse
         run: |
           sudo apt-get update && sudo apt-get install -y postgresql-client
-          APP_ROLE=adverse_app infrastructure/scripts/provision-db-roles.sh
+          ROLE_SET=all APP_ROLE=adverse_app infrastructure/scripts/provision-db-roles.sh
       - name: DB security verification
         env:
           DATABASE_URL: postgresql://adverse:change-me@127.0.0.1:5432/adverse
         run: |
-          STRICT_ROLE=false APP_ROLE=adverse_app infrastructure/scripts/verify-db-security.sh
+          STRICT_ROLE=false ROLE_SET=all APP_ROLE=adverse_app infrastructure/scripts/verify-db-security.sh
       - name: Worker env tests
         run: pnpm --filter @adverse/worker test:env
       - name: Worker metrics tests
@@ -140,6 +140,7 @@ jobs:
       - name: DR script syntax
         run: |
           bash -n infrastructure/scripts/dr-restore-drill.sh
+          bash -n infrastructure/scripts/provision-db-roles.sh
           bash -n infrastructure/scripts/verify-db-security.sh
       - name: Deploy/K8s manifest syntax
         run: |

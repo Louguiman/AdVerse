@@ -66,9 +66,9 @@ Use `.env.example` as the key catalogue. Add new required variables to API valid
 
 - Store secrets in the deployment secret manager, not in images or repository files.
 - Use workload identity or short-lived credentials for cloud services where available.
-- Provision the least-privilege application role with `infrastructure/scripts/provision-db-roles.sh`; it creates `adverse_app` without superuser/`BYPASSRLS` and grants CRUD on application tables plus usage on sequences/functions.
-- Set `APP_ROLE_PASSWORD` from the secret manager when the role needs password login, or provision login credentials outside this script.
-- Verify DB role/RLS before deploy: `infrastructure/scripts/verify-db-security.sh` (set `STRICT_ROLE=true APP_ROLE=adverse_app` in staging/production).
+- Provision the least-privilege DB role suite with `infrastructure/scripts/provision-db-roles.sh` (`ROLE_SET=all`): `adverse_migrator` (DDL/schema creation), `adverse_app` (CRUD/sequences/functions), `adverse_worker` (CRUD/sequences/functions), `adverse_readonly` (SELECT only), and `adverse_publisher_resolver` (resolver function `EXECUTE` only, no table grants). All roles are `NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS`; `ROLE_SET=app` provisions only `adverse_app`.
+- Set `*_ROLE_PASSWORD` from the secret manager when roles need password login, or provision login credentials outside this script; passwords are passed via stdin with dollar quoting and never appear in argv.
+- Verify DB role/RLS before deploy: `infrastructure/scripts/verify-db-security.sh` (set `STRICT_ROLE=true ROLE_SET=all APP_ROLE=adverse_app` in staging/production).
 - Set `RATE_LIMIT_BACKEND=redis` for multi-replica deployments; the default is in-memory for local/dev and production defaults to Redis when the variable is omitted.
 - `X-Forwarded-For` is used for rate-limit keys only when `TRUST_PROXY=true`; otherwise the socket/client IP is used to prevent header spoofing.
 - The Redis-backed limiter fails closed with HTTP 503 if the shared store is unavailable.
