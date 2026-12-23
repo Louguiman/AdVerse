@@ -93,6 +93,8 @@ jobs:
         run: pnpm --filter @adverse/worker test:env
       - name: Worker metrics tests
         run: pnpm --filter @adverse/worker test:metrics
+      - name: Worker shutdown tests
+        run: pnpm --filter @adverse/worker test:shutdown
       - name: Worker provider tests
         run: pnpm --filter @adverse/worker test:provider
       - name: Worker outbox tests

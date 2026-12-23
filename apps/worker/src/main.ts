@@ -19,6 +19,7 @@ import { reconcileStuckEvents } from './outbox-reconciler';
 import { expireDueApprovals } from './approval-timeout';
 import { getWorkerEnv } from './env';
 import { createWorkerMetricsServer } from './metrics';
+import { createWorkerShutdown } from './shutdown';
 
 type OutboxRow = {
   id: string;
@@ -200,32 +201,59 @@ async function main() {
     });
   }
 
+  let stopping = false;
+  const shutdown = createWorkerShutdown({
+    metricsServer,
+    workers,
+    queues: Object.values(queues),
+    connection,
+    dataSource: AppDataSource,
+  });
+  const handleSignal = (signal: string) => {
+    if (stopping) return;
+    stopping = true;
+    console.log(`[worker] ${signal} received, shutting down`);
+  };
+  process.once('SIGTERM', handleSignal);
+  process.once('SIGINT', handleSignal);
+
   console.log('ADVERSE worker started (outbox -> bullmq, multi-queue)');
 
   const intervalMs = env.outboxPollMs;
   const reconcileMs = env.outboxReconcileMs;
   const staleAfterMs = env.outboxStaleAfterMs;
   const approvalTimeoutMs = env.approvalTimeoutSweepMs;
+  const sleepOrStop = async (ms: number) => {
+    const step = Math.min(200, ms);
+    for (let waited = 0; waited < ms && !stopping; waited += step) {
+      await new Promise((r) => setTimeout(r, Math.min(step, ms - waited)));
+    }
+  };
   let lastReconcileAt = 0;
   let lastApprovalSweepAt = 0;
-  for (;;) {
-    try {
-      const published = await publishBatch(queues);
-      if (published === 0) await new Promise((r) => setTimeout(r, intervalMs));
-      if (Date.now() - lastReconcileAt >= reconcileMs) {
-        const result = await reconcileStuckEvents(queues, { staleAfterMs, limit: 50 });
-        if (result.scanned > 0) console.log('[outbox] reconciled', result);
-        lastReconcileAt = Date.now();
+  try {
+    while (!stopping) {
+      try {
+        const published = await publishBatch(queues);
+        if (published === 0) await sleepOrStop(intervalMs);
+        if (stopping) break;
+        if (Date.now() - lastReconcileAt >= reconcileMs) {
+          const result = await reconcileStuckEvents(queues, { staleAfterMs, limit: 50 });
+          if (result.scanned > 0) console.log('[outbox] reconciled', result);
+          lastReconcileAt = Date.now();
+        }
+        if (Date.now() - lastApprovalSweepAt >= approvalTimeoutMs) {
+          const result = await expireDueApprovals({ limit: 50 });
+          if (result.expired > 0) console.log('[approvals] expired', result);
+          lastApprovalSweepAt = Date.now();
+        }
+      } catch (err) {
+        console.error('[worker] loop error', err);
+        await sleepOrStop(intervalMs);
       }
-      if (Date.now() - lastApprovalSweepAt >= approvalTimeoutMs) {
-        const result = await expireDueApprovals({ limit: 50 });
-        if (result.expired > 0) console.log('[approvals] expired', result);
-        lastApprovalSweepAt = Date.now();
-      }
-    } catch (err) {
-      console.error('[worker] loop error', err);
-      await new Promise((r) => setTimeout(r, intervalMs));
     }
+  } finally {
+    await shutdown();
   }
 }
 
