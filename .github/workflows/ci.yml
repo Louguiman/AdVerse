@@ -127,6 +127,8 @@ jobs:
         run: pnpm --filter @adverse/api test:rate-limit
       - name: API shutdown tests
         run: pnpm --filter @adverse/api test:shutdown
+      - name: API readiness tests
+        run: pnpm --filter @adverse/api test:readiness
       - name: Integration tests
         run: pnpm --filter @adverse/api test:integration
       - name: Publisher build

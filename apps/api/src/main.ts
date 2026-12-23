@@ -14,6 +14,7 @@ import { RedisRateLimitStore } from './common/middleware/redis-rate-limit.store'
 import type { RateLimitStore } from './common/middleware/rate-limit.store';
 import { HttpExceptionFilter } from './common/filters/http-exception.filter';
 import { registerApiShutdown } from './common/shutdown';
+import { registerReadinessCheck } from './modules/health/readiness';
 
 async function bootstrap() {
   const env = getApiEnv();
@@ -45,6 +46,7 @@ async function bootstrap() {
   const rateLimitStore: RateLimitStore = env.rateLimitBackend === 'redis'
     ? new RedisRateLimitStore(env.redisUrl)
     : new InMemoryRateLimitStore();
+  if (rateLimitStore.ping) registerReadinessCheck(() => rateLimitStore.ping!());
   const rateLimitMiddleware = new RateLimitMiddleware(rateLimitStore);
   app.use(rateLimitMiddleware.use.bind(rateLimitMiddleware));
   app.use(new RequestLoggerMiddleware().use.bind(new RequestLoggerMiddleware()));

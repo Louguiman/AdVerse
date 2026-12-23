@@ -5,6 +5,7 @@ export interface RateLimitDecision {
 
 export interface RateLimitStore {
   take(key: string, windowMs: number): Promise<RateLimitDecision>;
+  ping?(): Promise<void>;
   close?(): Promise<void>;
 }
 

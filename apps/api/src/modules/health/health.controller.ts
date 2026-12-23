@@ -1,5 +1,6 @@
-import { Controller, Get } from '@nestjs/common';
+import { Controller, Get, ServiceUnavailableException } from '@nestjs/common';
 import { DataSource } from 'typeorm';
+import { runReadinessChecks } from './readiness';
 
 @Controller()
 export class HealthController {
@@ -33,7 +34,12 @@ export class HealthController {
 
   @Get('health/ready')
   async ready() {
-    await this.dataSource.query('SELECT 1');
+    try {
+      await this.dataSource.query('SELECT 1');
+      await runReadinessChecks();
+    } catch {
+      throw new ServiceUnavailableException('dependency not ready');
+    }
     return { status: 'ready', service: 'adverse-api' };
   }
 }

@@ -26,6 +26,11 @@ export class RedisRateLimitStore implements RateLimitStore {
     return { count, resetAt: (window + 1) * windowMs };
   }
 
+  async ping(): Promise<void> {
+    await this.connect();
+    await this.redis.ping();
+  }
+
   async close(): Promise<void> {
     if (this.connection) await this.connection.catch(() => undefined);
     await this.redis.quit();

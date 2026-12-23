@@ -14,6 +14,7 @@
     "test:rate-limit": "ts-node --transpile-only src/common/middleware/rate-limit.middleware.spec.ts",
     "test:rate-limit-store": "ts-node --transpile-only src/common/middleware/redis-rate-limit.store.spec.ts",
     "test:shutdown": "ts-node --transpile-only src/common/shutdown.spec.ts",
+    "test:readiness": "ts-node --transpile-only src/modules/health/readiness.spec.ts",
     "test:integration": "ts-node --transpile-only src/integration.spec.ts"
   },
   "dependencies": {
