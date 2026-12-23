@@ -53,6 +53,7 @@ export interface ApiEnv {
   authRateLimitMax: number;
   rateLimitBackend: RateLimitBackend;
   redisUrl: string;
+  idempotencyTtlSeconds: number;
 }
 
 let cached: ApiEnv | null = null;
@@ -92,6 +93,7 @@ export function getApiEnv(): ApiEnv {
     authRateLimitMax: optionalPositiveInt('AUTH_RATE_LIMIT_MAX', 30),
     rateLimitBackend: rateLimitBackendValue,
     redisUrl,
+    idempotencyTtlSeconds: optionalPositiveInt('IDEMPOTENCY_TTL_SECONDS', 86_400),
   };
   return cached;
 }

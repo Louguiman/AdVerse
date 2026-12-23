@@ -20,6 +20,15 @@ export const developerOpenApiDocument = {
   servers: [{ url: '/api/v1' }],
   security: [{ bearerAuth: [] }, { apiKeyAuth: [] }],
   components: {
+    parameters: {
+      IdempotencyKey: {
+        name: 'Idempotency-Key',
+        in: 'header',
+        required: false,
+        description: 'Optional 1–128 character key for safe replay of successful workspace POST responses; payload mismatch returns 409.',
+        schema: { type: 'string', pattern: '^[A-Za-z0-9._:-]{1,128}$' },
+      },
+    },
     securitySchemes: {
       bearerAuth: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' },
       apiKeyAuth: { type: 'apiKey', in: 'header', name: 'x-api-key' },
@@ -51,13 +60,21 @@ export const developerOpenApiDocument = {
       post: {
         summary: 'Revoke API key',
         security: [{ bearerAuth: [] }, { apiKeyAuth: [] }],
-        parameters: [{ name: 'apiKeyId', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
+        parameters: [
+          { name: 'apiKeyId', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } },
+          { $ref: '#/components/parameters/IdempotencyKey' },
+        ],
         responses: { '201': { description: 'Revoked API key' } },
       },
     },
     '/developer/webhooks': {
       get: { summary: 'List webhook endpoints', security: [{ bearerAuth: [] }, { apiKeyAuth: [] }], responses: { '200': { description: 'Webhook endpoints' } } },
-      post: { summary: 'Create webhook endpoint', security: [{ bearerAuth: [] }, { apiKeyAuth: [] }], responses: { '201': { description: 'Webhook endpoint' } } },
+      post: {
+        summary: 'Create webhook endpoint',
+        security: [{ bearerAuth: [] }, { apiKeyAuth: [] }],
+        parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }],
+        responses: { '201': { description: 'Webhook endpoint' } },
+      },
     },
     '/developer/webhooks/{webhookId}': {
       patch: {
@@ -71,7 +88,10 @@ export const developerOpenApiDocument = {
       post: {
         summary: 'Queue a test webhook delivery',
         security: [{ bearerAuth: [] }, { apiKeyAuth: [] }],
-        parameters: [{ name: 'webhookId', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
+        parameters: [
+          { name: 'webhookId', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } },
+          { $ref: '#/components/parameters/IdempotencyKey' },
+        ],
         responses: { '201': { description: 'Queued webhook delivery' } },
       },
     },
@@ -82,7 +102,10 @@ export const developerOpenApiDocument = {
       post: {
         summary: 'Redeliver a webhook',
         security: [{ bearerAuth: [] }, { apiKeyAuth: [] }],
-        parameters: [{ name: 'deliveryId', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
+        parameters: [
+          { name: 'deliveryId', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } },
+          { $ref: '#/components/parameters/IdempotencyKey' },
+        ],
         responses: { '201': { description: 'New webhook delivery' } },
       },
     },

@@ -72,4 +72,5 @@ Use `.env.example` as the key catalogue. Add new required variables to API valid
 - Set `RATE_LIMIT_BACKEND=redis` for multi-replica deployments; the default is in-memory for local/dev and production defaults to Redis when the variable is omitted.
 - `X-Forwarded-For` is used for rate-limit keys only when `TRUST_PROXY=true`; otherwise the socket/client IP is used to prevent header spoofing.
 - The Redis-backed limiter fails closed with HTTP 503 if the shared store is unavailable.
+- Authenticated workspace `POST` requests may send `Idempotency-Key` (1–128 chars from `[A-Za-z0-9._:-]`); successful responses are cached in workspace-isolated `idempotency_records` for `IDEMPOTENCY_TTL_SECONDS` (default `86400`), replayed with `x-idempotent-replay: true`, and rejected with 409 when the same key is reused with a different payload. Failed responses are not cached; secret-returning `/developer/api-keys` responses are not cached.
 - Break-glass database access is audited and time-limited.

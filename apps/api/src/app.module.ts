@@ -1,5 +1,5 @@
 import { Module } from '@nestjs/common';
-import { APP_GUARD } from '@nestjs/core';
+import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AppDataSource } from '@adverse/database';
 import { HealthModule } from './modules/health/health.module';
@@ -29,6 +29,7 @@ import { BillingModule } from './modules/billing/billing.module';
 import { DeveloperModule } from './modules/developer/developer.module';
 import { ComplianceModule } from './modules/compliance/compliance.module';
 import { TenantRateLimitGuard } from './common/guards/tenant-rate-limit.guard';
+import { IdempotencyInterceptor } from './common/interceptors/idempotency.interceptor';
 import { getApiEnv } from './config/env';
 
 @Module({
@@ -69,6 +70,9 @@ import { getApiEnv } from './config/env';
     DeveloperModule,
     ComplianceModule,
   ],
-  providers: [{ provide: APP_GUARD, useClass: TenantRateLimitGuard }],
+  providers: [
+    { provide: APP_GUARD, useClass: TenantRateLimitGuard },
+    { provide: APP_INTERCEPTOR, useClass: IdempotencyInterceptor },
+  ],
 })
 export class AppModule {}

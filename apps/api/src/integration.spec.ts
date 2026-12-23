@@ -132,6 +132,23 @@ async function main() {
     assert.equal(portfolio.status, 201);
     const portfolioBody = portfolio.body as { id: string };
 
+    const idemKey = `it-idem-${randomUUID()}`;
+    const idemBody = JSON.stringify({ name: 'Idempotent Portfolio', slug: `it-idem-${Date.now()}`, description: 'first' });
+    const idemHeaders = { 'content-type': 'application/json', ...authz, 'Idempotency-Key': idemKey };
+    const idemFirst = await fetch(`${base}/api/v1/portfolios`, { method: 'POST', headers: idemHeaders, body: idemBody });
+    assert.equal(idemFirst.status, 201);
+    const idemFirstBody = await idemFirst.json();
+    const idemReplay = await fetch(`${base}/api/v1/portfolios`, { method: 'POST', headers: idemHeaders, body: idemBody });
+    assert.equal(idemReplay.status, 201);
+    assert.equal(idemReplay.headers.get('x-idempotent-replay'), 'true');
+    assert.deepEqual(await idemReplay.json(), idemFirstBody);
+    const idemConflict = await fetch(`${base}/api/v1/portfolios`, {
+      method: 'POST',
+      headers: idemHeaders,
+      body: JSON.stringify({ name: 'Idempotent Portfolio', slug: `it-idem-${Date.now()}`, description: 'different' }),
+    });
+    assert.equal(idemConflict.status, 409);
+
     const portfolios = await req(base, '/api/v1/portfolios', { headers: authz });
     assert.equal(portfolios.status, 200);
     assert.ok(Array.isArray(portfolios.body));
