@@ -113,6 +113,15 @@ jobs:
           pnpm --filter @adverse/worker test:billing
           pnpm --filter @adverse/worker test:developer
           pnpm --filter @adverse/worker test:compliance
+      - name: Worker reconciliation/backfill specs
+        env:
+          DATABASE_URL: postgresql://adverse:change-me@127.0.0.1:5432/adverse
+        run: |
+          pnpm --filter @adverse/worker test:usage
+          pnpm --filter @adverse/worker test:approval-timeout
+          pnpm --filter @adverse/worker test:memory-embedding-backfill
+          pnpm --filter @adverse/worker test:usage-cost-backfill
+          pnpm --filter @adverse/worker test:duplicate-usage-cleanup
       - name: AI Gateway tests
         run: pnpm --filter @adverse/ai-gateway test
       - name: Agent graph tests
