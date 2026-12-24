@@ -42,7 +42,7 @@
     "@adverse/database": "workspace:*",
     "@adverse/secrets": "workspace:*",
     "@langchain/langgraph": "^1.8.0",
-    "bullmq": "^5.34.8",
+    "bullmq": "^6.9.0",
     "dotenv": "^16.4.7",
     "ioredis": "^5.4.2",
     "pg": "^8.13.1",
