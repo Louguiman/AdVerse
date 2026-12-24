@@ -1,4 +1,6 @@
-import { Body, Controller, Get, Param, ParseEnumPipe, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, ParseEnumPipe, Post, Query, Res, UseGuards } from '@nestjs/common';
+import type { Response } from 'express';
+import { resolvePagination, setPaginationHeaders } from '../../common/pagination/pagination';
 import {
   AnalyticsEventStatus,
   AnalyticsIngestionJobStatus,
@@ -16,6 +18,7 @@ import type { AuthUser } from '../../common/decorators/current-user.decorator';
 import { RequirePermissions } from '../../common/decorators/require-permissions.decorator';
 import { PERMISSIONS } from '../../common/authz/permissions';
 import { AnalyticsAggregateQueryDto } from './dto/analytics-aggregate-query.dto';
+import { ListIngestionJobsDto } from './dto/list-ingestion-jobs.dto';
 import { CollectAnalyticsEventsDto } from './dto/collect-analytics-events.dto';
 import { CreateAnalyticsMetricDefinitionDto } from './dto/create-analytics-metric-definition.dto';
 import { CreateAnalyticsSourceDto } from './dto/create-analytics-source.dto';
@@ -112,8 +115,14 @@ export class AnalyticsController {
 
   @Get('ingestion-jobs')
   @RequirePermissions(PERMISSIONS.ANALYTICS_READ)
-  listIngestionJobs(@WorkspaceId() ws: string, @Query('status', new ParseEnumPipe(AnalyticsIngestionJobStatus, { optional: true })) status?: AnalyticsIngestionJobStatus) {
-    return this.analytics.listIngestionJobs(ws, status);
+  async listIngestionJobs(@WorkspaceId() ws: string, @Query() dto: ListIngestionJobsDto, @Res({ passthrough: true }) res: Response) {
+    const pagination = resolvePagination(dto, {
+      allowedSort: { requestedAt: 'requestedAt', status: 'status' },
+      defaultSort: 'requestedAt',
+    });
+    const [rows, total] = await this.analytics.listIngestionJobs(ws, dto.status, pagination);
+    setPaginationHeaders(res, total, pagination);
+    return rows;
   }
 
   @Get('ingestion-jobs/:jobId')

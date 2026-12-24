@@ -1,4 +1,6 @@
-import { Body, Controller, Get, Param, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, Query, Res, UseGuards } from '@nestjs/common';
+import type { Response } from 'express';
+import { resolvePagination, setPaginationHeaders } from '../../common/pagination/pagination';
 import { AgentMemoryService } from './agent-memory.service';
 import { AgentRegistryEnabledGuard } from '../../common/guards/agent-registry-enabled.guard';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
@@ -29,8 +31,14 @@ export class AgentMemoryController {
 
   @Get('items')
   @RequirePermissions(PERMISSIONS.AGENTS_READ)
-  listItems(@WorkspaceId() workspaceId: string, @Query() query: ListAgentMemoryDto) {
-    return this.memory.listItems(workspaceId, query);
+  async listItems(@WorkspaceId() workspaceId: string, @Query() query: ListAgentMemoryDto, @Res({ passthrough: true }) res: Response) {
+    const pagination = resolvePagination(query, {
+      allowedSort: { createdAt: 'createdAt', updatedAt: 'updatedAt', key: 'key' },
+      defaultSort: 'createdAt',
+    });
+    const [rows, total] = await this.memory.listItems(workspaceId, query, pagination);
+    setPaginationHeaders(res, total, pagination);
+    return rows;
   }
 
   @Get('items/:itemId')

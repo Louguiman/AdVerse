@@ -27,7 +27,15 @@ async function bootstrap() {
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Authorization', 'Content-Type', 'X-Workspace-Id', 'X-Request-Id', 'Idempotency-Key'],
-    exposedHeaders: ['x-request-id', 'x-idempotent-replay'],
+    exposedHeaders: [
+      'x-request-id',
+      'x-idempotent-replay',
+      'x-total-count',
+      'x-limit',
+      'x-offset',
+      'x-has-more',
+      'x-next-offset',
+    ],
     maxAge: 86400,
   });
   app.use((_req: Request, res: Response, next: NextFunction) => {

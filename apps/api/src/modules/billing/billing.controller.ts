@@ -1,4 +1,6 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query, Res, UseGuards } from '@nestjs/common';
+import type { Response } from 'express';
+import { resolvePagination, setPaginationHeaders } from '../../common/pagination/pagination';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { WorkspaceGuard } from '../../common/guards/workspace.guard';
 import { PermissionsGuard } from '../../common/guards/permissions.guard';
@@ -47,8 +49,14 @@ export class BillingController {
 
   @Get('invoices')
   @RequirePermissions(PERMISSIONS.BILLING_READ)
-  listInvoices(@WorkspaceId() ws: string, @CurrentUser() user: AuthUser, @Query() dto: ListBillingInvoicesDto) {
-    return this.billing.listInvoices(ws, user.userId, dto);
+  async listInvoices(@WorkspaceId() ws: string, @CurrentUser() user: AuthUser, @Query() dto: ListBillingInvoicesDto, @Res({ passthrough: true }) res: Response) {
+    const pagination = resolvePagination(dto, {
+      allowedSort: { createdAt: 'createdAt', status: 'status' },
+      defaultSort: 'createdAt',
+    });
+    const [rows, total] = await this.billing.listInvoices(ws, user.userId, dto, pagination);
+    setPaginationHeaders(res, total, pagination);
+    return rows;
   }
 
   @Post('invoices')

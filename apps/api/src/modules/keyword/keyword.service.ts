@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { Keyword, KeywordMetric, OutboxEvent, withWorkspaceContext } from '@adverse/database';
+import { findOptionsForPagination, type ResolvedPagination } from '../../common/pagination/pagination';
 import { CreateKeywordDto } from './dto/create-keyword.dto';
 import { CreateKeywordMetricDto } from './dto/create-keyword-metric.dto';
 import { ImportKeywordsDto } from './dto/import-keywords.dto';
@@ -8,7 +9,12 @@ import { ImportKeywordsDto } from './dto/import-keywords.dto';
 @Injectable()
 export class KeywordService {
   constructor(private readonly dataSource: DataSource) {}
-  list(workspaceId: string) { return withWorkspaceContext(this.dataSource, { workspaceId }, (m) => m.getRepository(Keyword).find({ order: { createdAt: 'DESC' }, take: 500 })); }
+  list(workspaceId: string, pagination: ResolvedPagination) {
+    return withWorkspaceContext(this.dataSource, { workspaceId }, (m) => m.getRepository(Keyword).findAndCount({
+      where: { workspaceId },
+      ...findOptionsForPagination(pagination),
+    }));
+  }
   create(workspaceId: string, dto: CreateKeywordDto) {
     return withWorkspaceContext(this.dataSource, { workspaceId }, (m) => m.getRepository(Keyword).save({ workspaceId, topicId: dto.topicId ?? null, term: dto.term, language: dto.language ?? 'en', country: dto.country ?? 'US', intent: dto.intent ?? null }));
   }

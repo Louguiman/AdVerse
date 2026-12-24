@@ -28,6 +28,33 @@ export const developerOpenApiDocument = {
         description: 'Optional 1–128 character key for safe replay of successful workspace POST responses; payload mismatch returns 409.',
         schema: { type: 'string', pattern: '^[A-Za-z0-9._:-]{1,128}$' },
       },
+      Limit: {
+        name: 'limit',
+        in: 'query',
+        required: false,
+        description: 'Page size (1–100, default 50).',
+        schema: { type: 'integer', minimum: 1, maximum: 100, default: 50 },
+      },
+      Offset: {
+        name: 'offset',
+        in: 'query',
+        required: false,
+        description: 'Zero-based offset (default 0).',
+        schema: { type: 'integer', minimum: 0, default: 0 },
+      },
+      Sort: {
+        name: 'sort',
+        in: 'query',
+        required: false,
+        description: 'Endpoint-specific sort field identifier.',
+        schema: { type: 'string', pattern: '^[A-Za-z][A-Za-z0-9_]*$', maxLength: 64 },
+      },
+      Order: {
+        name: 'order',
+        in: 'query',
+        required: false,
+        schema: { type: 'string', enum: ['asc', 'desc'], default: 'desc' },
+      },
     },
     securitySchemes: {
       bearerAuth: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' },
@@ -96,7 +123,17 @@ export const developerOpenApiDocument = {
       },
     },
     '/developer/webhook-deliveries': {
-      get: { summary: 'List webhook deliveries', security: [{ bearerAuth: [] }, { apiKeyAuth: [] }], responses: { '200': { description: 'Webhook deliveries' } } },
+      get: {
+        summary: 'List webhook deliveries',
+        security: [{ bearerAuth: [] }, { apiKeyAuth: [] }],
+        parameters: [
+          { $ref: '#/components/parameters/Limit' },
+          { $ref: '#/components/parameters/Offset' },
+          { $ref: '#/components/parameters/Sort' },
+          { $ref: '#/components/parameters/Order' },
+        ],
+        responses: { '200': { description: 'Webhook deliveries; pagination metadata in x-total-count, x-limit, x-offset, x-has-more, x-next-offset headers' } },
+      },
     },
     '/developer/webhook-deliveries/{deliveryId}/redeliver': {
       post: {

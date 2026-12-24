@@ -23,6 +23,7 @@ import {
   OutboxEvent,
   withWorkspaceContext,
 } from '@adverse/database';
+import { findOptionsForPagination, type ResolvedPagination } from '../../common/pagination/pagination';
 import { AnalyticsAggregateQueryDto } from './dto/analytics-aggregate-query.dto';
 import { CollectAnalyticsEventsDto } from './dto/collect-analytics-events.dto';
 import { CreateAnalyticsConnectionDto } from './dto/create-analytics-connection.dto';
@@ -339,9 +340,12 @@ export class AnalyticsService {
     });
   }
 
-  listIngestionJobs(workspaceId: string, status?: AnalyticsIngestionJobStatus) {
+  listIngestionJobs(workspaceId: string, status: AnalyticsIngestionJobStatus | undefined, pagination: ResolvedPagination) {
     return withWorkspaceContext(this.dataSource, { workspaceId }, (m) =>
-      m.getRepository(AnalyticsIngestionJob).find({ where: { workspaceId, ...(status ? { status } : {}) } as any, order: { requestedAt: 'DESC' } }),
+      m.getRepository(AnalyticsIngestionJob).findAndCount({
+        where: { workspaceId, ...(status ? { status } : {}) } as any,
+        ...findOptionsForPagination(pagination),
+      }),
     );
   }
 

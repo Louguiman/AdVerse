@@ -6,6 +6,7 @@ import { CreateCompetitorObservationDto } from './dto/create-competitor-observat
 import { CreateLaunchProposalDto } from './dto/create-launch-proposal.dto';
 import { CreateEvidenceDto } from './dto/create-evidence.dto';
 import { CreateReviewDto } from './dto/create-review.dto';
+import { findOptionsForPagination, type ResolvedPagination } from '../../common/pagination/pagination';
 import { CreateOpportunityDto } from './dto/create-opportunity.dto';
 import { ScoreOpportunityDto } from './dto/score-opportunity.dto';
 import { LaunchOpportunityDto } from './dto/launch-opportunity.dto';
@@ -18,10 +19,13 @@ function n(v: number): string {
 export class OpportunityService {
   constructor(private readonly dataSource: DataSource) {}
 
-  async list(workspaceId: string) {
+  async list(workspaceId: string, pagination: ResolvedPagination) {
     if (!workspaceId) throw new BadRequestException('x-workspace-id is required');
     return withWorkspaceContext(this.dataSource, { workspaceId }, async (manager) => {
-      return manager.getRepository(Opportunity).find({ order: { createdAt: 'DESC' } });
+      return manager.getRepository(Opportunity).findAndCount({
+        where: { workspaceId },
+        ...findOptionsForPagination(pagination),
+      });
     });
   }
 

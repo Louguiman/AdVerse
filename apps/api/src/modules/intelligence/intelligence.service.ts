@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { AuditLog, IntelligenceJob, Opportunity, OutboxEvent, SignalSource, withWorkspaceContext } from '@adverse/database';
+import type { ResolvedPagination } from '../../common/pagination/pagination';
 import { CollectSignalsDto } from './dto/collect-signals.dto';
 import { EvaluateOpportunityDto } from './dto/evaluate-opportunity.dto';
 
@@ -99,17 +100,21 @@ export class IntelligenceService {
     return value;
   }
 
-  async listDeadLetters(workspaceId: string, limit = 100) {
+  async listDeadLetters(workspaceId: string, pagination: ResolvedPagination) {
     return withWorkspaceContext(this.dataSource, { workspaceId }, async (m) => {
-      const lim = Math.min(Math.max(limit, 1), 500);
-      return m.query(
+      const total = Number((await m.query(
+        'SELECT COUNT(*)::text AS total FROM outbox_events WHERE workspace_id = $1 AND dead_lettered_at IS NOT NULL',
+        [workspaceId],
+      ))[0].total);
+      const rows = await m.query(
         `SELECT id, event_type, aggregate_type, aggregate_id, attempts, last_error, dead_letter_reason, dead_lettered_at, created_at
            FROM outbox_events
           WHERE workspace_id = $1 AND dead_lettered_at IS NOT NULL
-          ORDER BY dead_lettered_at DESC
-          LIMIT $2`,
-        [workspaceId, lim],
+          ORDER BY ${pagination.sort} ${pagination.order}
+          LIMIT $2 OFFSET $3`,
+        [workspaceId, pagination.limit, pagination.offset],
       );
+      return [rows, total] as const;
     });
   }
 

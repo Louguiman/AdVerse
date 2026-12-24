@@ -16,6 +16,7 @@ import {
   withWorkspaceContext,
 } from '@adverse/database';
 import { assessUntrustedText } from '@adverse/agent-policy';
+import { findOptionsForPagination, type ResolvedPagination } from '../../common/pagination/pagination';
 import { CreateAgentMemoryItemDto } from './dto/create-agent-memory-item.dto';
 import { CreateAgentMemoryVersionDto } from './dto/create-agent-memory-version.dto';
 import { ListAgentMemoryAccessDto } from './dto/list-agent-memory-access.dto';
@@ -157,7 +158,7 @@ export class AgentMemoryService {
     });
   }
 
-  async listItems(workspaceId: string, query: ListAgentMemoryDto) {
+  async listItems(workspaceId: string, query: ListAgentMemoryDto, pagination: ResolvedPagination) {
     return withWorkspaceContext(this.dataSource, { workspaceId }, (manager) => {
       const where: FindOptionsWhere<AgentMemoryItem> = { workspaceId, deletedAt: IsNull() };
       if (query.key) where.key = query.key;
@@ -165,10 +166,9 @@ export class AgentMemoryService {
       if (query.sensitivity) where.sensitivity = query.sensitivity;
       if (query.assetType) where.assetType = query.assetType;
       if (query.assetId) where.assetId = query.assetId;
-      return manager.getRepository(AgentMemoryItem).find({
+      return manager.getRepository(AgentMemoryItem).findAndCount({
         where,
-        order: { createdAt: 'DESC' },
-        take: query.limit ?? 50,
+        ...findOptionsForPagination(pagination),
       });
     });
   }

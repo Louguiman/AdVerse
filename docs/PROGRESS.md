@@ -1,6 +1,6 @@
 # ADVERSE — Progress Tracker
 
-**Last updated:** 2026-12-20
+**Last updated:** 2026-12-24
 **Source of truth:** `docs/IMPLEMENTATION_PLAN.md` (follow in order).
 
 ## Status Legend
@@ -13,9 +13,10 @@
 - **Current phase:** Phase 8 — Infrastructure, Security & Reliability (P0 parallel, finalize before external beta; Phase 7 complete)
 - **Overall completion (rough):** 90% (foundation + OI MVP + Asset Factory + Publisher MVP + Agent Runtime foundations + monetization ingestion/webhook/placement/policy/attribution/posting/reconciliation + advertising eligibility/consent/reporting + affiliate programs/links/conversions/commissions/payouts + immutable finance ledger/recognition/cost allocation/profitability + analytics registries/canonical events/ingestion jobs/consent-aware SDK/Postgres aggregates/dashboard feeds/intelligence/experiments and human-approved recommendation decision loop + tenant productization + SaaS billing + developer platform (API keys/webhooks/OpenAPI/SDK/MCP) + compliance retention/audit-export/RLS-verification/data-export/deletion + SLO/on-call/DR drill)
 
-## Latest Update (2026-12-20)
-- [~] P0.3 idempotency-key support: authenticated workspace POSTs can send `Idempotency-Key` to cache/replay successful responses from RLS-protected `idempotency_records` with payload-mismatch 409 protection, TTL expiry, and no caching of failed or secret-returning responses; migration, focused spec, integration coverage, CI step, and docs added.
-- [~] P0.2 full DB role suite: `provision-db-roles.sh` now provisions least-privilege `migrator`, `app`, `worker`, `readonly`, and `publisher_resolver` roles, and DB security verification asserts role flags and distinct grants; CI and environment docs updated.
+## Latest Update (2026-12-24)
+- [x] P0.3 pagination/sort baseline: shared `PaginationQueryDto` (`limit` 1–100 default 50, `offset` >=0 default 0, `sort` endpoint allowlist, `order` asc/desc) plus `resolvePagination`, `findOptionsForPagination`, and `setPaginationHeaders` preserve bare array bodies while exposing `x-total-count`, `x-limit`, `x-offset`, `x-has-more`, and `x-next-offset` via CORS; adopted on portfolios, assets, opportunities, keywords, agent-memory items, developer webhook deliveries, tenant billing invoices, analytics ingestion jobs, and intelligence dead letters with DB-level `findAndCount`/count queries, focused spec, integration assertions, OpenAPI parameters, CI step, and docs.
+- [x] P0.3 idempotency-key support: authenticated workspace POSTs can send `Idempotency-Key` to cache/replay successful responses from RLS-protected `idempotency_records` with payload-mismatch 409 protection, TTL expiry, and no caching of failed or secret-returning responses; migration, focused spec, integration coverage, CI step, and docs added (`ba8773c`, `ecba2ee`).
+- [x] P0.2 full DB role suite: `provision-db-roles.sh` now provisions least-privilege `migrator`, `app`, `worker`, `readonly`, and `publisher_resolver` roles, and DB security verification asserts role flags and distinct grants; CI and environment docs updated (`87e13ce`).
 - [~] P8.4 API readiness dependency checks: `/api/v1/health/ready` now runs registered dependency probes (Redis ping when `RATE_LIMIT_BACKEND=redis`) and returns 503 on failure; added focused readiness spec.
 - [~] P8.4 worker health probes: added `/health/live`, `/health/ready` (DB-backed), and `/metrics` routing on the worker metrics server, wired K8s readiness/liveness probes, and extended the worker metrics spec.
 - [~] P8.4 graceful API shutdown: SIGTERM/SIGINT now close the Nest application and Redis rate-limit store; added focused shutdown spec and K8s termination grace period.

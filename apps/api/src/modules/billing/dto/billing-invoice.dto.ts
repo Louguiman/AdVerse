@@ -16,6 +16,7 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { BillingInvoiceStatus } from '@adverse/database';
+import { PaginationQueryDto } from '../../../common/pagination/pagination.dto';
 
 export class CreateBillingInvoiceLineDto {
   @IsString() @MaxLength(240) description!: string;
@@ -37,9 +38,8 @@ export class CreateBillingInvoiceDto {
   lines!: CreateBillingInvoiceLineDto[];
 }
 
-export class ListBillingInvoicesDto {
+export class ListBillingInvoicesDto extends PaginationQueryDto {
   @IsOptional() @IsEnum(BillingInvoiceStatus) status?: BillingInvoiceStatus;
-  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100) limit?: number;
 }
 
 export class FailBillingPaymentDto {

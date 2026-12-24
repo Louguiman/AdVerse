@@ -1,5 +1,6 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
-import type { Request } from 'express';
+import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query, Req, Res, UseGuards } from '@nestjs/common';
+import type { Request, Response } from 'express';
+import { resolvePagination, setPaginationHeaders } from '../../common/pagination/pagination';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { WorkspaceGuard } from '../../common/guards/workspace.guard';
 import { PermissionsGuard } from '../../common/guards/permissions.guard';
@@ -84,8 +85,14 @@ export class DeveloperController {
 
   @Get('webhook-deliveries')
   @RequirePermissions(PERMISSIONS.DEVELOPER_READ)
-  listWebhookDeliveries(@WorkspaceId() ws: string, @CurrentUser() user: AuthUser, @Query() dto: ListWebhookDeliveriesDto) {
-    return this.developer.listWebhookDeliveries(ws, user.userId, dto);
+  async listWebhookDeliveries(@WorkspaceId() ws: string, @CurrentUser() user: AuthUser, @Query() dto: ListWebhookDeliveriesDto, @Res({ passthrough: true }) res: Response) {
+    const pagination = resolvePagination(dto, {
+      allowedSort: { createdAt: 'createdAt', status: 'status' },
+      defaultSort: 'createdAt',
+    });
+    const [rows, total] = await this.developer.listWebhookDeliveries(ws, user.userId, dto, pagination);
+    setPaginationHeaders(res, total, pagination);
+    return rows;
   }
 
   @Post('webhook-deliveries/:deliveryId/redeliver')

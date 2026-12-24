@@ -14,6 +14,7 @@ import {
   OutboxEvent,
   withWorkspaceContext,
 } from '@adverse/database';
+import { findOptionsForPagination, type ResolvedPagination } from '../../common/pagination/pagination';
 import type { CreateBillingInvoiceDto, FailBillingPaymentDto, ListBillingInvoicesDto, VoidBillingInvoiceDto } from './dto/billing-invoice.dto';
 import type { UpsertBillingAccountDto } from './dto/billing-account.dto';
 import { fromScaled, multiplyQuantity, sumDecimals, toScaled } from './decimal';
@@ -129,14 +130,13 @@ export class BillingService {
     }
   }
 
-  listInvoices(workspaceId: string, userId: string, dto: ListBillingInvoicesDto) {
+  listInvoices(workspaceId: string, userId: string, dto: ListBillingInvoicesDto, pagination: ResolvedPagination) {
     return withWorkspaceContext(this.dataSource, { workspaceId, userId }, (manager) => {
       const where: FindOptionsWhere<BillingInvoice> = { workspaceId };
       if (dto.status) where.status = dto.status;
-      return manager.getRepository(BillingInvoice).find({
+      return manager.getRepository(BillingInvoice).findAndCount({
         where,
-        order: { createdAt: 'DESC' },
-        take: dto.limit ?? 50,
+        ...findOptionsForPagination(pagination),
       });
     });
   }

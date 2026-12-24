@@ -1,4 +1,7 @@
-import { Body, Controller, Get, Param, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, Query, Res, UseGuards } from '@nestjs/common';
+import type { Response } from 'express';
+import { PaginationQueryDto } from '../../common/pagination/pagination.dto';
+import { resolvePagination, setPaginationHeaders } from '../../common/pagination/pagination';
 import { OpportunityService } from './opportunity.service';
 import { IntelligenceService } from '../intelligence/intelligence.service';
 import { CreateOpportunityDto } from './dto/create-opportunity.dto';
@@ -27,8 +30,14 @@ export class OpportunityController {
 
   @Get()
   @RequirePermissions(PERMISSIONS.WORKSPACE_READ)
-  list(@WorkspaceId() workspaceId: string) {
-    return this.opportunities.list(workspaceId);
+  async list(@WorkspaceId() workspaceId: string, @Query() query: PaginationQueryDto, @Res({ passthrough: true }) res: Response) {
+    const pagination = resolvePagination(query, {
+      allowedSort: { createdAt: 'createdAt', updatedAt: 'updatedAt', title: 'title' },
+      defaultSort: 'createdAt',
+    });
+    const [rows, total] = await this.opportunities.list(workspaceId, pagination);
+    setPaginationHeaders(res, total, pagination);
+    return rows;
   }
 
   @Post()

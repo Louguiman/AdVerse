@@ -1,4 +1,7 @@
-import { Body, Controller, Get, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Post, Query, Res, UseGuards } from '@nestjs/common';
+import type { Response } from 'express';
+import { PaginationQueryDto } from '../../common/pagination/pagination.dto';
+import { resolvePagination, setPaginationHeaders } from '../../common/pagination/pagination';
 import { PortfolioService } from './portfolio.service';
 import { CreatePortfolioDto } from './dto/create-portfolio.dto';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
@@ -15,8 +18,14 @@ export class PortfolioController {
 
   @Get()
   @RequirePermissions(PERMISSIONS.WORKSPACE_READ)
-  list(@WorkspaceId() workspaceId: string) {
-    return this.portfolios.list(workspaceId);
+  async list(@WorkspaceId() workspaceId: string, @Query() query: PaginationQueryDto, @Res({ passthrough: true }) res: Response) {
+    const pagination = resolvePagination(query, {
+      allowedSort: { createdAt: 'createdAt', updatedAt: 'updatedAt', name: 'name' },
+      defaultSort: 'createdAt',
+    });
+    const [rows, total] = await this.portfolios.list(workspaceId, pagination);
+    setPaginationHeaders(res, total, pagination);
+    return rows;
   }
 
   @Post()

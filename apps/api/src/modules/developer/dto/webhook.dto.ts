@@ -1,19 +1,16 @@
-import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
   ArrayMinSize,
   IsArray,
   IsEnum,
-  IsInt,
   IsOptional,
   IsString,
   IsUUID,
   Matches,
-  Max,
   MaxLength,
-  Min,
 } from 'class-validator';
 import { WebhookDeliveryStatus, WebhookEndpointStatus } from '@adverse/database';
+import { PaginationQueryDto } from '../../../common/pagination/pagination.dto';
 
 export class CreateWebhookEndpointDto {
   @IsString() @MaxLength(120) name!: string;
@@ -32,8 +29,7 @@ export class UpdateWebhookEndpointDto {
   @IsOptional() @IsEnum(WebhookEndpointStatus) status?: WebhookEndpointStatus;
 }
 
-export class ListWebhookDeliveriesDto {
+export class ListWebhookDeliveriesDto extends PaginationQueryDto {
   @IsOptional() @IsUUID() endpointId?: string;
   @IsOptional() @IsEnum(WebhookDeliveryStatus) status?: WebhookDeliveryStatus;
-  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100) limit?: number;
 }

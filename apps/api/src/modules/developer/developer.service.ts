@@ -13,6 +13,7 @@ import {
 } from '@adverse/database';
 import { generateApiKey } from '../../common/auth/api-key';
 import { hasPermission } from '../../common/authz/permissions';
+import { findOptionsForPagination, type ResolvedPagination } from '../../common/pagination/pagination';
 import type { CreateApiKeyDto } from './dto/create-api-key.dto';
 import type { CreateWebhookEndpointDto, ListWebhookDeliveriesDto, UpdateWebhookEndpointDto } from './dto/webhook.dto';
 import { assertSafeWebhookUrl } from './webhook-url';
@@ -145,15 +146,14 @@ export class DeveloperService {
     });
   }
 
-  listWebhookDeliveries(workspaceId: string, userId: string, dto: ListWebhookDeliveriesDto) {
+  listWebhookDeliveries(workspaceId: string, userId: string, dto: ListWebhookDeliveriesDto, pagination: ResolvedPagination) {
     return withWorkspaceContext(this.dataSource, { workspaceId, userId }, (manager) => {
       const where: Record<string, unknown> = { workspaceId };
       if (dto.endpointId) where.endpointId = dto.endpointId;
       if (dto.status) where.status = dto.status;
-      return manager.getRepository(WebhookDelivery).find({
+      return manager.getRepository(WebhookDelivery).findAndCount({
         where,
-        order: { createdAt: 'DESC' },
-        take: dto.limit ?? 50,
+        ...findOptionsForPagination(pagination),
       });
     });
   }

@@ -1,4 +1,7 @@
-import { Body, Controller, Get, Param, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, Query, Res, UseGuards } from '@nestjs/common';
+import type { Response } from 'express';
+import { PaginationQueryDto } from '../../common/pagination/pagination.dto';
+import { resolvePagination, setPaginationHeaders } from '../../common/pagination/pagination';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { WorkspaceGuard } from '../../common/guards/workspace.guard';
 import { PermissionsGuard } from '../../common/guards/permissions.guard';
@@ -43,7 +46,15 @@ export class IntelligenceController {
 
   @Get('intelligence/dead-letters')
   @RequirePermissions(PERMISSIONS.WORKSPACE_READ)
-  listDeadLetters(@WorkspaceId() ws: string) { return this.intelligence.listDeadLetters(ws); }
+  async listDeadLetters(@WorkspaceId() ws: string, @Query() query: PaginationQueryDto, @Res({ passthrough: true }) res: Response) {
+    const pagination = resolvePagination(query, {
+      allowedSort: { deadLetterAt: 'dead_lettered_at', createdAt: 'created_at', attempts: 'attempts' },
+      defaultSort: 'deadLetterAt',
+    });
+    const [rows, total] = await this.intelligence.listDeadLetters(ws, pagination);
+    setPaginationHeaders(res, total, pagination);
+    return rows;
+  }
 
   @Post('intelligence/dead-letters/replay')
   @RequirePermissions(PERMISSIONS.OPPORTUNITIES_MANAGE)

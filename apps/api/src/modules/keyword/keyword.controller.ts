@@ -1,4 +1,7 @@
-import { Body, Controller, Get, Param, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, Query, Res, UseGuards } from '@nestjs/common';
+import type { Response } from 'express';
+import { PaginationQueryDto } from '../../common/pagination/pagination.dto';
+import { resolvePagination, setPaginationHeaders } from '../../common/pagination/pagination';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { WorkspaceGuard } from '../../common/guards/workspace.guard';
 import { PermissionsGuard } from '../../common/guards/permissions.guard';
@@ -17,7 +20,17 @@ import { ImportKeywordsDto } from './dto/import-keywords.dto';
 @Controller('keywords')
 export class KeywordController {
   constructor(private readonly keywords: KeywordService, private readonly intelligence: IntelligenceService) {}
-  @Get() @RequirePermissions(PERMISSIONS.WORKSPACE_READ) list(@WorkspaceId() ws: string) { return this.keywords.list(ws); }
+  @Get()
+  @RequirePermissions(PERMISSIONS.WORKSPACE_READ)
+  async list(@WorkspaceId() ws: string, @Query() query: PaginationQueryDto, @Res({ passthrough: true }) res: Response) {
+    const pagination = resolvePagination(query, {
+      allowedSort: { createdAt: 'createdAt', term: 'term' },
+      defaultSort: 'createdAt',
+    });
+    const [rows, total] = await this.keywords.list(ws, pagination);
+    setPaginationHeaders(res, total, pagination);
+    return rows;
+  }
   @Post() @RequirePermissions(PERMISSIONS.OPPORTUNITIES_MANAGE) create(@WorkspaceId() ws: string, @Body() dto: CreateKeywordDto) { return this.keywords.create(ws, dto); }
   @Post('import') @RequirePermissions(PERMISSIONS.OPPORTUNITIES_MANAGE) import(@WorkspaceId() ws: string, @Body() dto: ImportKeywordsDto) { return this.keywords.import(ws, dto); }
   @Get(':id/metrics') @RequirePermissions(PERMISSIONS.WORKSPACE_READ) metrics(@WorkspaceId() ws: string, @Param('id') id: string) { return this.keywords.metrics(ws, id); }

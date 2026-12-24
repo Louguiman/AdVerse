@@ -30,7 +30,7 @@ async function req(base: string, path: string, init?: RequestInit) {
   const text = await res.text();
   let body: unknown = null;
   try { body = text ? JSON.parse(text) : null; } catch { body = text; }
-  return { status: res.status, body };
+  return { status: res.status, body, headers: res.headers };
 }
 
 async function main() {
@@ -152,6 +152,25 @@ async function main() {
     const portfolios = await req(base, '/api/v1/portfolios', { headers: authz });
     assert.equal(portfolios.status, 200);
     assert.ok(Array.isArray(portfolios.body));
+    const totalCount = Number(portfolios.headers.get('x-total-count'));
+    assert.ok(Number.isInteger(totalCount) && totalCount >= 2);
+    assert.equal(portfolios.headers.get('x-limit'), '50');
+    assert.equal(portfolios.headers.get('x-offset'), '0');
+    assert.equal(portfolios.headers.get('x-has-more'), 'false');
+    const firstPage = await req(base, '/api/v1/portfolios?limit=1&offset=0&sort=name&order=asc', { headers: authz });
+    assert.equal(firstPage.status, 200);
+    assert.equal((firstPage.body as unknown[]).length, 1);
+    assert.equal(firstPage.headers.get('x-total-count'), String(totalCount));
+    assert.equal(firstPage.headers.get('x-has-more'), 'true');
+    assert.equal(firstPage.headers.get('x-next-offset'), '1');
+    const secondPage = await req(base, '/api/v1/portfolios?limit=1&offset=1&sort=name&order=asc', { headers: authz });
+    assert.equal(secondPage.status, 200);
+    assert.equal((secondPage.body as unknown[]).length, 1);
+    assert.notDeepEqual(firstPage.body, secondPage.body);
+    const invalidSort = await req(base, '/api/v1/portfolios?sort=passwordHash', { headers: authz });
+    assert.equal(invalidSort.status, 400);
+    const invalidLimit = await req(base, '/api/v1/portfolios?limit=0', { headers: authz });
+    assert.equal(invalidLimit.status, 400);
 
     const asset = await req(base, '/api/v1/assets', {
       method: 'POST',
@@ -239,9 +258,11 @@ async function main() {
     const retryBody = retry.body as { accepted: boolean; eventId: string };
     assert.equal(retryBody.accepted, true);
     assert.ok(retryBody.eventId.length > 10);
-    const deadLetters = await req(base, '/api/v1/intelligence/dead-letters', { headers: authz });
+    const deadLetters = await req(base, '/api/v1/intelligence/dead-letters?limit=5&offset=0', { headers: authz });
     assert.equal(deadLetters.status, 200);
     assert.ok(Array.isArray(deadLetters.body));
+    assert.equal(deadLetters.headers.get('x-limit'), '5');
+    assert.ok(Number(deadLetters.headers.get('x-total-count')) >= 0);
     const replay = await req(base, '/api/v1/intelligence/dead-letters/replay', { method:'POST', headers: authz, body: JSON.stringify({ limit: 10 }) });
     assert.equal(replay.status, 201);
     const replayBody = replay.body as { replayed: number };
@@ -2094,8 +2115,11 @@ assert.equal(activateDraft.status, 400);
       'billing.invoice.finalized',
       'billing.invoice.voided',
     ]);
-    assert.equal((await req(base, '/api/v1/tenant/billing/invoices', { headers: authz2 })).status, 200);
-    assert.equal(((await req(base, '/api/v1/tenant/billing/invoices', { headers: authz2 })).body as unknown[]).length, 0);
+    const emptyInvoices = await req(base, '/api/v1/tenant/billing/invoices?limit=10&offset=0', { headers: authz2 });
+    assert.equal(emptyInvoices.status, 200);
+    assert.equal((emptyInvoices.body as unknown[]).length, 0);
+    assert.equal(emptyInvoices.headers.get('x-total-count'), '0');
+    assert.equal(emptyInvoices.headers.get('x-has-more'), 'false');
     assert.equal((await req(base, '/api/v1/tenant/billing/invoices', { headers: analystAuthz })).status, 403);
     for (const eventType of [
       'billing.invoice.finalized',
