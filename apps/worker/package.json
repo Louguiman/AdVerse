@@ -40,6 +40,7 @@
     "@adverse/agent-runtime": "workspace:*",
     "@adverse/ai-gateway": "workspace:*",
     "@adverse/database": "workspace:*",
+    "@adverse/secrets": "workspace:*",
     "@langchain/langgraph": "^1.8.0",
     "bullmq": "^5.34.8",
     "dotenv": "^16.4.7",

@@ -39,6 +39,15 @@ Every environment uses separate credentials, databases, buckets, JWT secrets, an
 
 Use `.env.example` as the key catalogue. Add new required variables to API validation before deployment.
 
+## Secret References
+
+`secretRef` values are resolved by `@adverse/secrets` and never logged or returned in API responses:
+- `env:UPPER_SNAKE_CASE` reads a trimmed environment variable.
+- `file:/absolute/path` reads a trimmed file mounted by the secret manager or Kubernetes secret volume; relative paths and `..` segments are rejected.
+- Additional schemes can be registered through `createSecretResolver({ providers })` when an external secret manager adapter is configured.
+
+Unsupported schemes, missing values, and traversal attempts resolve to `null` so webhook signature verification fails closed.
+
 ## Deployment Gates
 
 1. Migrations run against a restored staging copy and pass `migration:show`.

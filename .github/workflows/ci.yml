@@ -61,6 +61,7 @@ jobs:
           pnpm --filter @adverse/ai-gateway build
           pnpm --filter @adverse/agent-graph build
           pnpm --filter @adverse/agent-runtime build
+          pnpm --filter @adverse/secrets build
       - name: Typecheck
         run: |
           pnpm --filter @adverse/database typecheck
@@ -70,6 +71,7 @@ jobs:
           pnpm --filter @adverse/ai-gateway typecheck
           pnpm --filter @adverse/agent-graph typecheck
           pnpm --filter @adverse/agent-runtime typecheck
+          pnpm --filter @adverse/secrets typecheck
           pnpm --filter @adverse/api typecheck
           pnpm --filter @adverse/worker typecheck
           pnpm --filter @adverse/publisher typecheck
@@ -89,6 +91,8 @@ jobs:
           DATABASE_URL: postgresql://adverse:change-me@127.0.0.1:5432/adverse
         run: |
           STRICT_ROLE=false ROLE_SET=all APP_ROLE=adverse_app infrastructure/scripts/verify-db-security.sh
+      - name: Secret resolver tests
+        run: pnpm --filter @adverse/secrets test
       - name: Worker env tests
         run: pnpm --filter @adverse/worker test:env
       - name: Worker metrics tests

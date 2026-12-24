@@ -1,5 +1,6 @@
 import { createHmac, timingSafeEqual } from 'crypto';
 import { BadRequestException } from '@nestjs/common';
+import { resolveSecretRef } from '@adverse/secrets';
 import type { IngestMonetizationEventDto } from '../dto/ingest-monetization-event.dto';
 import type { IngestMonetizationWebhookDto } from '../dto/ingest-monetization-webhook.dto';
 import type { MonetizationProviderAdapter, MonetizationProviderFetchContext, MonetizationProviderFetchResult, NormalizedMonetizationEvent } from './types';
@@ -10,10 +11,16 @@ export class GenericHmacMonetizationProvider implements MonetizationProviderAdap
   verifyWebhookSignature(input: { secretRef: string | null; dto: IngestMonetizationWebhookDto; signature: string | undefined }): boolean | null {
     const { secretRef, dto, signature } = input;
     if (!secretRef) return null;
-    if (!secretRef.startsWith('env:')) return null;
-    const envName = secretRef.slice(4);
-    const secret = process.env[envName];
-    if (!secret) throw new BadRequestException(`Webhook secret env var is not configured: ${envName}`);
+    const scheme = secretRef.slice(0, secretRef.indexOf(':'));
+    if (scheme !== 'env' && scheme !== 'file') return null;
+    const secret = resolveSecretRef(secretRef);
+    if (!secret) {
+      throw new BadRequestException(
+        scheme === 'env'
+          ? `Webhook secret env var is not configured: ${secretRef.slice(4)}`
+          : `Webhook secret file ref is not configured: ${secretRef.slice(5)}`,
+      );
+    }
     if (!signature) return false;
     const body = JSON.stringify({ providerEventId: dto.providerEventId, eventType: dto.eventType, payload: dto.payload });
     const expected = createHmac('sha256', secret).update(body).digest('hex');

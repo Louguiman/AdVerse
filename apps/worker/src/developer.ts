@@ -10,6 +10,7 @@ import {
   WebhookEndpointStatus,
   withWorkspaceContext,
 } from '@adverse/database';
+import { resolveSecretRef } from '@adverse/secrets';
 
 export interface DeveloperOutboxEventInput {
   eventType: string;
@@ -57,7 +58,7 @@ async function handleWebhookDeliveryRequested(input: DeveloperOutboxEventInput) 
     } else if (endpoint.status !== WebhookEndpointStatus.ACTIVE) {
       error = 'Webhook endpoint is disabled';
     } else {
-      const secret = resolveSecret(endpoint.secretRef);
+      const secret = resolveSecretRef(endpoint.secretRef);
       if (!secret) {
         error = 'Webhook secret is not configured';
       } else {
@@ -136,12 +137,6 @@ async function handleWebhookDeliveryRequested(input: DeveloperOutboxEventInput) 
   });
   if ('retry' in result && result.retry) throw new Error(`Webhook delivery failed: ${result.error}`);
   return result;
-}
-
-function resolveSecret(secretRef: string): string | null {
-  if (!secretRef.startsWith('env:')) return null;
-  const name = secretRef.slice(4);
-  return process.env[name]?.trim() || null;
 }
 
 async function assertSafeWebhookUrl(raw: string): Promise<void> {
