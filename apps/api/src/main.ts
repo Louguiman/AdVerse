@@ -26,9 +26,10 @@ async function bootstrap() {
     origin: env.corsOrigins.length > 0 ? env.corsOrigins : env.nodeEnv !== 'production',
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Authorization', 'Content-Type', 'X-Workspace-Id', 'X-Request-Id', 'Idempotency-Key'],
+    allowedHeaders: ['Authorization', 'Content-Type', 'X-Workspace-Id', 'X-Request-Id', 'X-Correlation-Id', 'traceparent', 'Idempotency-Key'],
     exposedHeaders: [
       'x-request-id',
+      'x-trace-id',
       'x-idempotent-replay',
       'x-total-count',
       'x-limit',

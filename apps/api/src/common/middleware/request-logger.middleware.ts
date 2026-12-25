@@ -10,11 +10,12 @@ export class RequestLoggerMiddleware implements NestMiddleware {
     this.logger = logger ?? createStructuredLogger({ component: 'http' });
   }
 
-  use(req: Request & { requestId?: string }, res: Response, next: NextFunction) {
+  use(req: Request & { requestId?: string; traceId?: string }, res: Response, next: NextFunction) {
     const start = Date.now();
     res.on('finish', () => {
       this.logger.log(logLevelForStatus(res.statusCode), 'http_request', {
         requestId: req.requestId ?? null,
+        traceId: req.traceId ?? null,
         method: req.method,
         path: req.originalUrl.split('?')[0],
         status: res.statusCode,

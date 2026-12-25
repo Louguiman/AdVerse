@@ -2,14 +2,34 @@ import { randomUUID } from 'node:crypto';
 import type { NestMiddleware } from '@nestjs/common';
 import type { NextFunction, Request, Response } from 'express';
 
-export type RequestWithId = Request & { requestId?: string };
+export type RequestWithId = Request & { requestId?: string; traceId?: string };
+
+const TRACEPARENT_PATTERN = /^00-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$/;
+const CORRELATION_PATTERN = /^[A-Za-z0-9._:-]{1,128}$/;
+
+export function parseTraceparent(value: string | undefined): string | null {
+  if (!value) return null;
+  const match = TRACEPARENT_PATTERN.exec(value.trim().toLowerCase());
+  if (!match) return null;
+  if (match[1] === '0'.repeat(32) || match[2] === '0'.repeat(16)) return null;
+  return match[1];
+}
+
+function sanitizeCorrelation(value: string | string[] | undefined): string | null {
+  const raw = Array.isArray(value) ? value[0] : value;
+  const trimmed = raw?.trim().slice(0, 128);
+  return trimmed && CORRELATION_PATTERN.test(trimmed) ? trimmed : null;
+}
 
 export class RequestContextMiddleware implements NestMiddleware {
   use(req: RequestWithId, res: Response, next: NextFunction) {
-    const incoming = req.header('x-request-id');
-    const requestId = incoming && incoming.trim() ? incoming.trim().slice(0, 128) : randomUUID();
+    const incoming = sanitizeCorrelation(req.header('x-request-id') ?? req.header('x-correlation-id'));
+    const requestId = incoming ?? randomUUID();
+    const traceId = parseTraceparent(req.header('traceparent')) ?? undefined;
     req.requestId = requestId;
+    req.traceId = traceId;
     res.setHeader('x-request-id', requestId);
+    if (traceId) res.setHeader('x-trace-id', traceId);
     next();
   }
 }

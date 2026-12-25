@@ -10,6 +10,7 @@
     "start": "node dist/main.js",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test:logging": "ts-node --transpile-only src/common/middleware/request-logger.middleware.spec.ts",
+    "test:request-context": "ts-node --transpile-only src/common/middleware/request-context.middleware.spec.ts",
     "test:metrics": "ts-node --transpile-only src/common/metrics/metrics.registry.spec.ts",
     "test:idempotency": "ts-node --transpile-only src/common/interceptors/idempotency.interceptor.spec.ts",
     "test:pagination": "ts-node --transpile-only src/common/pagination/pagination.spec.ts",

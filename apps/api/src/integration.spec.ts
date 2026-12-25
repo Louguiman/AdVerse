@@ -53,6 +53,12 @@ async function main() {
     const healthHeaders = await fetch(`${base}/api/v1/health`);
     assert.equal(healthHeaders.headers.get('x-request-id') !== null, true);
     assert.equal(healthHeaders.headers.get('x-content-type-options'), 'nosniff');
+    const traceId = '4bf92f3577b34da6a3ce929d0e0e4736';
+    const traced = await fetch(`${base}/api/v1/health`, {
+      headers: { traceparent: `00-${traceId}-00f067aa0ba902b7-01` },
+    });
+    assert.equal(traced.status, 200);
+    assert.equal(traced.headers.get('x-trace-id'), traceId);
     assert.equal(healthHeaders.headers.get('x-frame-options'), 'DENY');
     const metrics = await fetch(`${base}/api/v1/metrics`);
     assert.equal(metrics.status, 200);

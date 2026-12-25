@@ -132,6 +132,8 @@ jobs:
         run: pnpm --filter @adverse/agent-graph test
       - name: API logging tests
         run: pnpm --filter @adverse/api test:logging
+      - name: API request context tests
+        run: pnpm --filter @adverse/api test:request-context
       - name: API rate-limit store tests
         run: pnpm --filter @adverse/api test:rate-limit-store
       - name: API metrics tests
