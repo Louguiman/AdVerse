@@ -142,6 +142,8 @@ jobs:
         run: pnpm --filter @adverse/api test:idempotency
       - name: API pagination tests
         run: pnpm --filter @adverse/api test:pagination
+      - name: API standard list tests
+        run: pnpm --filter @adverse/api test:standard-list
       - name: API rate-limit tests
         run: pnpm --filter @adverse/api test:rate-limit
       - name: API shutdown tests

@@ -30,6 +30,7 @@ import { DeveloperModule } from './modules/developer/developer.module';
 import { ComplianceModule } from './modules/compliance/compliance.module';
 import { TenantRateLimitGuard } from './common/guards/tenant-rate-limit.guard';
 import { IdempotencyInterceptor } from './common/interceptors/idempotency.interceptor';
+import { StandardListInterceptor } from './common/pagination/standard-list.interceptor';
 import { getApiEnv } from './config/env';
 
 @Module({
@@ -73,6 +74,7 @@ import { getApiEnv } from './config/env';
   providers: [
     { provide: APP_GUARD, useClass: TenantRateLimitGuard },
     { provide: APP_INTERCEPTOR, useClass: IdempotencyInterceptor },
+    { provide: APP_INTERCEPTOR, useClass: StandardListInterceptor },
   ],
 })
 export class AppModule {}

@@ -465,6 +465,12 @@ async function main() {
     assert.equal(agent.status, 201);
     const agentBody = agent.body as { id: string; status: string };
     assert.equal(agentBody.status, 'draft');
+    const agentsPage = await req(base, '/api/v1/agents?limit=1&offset=0&sort=name&order=asc', { headers: authz });
+    assert.equal(agentsPage.status, 200);
+    assert.equal((agentsPage.body as unknown[]).length, 1);
+    assert.ok(Number(agentsPage.headers.get('x-total-count')) >= 1);
+    assert.equal(agentsPage.headers.get('x-limit'), '1');
+    assert.equal((await req(base, '/api/v1/agents?sort=__proto__', { headers: authz })).status, 400);
     const version1 = await req(base, `/api/v1/agents/${agentBody.id}/versions`, { method:'POST', headers: authz, body: JSON.stringify({ modelPolicyId: policyBody.id, config:{ temperature:0.2 }, changelog:'initial' }) });
     assert.equal(version1.status, 201);
     const version1Body = version1.body as { id: string; version: number; status: string };

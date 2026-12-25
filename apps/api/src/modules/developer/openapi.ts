@@ -15,7 +15,7 @@ export const developerOpenApiDocument = {
   info: {
     title: 'ADVERSE Developer API',
     version: '1.0.0',
-    description: 'Workspace-scoped developer platform API for keys, webhooks, billing, and tenant administration.',
+    description: 'Workspace-scoped developer platform API for keys, webhooks, billing, and tenant administration. All GET list endpoints accept limit (1-100), offset (>=0), sort, and order (asc/desc) plus endpoint-specific filters, and expose x-total-count, x-limit, x-offset, x-has-more, and x-next-offset headers.',
   },
   servers: [{ url: '/api/v1' }],
   security: [{ bearerAuth: [] }, { apiKeyAuth: [] }],
@@ -56,6 +56,13 @@ export const developerOpenApiDocument = {
         schema: { type: 'string', enum: ['asc', 'desc'], default: 'desc' },
       },
     },
+    headers: {
+      'X-Total-Count': { description: 'Total matching rows before pagination.', schema: { type: 'integer', minimum: 0 } },
+      'X-Limit': { description: 'Effective page size.', schema: { type: 'integer', minimum: 0 } },
+      'X-Offset': { description: 'Zero-based offset of the returned page.', schema: { type: 'integer', minimum: 0 } },
+      'X-Has-More': { description: 'Whether additional rows remain.', schema: { type: 'boolean' } },
+      'X-Next-Offset': { description: 'Offset for the next page when x-has-more is true.', schema: { type: 'integer', minimum: 0 } },
+    },
     securitySchemes: {
       bearerAuth: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' },
       apiKeyAuth: { type: 'apiKey', in: 'header', name: 'x-api-key' },
@@ -80,7 +87,17 @@ export const developerOpenApiDocument = {
       get: { summary: 'OpenAPI document', security: [{ bearerAuth: [] }, { apiKeyAuth: [] }], responses: { '200': { description: 'OpenAPI 3.1 document' } } },
     },
     '/developer/api-keys': {
-      get: { summary: 'List API keys', security: [{ bearerAuth: [] }, { apiKeyAuth: [] }], responses: { '200': { description: 'API keys without hashes or tokens' } } },
+      get: {
+        summary: 'List API keys',
+        security: [{ bearerAuth: [] }, { apiKeyAuth: [] }],
+        parameters: [
+          { $ref: '#/components/parameters/Limit' },
+          { $ref: '#/components/parameters/Offset' },
+          { $ref: '#/components/parameters/Sort' },
+          { $ref: '#/components/parameters/Order' },
+        ],
+        responses: { '200': { description: 'API keys without hashes or tokens; pagination headers included' } },
+      },
       post: { summary: 'Create API key', security: [{ bearerAuth: [] }, { apiKeyAuth: [] }], responses: { '201': { description: 'API key with one-time token' } } },
     },
     '/developer/api-keys/{apiKeyId}/revoke': {
@@ -95,7 +112,17 @@ export const developerOpenApiDocument = {
       },
     },
     '/developer/webhooks': {
-      get: { summary: 'List webhook endpoints', security: [{ bearerAuth: [] }, { apiKeyAuth: [] }], responses: { '200': { description: 'Webhook endpoints' } } },
+      get: {
+        summary: 'List webhook endpoints',
+        security: [{ bearerAuth: [] }, { apiKeyAuth: [] }],
+        parameters: [
+          { $ref: '#/components/parameters/Limit' },
+          { $ref: '#/components/parameters/Offset' },
+          { $ref: '#/components/parameters/Sort' },
+          { $ref: '#/components/parameters/Order' },
+        ],
+        responses: { '200': { description: 'Webhook endpoints; pagination headers included' } },
+      },
       post: {
         summary: 'Create webhook endpoint',
         security: [{ bearerAuth: [] }, { apiKeyAuth: [] }],
