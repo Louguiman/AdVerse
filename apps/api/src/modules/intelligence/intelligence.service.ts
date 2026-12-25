@@ -60,14 +60,14 @@ export class IntelligenceService {
   async retryJob(workspaceId: string, id: string, actorId?: string) {
     return withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (m) => {
       const repo = m.getRepository(IntelligenceJob);
-      const job = await repo.findOne({ where: { id } as any });
+      const job = await repo.findOne({ where: { id, workspaceId } as any });
       if (!job) throw new NotFoundException('Intelligence job not found');
       if (['succeeded', 'running'].includes(String((job as any).status))) {
         throw new BadRequestException(`Job cannot be retried from status ${(job as any).status}`);
       }
       const eventType = this.jobTypeToEventType(String((job as any).jobType));
       const payload = { ...(((job as any).payload ?? {}) as Record<string, unknown>), retriedAt: new Date().toISOString(), retriedBy: actorId ?? null, jobId: job.id };
-      await repo.update({ id: job.id } as any, { status: 'queued', error: null, finishedAt: null, result: null } as any);
+      await repo.update({ id: job.id, workspaceId } as any, { status: 'queued', error: null, finishedAt: null, result: null } as any);
       const evt = await m.getRepository(OutboxEvent).save({ workspaceId, eventType, aggregateType: 'intelligence_job', aggregateId: job.id, payload });
       return { accepted: true, jobId: job.id, eventId: evt.id, eventType };
     });
@@ -76,13 +76,13 @@ export class IntelligenceService {
   async cancelJob(workspaceId: string, id: string, actorId?: string) {
     return withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (m) => {
       const repo = m.getRepository(IntelligenceJob);
-      const job = await repo.findOne({ where: { id } as any });
+      const job = await repo.findOne({ where: { id, workspaceId } as any });
       if (!job) throw new NotFoundException('Intelligence job not found');
       const status = String((job as any).status);
       if (['succeeded', 'failed', 'cancelled'].includes(status)) {
         return { cancelled: false, jobId: job.id, status };
       }
-      await repo.update({ id: job.id } as any, { status: 'cancelled', finishedAt: new Date(), error: `cancelled by ${actorId ?? 'system'}` } as any);
+      await repo.update({ id: job.id, workspaceId } as any, { status: 'cancelled', finishedAt: new Date(), error: `cancelled by ${actorId ?? 'system'}` } as any);
       return { cancelled: true, jobId: job.id, status: 'cancelled' };
     });
   }

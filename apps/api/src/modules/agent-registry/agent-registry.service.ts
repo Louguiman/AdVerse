@@ -515,7 +515,7 @@ export class AgentRegistryService {
       const row = await repo.findOne({ where: { id: approvalId, workspaceId } as any });
       if (!row) throw new NotFoundException('Approval not found');
       if (String((row as any).status) !== AgentApprovalStatus.PENDING) throw new BadRequestException('Approval is not pending');
-      await repo.update({ id: approvalId } as any, { status: AgentApprovalStatus.CANCELLED, decidedBy: actorId ?? null, decidedAt: new Date(), decisionReason: reason ?? null } as any);
+      await repo.update({ id: approvalId, workspaceId } as any, { status: AgentApprovalStatus.CANCELLED, decidedBy: actorId ?? null, decidedAt: new Date(), decisionReason: reason ?? null } as any);
       await m.getRepository(AgentApprovalEvent).save({ workspaceId, approvalId, eventType: 'cancelled', actorId: actorId ?? null, payload: { reason: reason ?? null } } as any);
       await m.getRepository(AuditLog).insert({ workspaceId, actorId: actorId ?? null, action: 'agent_approval.cancelled', resourceType: 'agent_approval', resourceId: approvalId, metadata: {} as any } as any);
       return { ...row, status: AgentApprovalStatus.CANCELLED, decidedBy: actorId ?? null, decidedAt: new Date(), decisionReason: reason ?? null };
@@ -524,13 +524,13 @@ export class AgentRegistryService {
 
   async expirePendingApprovals(workspaceId: string, actorId?: string) {
     return withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (m) => {
-      const rows = await m.getRepository(AgentApproval).find({ where: { status: AgentApprovalStatus.PENDING } as any });
+      const rows = await m.getRepository(AgentApproval).find({ where: { status: AgentApprovalStatus.PENDING, workspaceId } as any });
       const now = Date.now();
       let expired = 0;
       for (const row of rows as any[]) {
         if (!row.expiresAt) continue;
         if (new Date(row.expiresAt).getTime() > now) continue;
-        await m.getRepository(AgentApproval).update({ id: row.id } as any, { status: AgentApprovalStatus.EXPIRED, decidedAt: new Date(), decisionReason: 'expired by sweep' } as any);
+        await m.getRepository(AgentApproval).update({ id: row.id, workspaceId } as any, { status: AgentApprovalStatus.EXPIRED, decidedAt: new Date(), decisionReason: 'expired by sweep' } as any);
         await m.getRepository(AgentApprovalEvent).save({ workspaceId, approvalId: row.id, eventType: 'expired', actorId: actorId ?? null, payload: { by: 'sweep' } } as any);
         expired++;
       }
@@ -581,7 +581,7 @@ export class AgentRegistryService {
       if (!row) throw new NotFoundException('Approval not found');
       if (String((row as any).status) !== AgentApprovalStatus.PENDING) throw new BadRequestException(`Approval is not pending`);
       if ((row as any).expiresAt && new Date((row as any).expiresAt).getTime() < Date.now()) {
-        await repo.update({ id: approvalId } as any, { status: AgentApprovalStatus.EXPIRED, decidedAt: new Date() } as any);
+        await repo.update({ id: approvalId, workspaceId } as any, { status: AgentApprovalStatus.EXPIRED, decidedAt: new Date() } as any);
         throw new BadRequestException('Approval is expired');
       }
       const expectedHash = this.hashApprovalPayload(((row as any).payload ?? {}) as Record<string, unknown>);
@@ -589,7 +589,7 @@ export class AgentRegistryService {
       if (dto.payloadHash && dto.payloadHash !== expectedHash) throw new BadRequestException('Approval payload hash does not match request');
 
       const status = decision === 'approved' ? AgentApprovalStatus.APPROVED : AgentApprovalStatus.REJECTED;
-      await repo.update({ id: approvalId } as any, { status, decidedBy: actorId ?? null, decidedAt: new Date(), decisionReason: dto.reason ?? null } as any);
+      await repo.update({ id: approvalId, workspaceId } as any, { status, decidedBy: actorId ?? null, decidedAt: new Date(), decisionReason: dto.reason ?? null } as any);
       await m.getRepository(AgentApprovalEvent).save({ workspaceId, approvalId, eventType: decision, actorId: actorId ?? null, payload: { reason: dto.reason ?? null, payloadHash: expectedHash } } as any);
       await m.getRepository(AuditLog).insert({ workspaceId, actorId: actorId ?? null, action: `agent_approval.${decision}`, resourceType: 'agent_approval', resourceId: approvalId, metadata: { payloadHash: expectedHash } as any } as any);
       await m.getRepository(OutboxEvent).insert({ workspaceId, eventType: decision === 'approved' ? 'agent.approval_approved' : 'agent.approval_rejected', aggregateType: 'agent_approval', aggregateId: approvalId, payload: { approvalId, actionType: (row as any).actionType, payloadHash: expectedHash } as any } as any);
@@ -730,7 +730,7 @@ export class AgentRegistryService {
         startedAt: new Date(), finishedAt: new Date(),
         metadata: { riskLevel: (tool as any).riskLevel, requiresApproval: (tool as any).requiresApproval, approvalId },
       } as any);
-      if (approvalId) await m.getRepository(AgentApproval).update({ id: approvalId } as any, { toolCallId: (row as any).id } as any);
+      if (approvalId) await m.getRepository(AgentApproval).update({ id: approvalId, workspaceId } as any, { toolCallId: (row as any).id } as any);
       await m.getRepository(AuditLog).insert({ workspaceId, actorId: actorId ?? null, action: 'agent_tool.executed', resourceType: 'agent_tool_call', resourceId: (row as any).id, metadata: { toolKey, approvalId } as any } as any);
       return { deduped: false, toolCall: row };
     });
@@ -943,7 +943,7 @@ export class AgentRegistryService {
   async cancelRun(workspaceId: string, agentId: string, runId: string, actorId?: string) {
     return withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (m) => {
       const repo = m.getRepository(AgentRun);
-      const run = await repo.findOne({ where: { id: runId, agentDefinitionId: agentId } as any });
+      const run = await repo.findOne({ where: { id: runId, agentDefinitionId: agentId, workspaceId } as any });
       if (!run) throw new NotFoundException('Agent run not found');
       const status = String((run as any).status);
       if (['succeeded', 'failed', 'cancelled'].includes(status)) return { cancelled: false, runId, status };
@@ -955,7 +955,7 @@ export class AgentRegistryService {
   async retryRun(workspaceId: string, agentId: string, runId: string, actorId?: string) {
     return withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (m) => {
       const repo = m.getRepository(AgentRun);
-      const run = await repo.findOne({ where: { id: runId, agentDefinitionId: agentId } as any });
+      const run = await repo.findOne({ where: { id: runId, agentDefinitionId: agentId, workspaceId } as any });
       if (!run) throw new NotFoundException('Agent run not found');
       const status = String((run as any).status);
       if (!['failed', 'cancelled', 'awaiting_approval'].includes(status)) throw new BadRequestException(`Run cannot be retried from status ${status}`);

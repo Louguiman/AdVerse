@@ -171,7 +171,7 @@ export class OpportunityService {
     return withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (m) => {
       const opp = await this.requireOpportunity(m, workspaceId, opportunityId);
       this.assertTransition(opp.status, status);
-      await m.getRepository(Opportunity).update({ id: opportunityId }, { status, approvedBy: status === OpportunityStatus.APPROVED ? (actorId ?? opp.approvedBy ?? null) : opp.approvedBy, approvedAt: status === OpportunityStatus.APPROVED ? new Date() : opp.approvedAt });
+      await m.getRepository(Opportunity).update({ id: opportunityId, workspaceId }, { status, approvedBy: status === OpportunityStatus.APPROVED ? (actorId ?? opp.approvedBy ?? null) : opp.approvedBy, approvedAt: status === OpportunityStatus.APPROVED ? new Date() : opp.approvedAt });
       await m.getRepository(AuditLog).insert({ workspaceId, actorId: actorId ?? null, action: 'opportunity.status_changed', resourceType: 'opportunity', resourceId: opportunityId, metadata: { from: opp.status, to: status } as any });
       await m.getRepository(OutboxEvent).insert({ workspaceId, eventType:'opportunity.status_changed', aggregateType:'opportunity', aggregateId: opportunityId, payload:{ opportunityId, from: opp.status, to: status } });
       return { ...opp, status };
@@ -183,7 +183,7 @@ export class OpportunityService {
       const allowed: OpportunityStatus[] = [OpportunityStatus.EVALUATED, OpportunityStatus.UNDER_REVIEW, OpportunityStatus.APPROVED, OpportunityStatus.LAUNCH_PROPOSED];
       if (!allowed.includes(opp.status)) throw new BadRequestException(`Opportunity cannot be proposed from status '${opp.status}'`);
       const proposal = await m.getRepository(LaunchProposal).save({ workspaceId, opportunityId, portfolioId: dto.portfolioId, proposedBy: actorId ?? null, name: dto.name, slug: dto.slug, status: 'proposed', plan: dto.plan ?? {} });
-      await m.getRepository(Opportunity).update({ id: opportunityId }, { status: OpportunityStatus.LAUNCH_PROPOSED });
+      await m.getRepository(Opportunity).update({ id: opportunityId, workspaceId }, { status: OpportunityStatus.LAUNCH_PROPOSED });
       await m.getRepository(AuditLog).insert({ workspaceId, actorId: actorId ?? null, action: 'opportunity.launch_proposed', resourceType: 'opportunity', resourceId: opportunityId, metadata: { launchProposalId: proposal.id, portfolioId: dto.portfolioId } as any });
       await m.getRepository(OutboxEvent).insert({ workspaceId, eventType:'opportunity.launch_proposed', aggregateType:'launch_proposal', aggregateId: proposal.id, payload:{ opportunityId, launchProposalId: proposal.id, portfolioId: dto.portfolioId, name: dto.name, slug: dto.slug } });
       return { opportunityId, status: OpportunityStatus.LAUNCH_PROPOSED, proposal };
