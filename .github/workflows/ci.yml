@@ -152,6 +152,8 @@ jobs:
         run: pnpm --filter @adverse/api test:readiness
       - name: Integration tests
         run: pnpm --filter @adverse/api test:integration
+      - name: Integration isolation suite
+        run: pnpm --filter @adverse/api test:integration:isolation
       - name: Publisher build
         run: pnpm --filter @adverse/publisher build
       - name: Publisher e2e

@@ -19,7 +19,8 @@
     "test:rate-limit-store": "ts-node --transpile-only src/common/middleware/redis-rate-limit.store.spec.ts",
     "test:shutdown": "ts-node --transpile-only src/common/shutdown.spec.ts",
     "test:readiness": "ts-node --transpile-only src/modules/health/readiness.spec.ts",
-    "test:integration": "ts-node --transpile-only src/integration.spec.ts"
+    "test:integration": "ts-node --transpile-only src/integration.spec.ts",
+    "test:integration:isolation": "ts-node --transpile-only src/integration/isolation.spec.ts"
   },
   "dependencies": {
     "@adverse/agent-contracts": "workspace:*",

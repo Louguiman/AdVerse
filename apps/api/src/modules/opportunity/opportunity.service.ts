@@ -32,12 +32,12 @@ export class OpportunityService {
   async get(workspaceId: string, opportunityId: string) {
     if (!workspaceId) throw new BadRequestException('x-workspace-id is required');
     return withWorkspaceContext(this.dataSource, { workspaceId }, async (manager) => {
-      const opp = await manager.getRepository(Opportunity).findOne({ where: { id: opportunityId } });
+      const opp = await manager.getRepository(Opportunity).findOne({ where: { id: opportunityId, workspaceId } });
       if (!opp) throw new NotFoundException('Opportunity not found');
       const [scores, evidence, reviews] = await Promise.all([
-        manager.getRepository(OpportunityScore).find({ where: { opportunityId }, order: { createdAt: 'DESC' }, take: 10 }),
-        manager.getRepository(OpportunityEvidence).find({ where: { opportunityId }, order: { createdAt: 'DESC' }, take: 50 }),
-        manager.getRepository(OpportunityReview).find({ where: { opportunityId }, order: { createdAt: 'DESC' }, take: 20 }),
+        manager.getRepository(OpportunityScore).find({ where: { opportunityId, workspaceId }, order: { createdAt: 'DESC' }, take: 10 }),
+        manager.getRepository(OpportunityEvidence).find({ where: { opportunityId, workspaceId }, order: { createdAt: 'DESC' }, take: 50 }),
+        manager.getRepository(OpportunityReview).find({ where: { opportunityId, workspaceId }, order: { createdAt: 'DESC' }, take: 20 }),
       ]);
       return { ...opp, scores, evidence, reviews };
     });
@@ -45,14 +45,14 @@ export class OpportunityService {
 
   async listScores(workspaceId: string, opportunityId: string) {
     return withWorkspaceContext(this.dataSource, { workspaceId }, async (manager) => {
-      await this.requireOpportunity(manager, opportunityId);
-      return manager.getRepository(OpportunityScore).find({ where: { opportunityId }, order: { createdAt: 'DESC' } });
+      await this.requireOpportunity(manager, workspaceId, opportunityId);
+      return manager.getRepository(OpportunityScore).find({ where: { opportunityId, workspaceId }, order: { createdAt: 'DESC' } });
     });
   }
 
   async addEvidence(workspaceId: string, opportunityId: string, dto: CreateEvidenceDto) {
     return withWorkspaceContext(this.dataSource, { workspaceId }, async (manager) => {
-      await this.requireOpportunity(manager, opportunityId);
+      await this.requireOpportunity(manager, workspaceId, opportunityId);
       const row = await manager.getRepository(OpportunityEvidence).save({
         workspaceId, opportunityId,
         signalId: dto.signalId ?? null,
@@ -77,14 +77,14 @@ export class OpportunityService {
 
   async listEvidence(workspaceId: string, opportunityId: string) {
     return withWorkspaceContext(this.dataSource, { workspaceId }, async (manager) => {
-      await this.requireOpportunity(manager, opportunityId);
-      return manager.getRepository(OpportunityEvidence).find({ where: { opportunityId }, order: { createdAt: 'DESC' } });
+      await this.requireOpportunity(manager, workspaceId, opportunityId);
+      return manager.getRepository(OpportunityEvidence).find({ where: { opportunityId, workspaceId }, order: { createdAt: 'DESC' } });
     });
   }
 
   async addReview(workspaceId: string, opportunityId: string, dto: CreateReviewDto, actorId?: string) {
     return withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (manager) => {
-      const opp = await this.requireOpportunity(manager, opportunityId);
+      const opp = await this.requireOpportunity(manager, workspaceId, opportunityId);
       const review = await manager.getRepository(OpportunityReview).save({
         workspaceId, opportunityId, reviewerId: actorId ?? null,
         decision: dto.decision,
@@ -101,7 +101,7 @@ export class OpportunityService {
       const next = statusMap[dto.decision];
       if (next) {
         this.assertTransition(opp.status, next);
-        await manager.getRepository(Opportunity).update({ id: opportunityId }, {
+        await manager.getRepository(Opportunity).update({ id: opportunityId, workspaceId }, {
           status: next,
           approvedBy: dto.decision === 'approved' ? (actorId ?? null) : opp.approvedBy,
           approvedAt: dto.decision === 'approved' ? new Date() : opp.approvedAt,
@@ -118,29 +118,29 @@ export class OpportunityService {
 
   async listReviews(workspaceId: string, opportunityId: string) {
     return withWorkspaceContext(this.dataSource, { workspaceId }, async (manager) => {
-      await this.requireOpportunity(manager, opportunityId);
-      return manager.getRepository(OpportunityReview).find({ where: { opportunityId }, order: { createdAt: 'DESC' } });
+      await this.requireOpportunity(manager, workspaceId, opportunityId);
+      return manager.getRepository(OpportunityReview).find({ where: { opportunityId, workspaceId }, order: { createdAt: 'DESC' } });
     });
   }
 
 
   async listEstimates(workspaceId: string, opportunityId: string) {
-    return withWorkspaceContext(this.dataSource, { workspaceId }, async (m) => { await this.requireOpportunity(m, opportunityId); return m.getRepository(MarketEstimate).find({ where: { opportunityId }, order: { createdAt: 'DESC' } }); });
+    return withWorkspaceContext(this.dataSource, { workspaceId }, async (m) => { await this.requireOpportunity(m, workspaceId, opportunityId); return m.getRepository(MarketEstimate).find({ where: { opportunityId, workspaceId }, order: { createdAt: 'DESC' } }); });
   }
   async addEstimate(workspaceId: string, opportunityId: string, dto: CreateMarketEstimateDto) {
     return withWorkspaceContext(this.dataSource, { workspaceId }, async (m) => {
-      await this.requireOpportunity(m, opportunityId);
+      await this.requireOpportunity(m, workspaceId, opportunityId);
       const row = await m.getRepository(MarketEstimate).save({ workspaceId, opportunityId, metricKey: dto.metricKey, value: dto.value, unit: dto.unit, currencyCode: dto.currencyCode ?? null, scenario: dto.scenario, assumptions: dto.assumptions ?? {}, sourceEvidenceIds: dto.sourceEvidenceIds ?? [] });
       await m.getRepository(OutboxEvent).insert({ workspaceId, eventType:'opportunity.estimate_added', aggregateType:'opportunity', aggregateId: opportunityId, payload:{ opportunityId, estimateId: row.id, metricKey: row.metricKey, scenario: row.scenario } });
       return row;
     });
   }
   async listCompetitors(workspaceId: string, opportunityId: string) {
-    return withWorkspaceContext(this.dataSource, { workspaceId }, async (m) => { await this.requireOpportunity(m, opportunityId); return m.getRepository(CompetitorObservation).find({ where: { opportunityId }, order: { observedAt: 'DESC' } }); });
+    return withWorkspaceContext(this.dataSource, { workspaceId }, async (m) => { await this.requireOpportunity(m, workspaceId, opportunityId); return m.getRepository(CompetitorObservation).find({ where: { opportunityId, workspaceId }, order: { observedAt: 'DESC' } }); });
   }
   async addCompetitor(workspaceId: string, opportunityId: string, dto: CreateCompetitorObservationDto) {
     return withWorkspaceContext(this.dataSource, { workspaceId }, async (m) => {
-      await this.requireOpportunity(m, opportunityId);
+      await this.requireOpportunity(m, workspaceId, opportunityId);
       const row = await m.getRepository(CompetitorObservation).save({ workspaceId, opportunityId, competitor: dto.competitor, competitorUrl: dto.competitorUrl ?? null, competitorType: dto.competitorType ?? 'unknown', pageUrl: dto.pageUrl ?? null, estimatedTraffic: dto.estimatedTraffic ?? null, contentDepthScore: dto.contentDepthScore ?? null, observedFeatures: dto.observedFeatures ?? [], observedAt: new Date(dto.observedAt), metrics: dto.metrics ?? {} });
       await m.getRepository(OutboxEvent).insert({ workspaceId, eventType:'opportunity.competitor_observed', aggregateType:'opportunity', aggregateId: opportunityId, payload:{ opportunityId, competitorObservationId: row.id, competitor: row.competitor } });
       return row;
@@ -169,7 +169,7 @@ export class OpportunityService {
 
   async transition(workspaceId: string, opportunityId: string, status: OpportunityStatus, actorId?: string) {
     return withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (m) => {
-      const opp = await this.requireOpportunity(m, opportunityId);
+      const opp = await this.requireOpportunity(m, workspaceId, opportunityId);
       this.assertTransition(opp.status, status);
       await m.getRepository(Opportunity).update({ id: opportunityId }, { status, approvedBy: status === OpportunityStatus.APPROVED ? (actorId ?? opp.approvedBy ?? null) : opp.approvedBy, approvedAt: status === OpportunityStatus.APPROVED ? new Date() : opp.approvedAt });
       await m.getRepository(AuditLog).insert({ workspaceId, actorId: actorId ?? null, action: 'opportunity.status_changed', resourceType: 'opportunity', resourceId: opportunityId, metadata: { from: opp.status, to: status } as any });
@@ -179,7 +179,7 @@ export class OpportunityService {
   }
   async createLaunchProposal(workspaceId: string, opportunityId: string, dto: CreateLaunchProposalDto, actorId?: string) {
     return withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (m) => {
-      const opp = await this.requireOpportunity(m, opportunityId);
+      const opp = await this.requireOpportunity(m, workspaceId, opportunityId);
       const allowed: OpportunityStatus[] = [OpportunityStatus.EVALUATED, OpportunityStatus.UNDER_REVIEW, OpportunityStatus.APPROVED, OpportunityStatus.LAUNCH_PROPOSED];
       if (!allowed.includes(opp.status)) throw new BadRequestException(`Opportunity cannot be proposed from status '${opp.status}'`);
       const proposal = await m.getRepository(LaunchProposal).save({ workspaceId, opportunityId, portfolioId: dto.portfolioId, proposedBy: actorId ?? null, name: dto.name, slug: dto.slug, status: 'proposed', plan: dto.plan ?? {} });
@@ -191,10 +191,10 @@ export class OpportunityService {
   }
 
   async listLaunchProposals(workspaceId: string, opportunityId: string) {
-    return withWorkspaceContext(this.dataSource, { workspaceId }, async (m) => { await this.requireOpportunity(m, opportunityId); return m.getRepository(LaunchProposal).find({ where: { opportunityId }, order: { createdAt: 'DESC' } }); });
+    return withWorkspaceContext(this.dataSource, { workspaceId }, async (m) => { await this.requireOpportunity(m, workspaceId, opportunityId); return m.getRepository(LaunchProposal).find({ where: { opportunityId, workspaceId }, order: { createdAt: 'DESC' } }); });
   }
-  private async requireOpportunity(manager: any, opportunityId: string) {
-    const opp = await manager.getRepository(Opportunity).findOne({ where: { id: opportunityId } });
+  private async requireOpportunity(manager: any, workspaceId: string, opportunityId: string) {
+    const opp = await manager.getRepository(Opportunity).findOne({ where: { id: opportunityId, workspaceId } });
     if (!opp) throw new NotFoundException('Opportunity not found');
     return opp as Opportunity;
   }
@@ -230,7 +230,7 @@ export class OpportunityService {
     if (!workspaceId) throw new BadRequestException('x-workspace-id is required');
     return withWorkspaceContext(this.dataSource, { workspaceId }, async (manager) => {
       const oppRepo = manager.getRepository(Opportunity);
-      const opp = await oppRepo.findOne({ where: { id: opportunityId } });
+      const opp = await oppRepo.findOne({ where: { id: opportunityId, workspaceId } });
       if (!opp) throw new NotFoundException('Opportunity not found');
       if ([OpportunityStatus.ARCHIVED, OpportunityStatus.REJECTED].includes(opp.status)) {
         throw new BadRequestException(`Opportunity cannot be scored from status '${opp.status}'`);
@@ -275,7 +275,7 @@ export class OpportunityService {
         inputs: dto as unknown as Record<string, unknown>,
       }));
 
-      await oppRepo.update({ id: opportunityId }, {
+      await oppRepo.update({ id: opportunityId, workspaceId }, {
         currentScore: n(total),
         confidenceScore: n(confidence),
         status: OpportunityStatus.EVALUATED,
@@ -298,7 +298,7 @@ export class OpportunityService {
     if (!workspaceId) throw new BadRequestException('x-workspace-id is required');
     return withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (manager) => {
       const oppRepo = manager.getRepository(Opportunity);
-      const opp = await oppRepo.findOne({ where: { id: opportunityId } });
+      const opp = await oppRepo.findOne({ where: { id: opportunityId, workspaceId } });
       if (!opp) throw new NotFoundException('Opportunity not found');
 
       const allowed: OpportunityStatus[] = [OpportunityStatus.EVALUATED, OpportunityStatus.APPROVED, OpportunityStatus.LAUNCH_PROPOSED, OpportunityStatus.PLANNED, OpportunityStatus.LAUNCHED];
@@ -319,7 +319,7 @@ export class OpportunityService {
         targetMarkets: opp.market ? [opp.market] : [],
       });
 
-      await oppRepo.update({ id: opportunityId }, {
+      await oppRepo.update({ id: opportunityId, workspaceId }, {
         status: OpportunityStatus.LAUNCHED,
         approvedAt: opp.approvedAt ?? new Date(),
       } as Partial<Opportunity>);
