@@ -15,7 +15,7 @@ export class IntelligenceService {
       let provider = dto.provider ?? 'mock-search';
       let sourceConfig: Record<string, unknown> = {};
       if (dto.sourceId) {
-        const source = await m.getRepository(SignalSource).findOne({ where: { id: dto.sourceId } });
+        const source = await m.getRepository(SignalSource).findOne({ where: { id: dto.sourceId, workspaceId } });
         if (!source) throw new NotFoundException('Signal source not found');
         if (!source.isEnabled) throw new BadRequestException('Signal source is disabled');
         provider = dto.provider ?? source.type ?? provider;
@@ -164,7 +164,7 @@ export class IntelligenceService {
 
   async requestOpportunityEnrichment(workspaceId: string, opportunityId: string, dto: { idempotencyKey?: string }, actorId?: string) {
     return withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (m) => {
-      const opp = await m.getRepository(Opportunity).findOne({ where: { id: opportunityId } as any });
+      const opp = await m.getRepository(Opportunity).findOne({ where: { id: opportunityId, workspaceId } as any });
       if (!opp) throw new NotFoundException('Opportunity not found');
       const base = dto.idempotencyKey ? `${dto.idempotencyKey}` : new Date().toISOString().slice(0, 13);
       const competitor = await this.requestGenericJob(workspaceId, { jobType: 'competitor.analyze', eventType: 'competitor.analyze_requested', aggregateType: 'opportunity', aggregateId: opportunityId, opportunityId, payload: { workspaceId, opportunityId, source: 'enrich' }, idempotencyKey: `enrich-competitor:${opportunityId}:${base}` }, actorId);

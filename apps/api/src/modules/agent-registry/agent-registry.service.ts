@@ -623,7 +623,7 @@ export class AgentRegistryService {
       const runId = (payload.runId ?? (approval as any).runId ?? undefined) as string | undefined;
       const result = await this.executeTool(workspaceId, toolKey, { input, runId, approvalId, idempotencyKey: `approval:${approvalId}` }, actorId);
       if ((approval as any).runId) {
-        const run = await m.getRepository(AgentRun).findOne({ where: { id: (approval as any).runId } as any });
+        const run = await m.getRepository(AgentRun).findOne({ where: { id: (approval as any).runId, workspaceId } as any });
         if (run && String((run as any).status) === AgentRunStatus.AWAITING_APPROVAL) {
           await m.query(`DELETE FROM agent_run_usage WHERE workspace_id = $1 AND run_id = $2`, [workspaceId, (run as any).id]);
           await m.query(`DELETE FROM agent_run_evidence WHERE workspace_id = $1 AND run_id = $2`, [workspaceId, (run as any).id]);
@@ -631,7 +631,7 @@ export class AgentRegistryService {
           await m.query(`UPDATE agent_tool_calls SET step_id = NULL WHERE workspace_id = $1 AND run_id = $2 AND step_id IS NOT NULL`, [workspaceId, (run as any).id]);
           await m.query(`DELETE FROM agent_run_steps WHERE workspace_id = $1 AND run_id = $2`, [workspaceId, (run as any).id]);
           const evt = await m.getRepository(OutboxEvent).save({ workspaceId, eventType: 'agent.run_requested', aggregateType: 'agent_run', aggregateId: (run as any).id, payload: { workspaceId, runId: (run as any).id, agentDefinitionId: (run as any).agentDefinitionId, agentVersionId: (run as any).agentVersionId, requestedBy: actorId ?? null, resumedAfterApproval: true, approvalId } } as any);
-          await m.getRepository(AgentRun).update({ id: (run as any).id } as any, { status: AgentRunStatus.QUEUED, error: null, output: null, startedAt: null, finishedAt: null } as any);
+          await m.getRepository(AgentRun).update({ id: (run as any).id, workspaceId } as any, { status: AgentRunStatus.QUEUED, error: null, output: null, startedAt: null, finishedAt: null } as any);
           await m.getRepository(AuditLog).insert({ workspaceId, actorId: actorId ?? null, action: 'agent_run.resumed_after_approval', resourceType: 'agent_run', resourceId: (run as any).id, metadata: { approvalId, eventId: (evt as any).id } as any } as any);
         }
       }
@@ -640,7 +640,7 @@ export class AgentRegistryService {
   }
   async listToolCalls(workspaceId: string, toolKey?: string, runId?: string) {
     return withWorkspaceContext(this.dataSource, { workspaceId }, async (m) => {
-      const where: any = {};
+      const where: any = { workspaceId };
       if (toolKey) where.toolKey = toolKey;
       if (runId) where.runId = runId;
       return m.getRepository(AgentToolCall).find({ where, order: { createdAt: 'DESC' } as any, take: 100 });
@@ -653,7 +653,7 @@ export class AgentRegistryService {
       if (!tool) throw new NotFoundException('Tool not found');
       if (String((tool as any).status) !== AgentResourceStatus.ACTIVE) throw new BadRequestException('Tool is disabled');
       if (dto.runId) {
-        const run = await m.getRepository(AgentRun).findOne({ where: { id: dto.runId } as any });
+        const run = await m.getRepository(AgentRun).findOne({ where: { id: dto.runId, workspaceId } as any });
         if (!run) throw new NotFoundException('Agent run not found');
       }
 
@@ -801,7 +801,7 @@ export class AgentRegistryService {
   async setDefinitionStatus(workspaceId: string, agentId: string, status: AgentDefinitionStatus, actorId?: string) {
     return withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (m) => {
       const repo = m.getRepository(AgentDefinition);
-      const agent = await repo.findOne({ where: { id: agentId } as any });
+      const agent = await repo.findOne({ where: { id: agentId, workspaceId } as any });
       if (!agent) throw new NotFoundException('Agent definition not found');
       (agent as any).status = status;
       await repo.save(agent);
@@ -812,14 +812,14 @@ export class AgentRegistryService {
 
   async createRun(workspaceId: string, agentId: string, dto: { agentVersionId?: string; goal?: string; input?: Record<string, unknown>; idempotencyKey?: string }, actorId?: string) {
     return withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (m) => {
-      const agent = await m.getRepository(AgentDefinition).findOne({ where: { id: agentId } as any });
+      const agent = await m.getRepository(AgentDefinition).findOne({ where: { id: agentId, workspaceId } as any });
       if (!agent) throw new NotFoundException('Agent definition not found');
       if (String((agent as any).status) === AgentDefinitionStatus.ARCHIVED) throw new BadRequestException('Agent definition is archived');
       const injection = assessUntrustedText(`${dto.goal ?? ''}\n${JSON.stringify(dto.input ?? {})}`, { maxLength: 12000 });
       if (injection.suspected) throw new BadRequestException(`Prompt injection suspected in run input (${injection.signals.join(',')})`);
       const versionId = dto.agentVersionId ?? ((agent as any).currentVersionId as string | null);
       if (!versionId) throw new BadRequestException('Agent has no active/current version');
-      const version = await m.getRepository(AgentVersion).findOne({ where: { id: versionId, agentDefinitionId: agentId } as any });
+      const version = await m.getRepository(AgentVersion).findOne({ where: { id: versionId, agentDefinitionId: agentId, workspaceId } as any });
       if (!version) throw new NotFoundException('Agent version not found');
       if (String((version as any).status) !== AgentVersionStatus.ACTIVE) throw new BadRequestException('Agent version must be active to run');
 
@@ -830,7 +830,7 @@ export class AgentRegistryService {
         if (existing) return { accepted: true, deduped: true, runId: (existing as any).id, status: (existing as any).status };
       }
       const modelPolicy = (version as any).modelPolicyId
-        ? await m.getRepository(AgentModelPolicy).findOne({ where: { id: (version as any).modelPolicyId } as any })
+        ? await m.getRepository(AgentModelPolicy).findOne({ where: { id: (version as any).modelPolicyId, workspaceId } as any })
         : null;
       const provider = modelPolicy ? String((modelPolicy as any).provider ?? 'unknown') : null;
       const decision = await this.agentOps.evaluateRun(workspaceId, agentId, provider);
@@ -877,9 +877,9 @@ export class AgentRegistryService {
 
   async listRuns(workspaceId: string, agentId: string) {
     return withWorkspaceContext(this.dataSource, { workspaceId }, async (m) => {
-      const agent = await m.getRepository(AgentDefinition).findOne({ where: { id: agentId } as any });
+      const agent = await m.getRepository(AgentDefinition).findOne({ where: { id: agentId, workspaceId } as any });
       if (!agent) throw new NotFoundException('Agent definition not found');
-      return m.getRepository(AgentRun).find({ where: { agentDefinitionId: agentId } as any, order: { createdAt: 'DESC' } as any, take: 100 });
+      return m.getRepository(AgentRun).find({ where: { agentDefinitionId: agentId, workspaceId } as any, order: { createdAt: 'DESC' } as any, take: 100 });
     });
   }
 
@@ -902,7 +902,7 @@ export class AgentRegistryService {
 
   async getRun(workspaceId: string, agentId: string, runId: string) {
     return withWorkspaceContext(this.dataSource, { workspaceId }, async (m) => {
-      const run = await m.getRepository(AgentRun).findOne({ where: { id: runId, agentDefinitionId: agentId } as any });
+      const run = await m.getRepository(AgentRun).findOne({ where: { id: runId, agentDefinitionId: agentId, workspaceId } as any });
       if (!run) throw new NotFoundException('Agent run not found');
       return this.loadRunDetail(workspaceId, run);
     });
@@ -910,7 +910,7 @@ export class AgentRegistryService {
 
   async listWorkspaceRuns(workspaceId: string, agentDefinitionId?: string) {
     return withWorkspaceContext(this.dataSource, { workspaceId }, async (m) => {
-      const where: any = {};
+      const where: any = { workspaceId };
       if (agentDefinitionId) where.agentDefinitionId = agentDefinitionId;
       return m.getRepository(AgentRun).find({ where, order: { createdAt: 'DESC' } as any, take: 100 });
     });
@@ -918,7 +918,7 @@ export class AgentRegistryService {
 
   async getWorkspaceRun(workspaceId: string, runId: string) {
     return withWorkspaceContext(this.dataSource, { workspaceId }, async (m) => {
-      const run = await m.getRepository(AgentRun).findOne({ where: { id: runId } as any });
+      const run = await m.getRepository(AgentRun).findOne({ where: { id: runId, workspaceId } as any });
       if (!run) throw new NotFoundException('Agent run not found');
       return this.loadRunDetail(workspaceId, run);
     });
@@ -926,7 +926,7 @@ export class AgentRegistryService {
 
   async cancelWorkspaceRun(workspaceId: string, runId: string, actorId?: string) {
     return withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (m) => {
-      const run = await m.getRepository(AgentRun).findOne({ where: { id: runId } as any });
+      const run = await m.getRepository(AgentRun).findOne({ where: { id: runId, workspaceId } as any });
       if (!run) throw new NotFoundException('Agent run not found');
       return this.cancelRun(workspaceId, String((run as any).agentDefinitionId), runId, actorId);
     });
@@ -934,7 +934,7 @@ export class AgentRegistryService {
 
   async retryWorkspaceRun(workspaceId: string, runId: string, actorId?: string) {
     return withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (m) => {
-      const run = await m.getRepository(AgentRun).findOne({ where: { id: runId } as any });
+      const run = await m.getRepository(AgentRun).findOne({ where: { id: runId, workspaceId } as any });
       if (!run) throw new NotFoundException('Agent run not found');
       return this.retryRun(workspaceId, String((run as any).agentDefinitionId), runId, actorId);
     });
@@ -947,7 +947,7 @@ export class AgentRegistryService {
       if (!run) throw new NotFoundException('Agent run not found');
       const status = String((run as any).status);
       if (['succeeded', 'failed', 'cancelled'].includes(status)) return { cancelled: false, runId, status };
-      await repo.update({ id: runId } as any, { status: AgentRunStatus.CANCELLED, finishedAt: new Date(), error: `cancelled by ${actorId ?? 'system'}` } as any);
+      await repo.update({ id: runId, workspaceId } as any, { status: AgentRunStatus.CANCELLED, finishedAt: new Date(), error: `cancelled by ${actorId ?? 'system'}` } as any);
       await m.getRepository(AuditLog).insert({ workspaceId, actorId: actorId ?? null, action: 'agent_run.cancelled', resourceType: 'agent_run', resourceId: runId, metadata: {} as any } as any);
       return { cancelled: true, runId, status: AgentRunStatus.CANCELLED };
     });
@@ -965,7 +965,7 @@ export class AgentRegistryService {
       await m.query(`DELETE FROM agent_run_messages WHERE workspace_id = $1 AND run_id = $2`, [workspaceId, runId]);
       await m.query(`DELETE FROM agent_tool_calls WHERE workspace_id = $1 AND run_id = $2`, [workspaceId, runId]);
       await m.query(`DELETE FROM agent_run_steps WHERE workspace_id = $1 AND run_id = $2`, [workspaceId, runId]);
-      await repo.update({ id: runId } as any, { status: AgentRunStatus.QUEUED, error: null, output: null, startedAt: null, finishedAt: null } as any);
+      await repo.update({ id: runId, workspaceId } as any, { status: AgentRunStatus.QUEUED, error: null, output: null, startedAt: null, finishedAt: null } as any);
       const evt = await m.getRepository(OutboxEvent).save({
         workspaceId,
         eventType: 'agent.run_requested',

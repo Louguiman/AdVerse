@@ -40,14 +40,14 @@ export class KeywordService {
   }
   async metrics(workspaceId: string, keywordId: string) {
     return withWorkspaceContext(this.dataSource, { workspaceId }, async (m) => {
-      const k = await m.getRepository(Keyword).findOne({ where: { id: keywordId } });
+      const k = await m.getRepository(Keyword).findOne({ where: { id: keywordId, workspaceId } });
       if (!k) throw new NotFoundException('Keyword not found');
-      return m.getRepository(KeywordMetric).find({ where: { keywordId }, order: { observedOn: 'DESC' } });
+      return m.getRepository(KeywordMetric).find({ where: { keywordId, workspaceId }, order: { observedOn: 'DESC' } });
     });
   }
   async addMetric(workspaceId: string, keywordId: string, dto: CreateKeywordMetricDto) {
     return withWorkspaceContext(this.dataSource, { workspaceId }, async (m) => {
-      const k = await m.getRepository(Keyword).findOne({ where: { id: keywordId } });
+      const k = await m.getRepository(Keyword).findOne({ where: { id: keywordId, workspaceId } });
       if (!k) throw new NotFoundException('Keyword not found');
       return m.getRepository(KeywordMetric).save({ workspaceId, keywordId, source: dto.source, observedOn: dto.observedOn, searchVolume: dto.searchVolume ?? null, difficulty: dto.difficulty == null ? null : dto.difficulty.toFixed(2), cpc: dto.cpc == null ? null : dto.cpc.toFixed(4), currency: dto.currency ?? null, metadata: dto.metadata ?? {} });
     });

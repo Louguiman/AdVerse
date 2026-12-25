@@ -12,9 +12,9 @@ export class KeywordClusterService {
   }
   async addItem(workspaceId: string, clusterId: string, keywordId: string) {
     return withWorkspaceContext(this.dataSource, { workspaceId }, async (m) => {
-      const cluster = await m.getRepository(KeywordCluster).findOne({ where: { id: clusterId } });
+      const cluster = await m.getRepository(KeywordCluster).findOne({ where: { id: clusterId, workspaceId } });
       if (!cluster) throw new NotFoundException('Cluster not found');
-      const kw = await m.getRepository(Keyword).findOne({ where: { id: keywordId } });
+      const kw = await m.getRepository(Keyword).findOne({ where: { id: keywordId, workspaceId } });
       if (!kw) throw new NotFoundException('Keyword not found');
       const existing = await m.getRepository(KeywordClusterItem).findOne({ where: { workspaceId, clusterId, keywordId } as any });
       if (existing) return existing;
@@ -23,15 +23,15 @@ export class KeywordClusterService {
   }
   async items(workspaceId: string, clusterId: string) {
     return withWorkspaceContext(this.dataSource, { workspaceId }, async (m) => {
-      const cluster = await m.getRepository(KeywordCluster).findOne({ where: { id: clusterId } });
+      const cluster = await m.getRepository(KeywordCluster).findOne({ where: { id: clusterId, workspaceId } });
       if (!cluster) throw new NotFoundException('Cluster not found');
-      return m.getRepository(KeywordClusterItem).find({ where: { clusterId }, order: { createdAt: 'DESC' } });
+      return m.getRepository(KeywordClusterItem).find({ where: { clusterId, workspaceId }, order: { createdAt: 'DESC' } });
     });
   }
 
   async recalculate(workspaceId: string, clusterId: string) {
     return withWorkspaceContext(this.dataSource, { workspaceId }, async (m) => {
-      const cluster = await m.getRepository(KeywordCluster).findOne({ where: { id: clusterId } });
+      const cluster = await m.getRepository(KeywordCluster).findOne({ where: { id: clusterId, workspaceId } });
       if (!cluster) throw new NotFoundException('Cluster not found');
       const rows = await m.query(
         `SELECT count(DISTINCT kci.keyword_id)::int as keyword_count,

@@ -46,7 +46,7 @@ export class SignalService {
   async convert(workspaceId: string, signalId: string, dto: ConvertSignalDto, actorId?: string) {
     if (!workspaceId) throw new BadRequestException('x-workspace-id is required');
     return withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (m) => {
-      const signal = await m.getRepository(Signal).findOne({ where: { id: signalId } });
+      const signal = await m.getRepository(Signal).findOne({ where: { id: signalId, workspaceId } });
       if (!signal) throw new NotFoundException('Signal not found');
       if (((signal.payload ?? {}) as any).archivedAt) throw new BadRequestException('Signal is archived');
       const opp = await m.getRepository(Opportunity).save({
@@ -62,10 +62,10 @@ export class SignalService {
 
   async archive(workspaceId: string, signalId: string, reason?: string, actorId?: string) {
     return withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (m) => {
-      const signal = await m.getRepository(Signal).findOne({ where: { id: signalId } });
+      const signal = await m.getRepository(Signal).findOne({ where: { id: signalId, workspaceId } });
       if (!signal) throw new NotFoundException('Signal not found');
       const payload = { ...(signal.payload ?? {}), archivedAt: new Date().toISOString(), archivedReason: reason ?? null, archivedBy: actorId ?? null };
-      await m.getRepository(Signal).update({ id: signalId }, { payload: payload as any } as any);
+      await m.getRepository(Signal).update({ id: signalId, workspaceId }, { payload: payload as any } as any);
       await m.getRepository(OutboxEvent).insert({ workspaceId, eventType: 'signal.archived', aggregateType: 'signal', aggregateId: signalId, payload: { signalId, reason: (reason ?? null) as any } });
       return { ...signal, payload };
     });
