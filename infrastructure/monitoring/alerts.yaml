@@ -31,6 +31,14 @@ spec:
           annotations:
             summary: ADVERSE API p95 latency is high
             description: p95 latency exceeded 400ms for 10 minutes.
+        - alert: AdverseApiUnhandledErrors
+          expr: sum(rate(api_unhandled_errors_total{job="adverse-api"}[5m])) > 0.05
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: ADVERSE API unhandled errors are rising
+            description: More than 0.05 unhandled errors per second for 10 minutes.
     - name: adverse.worker
       rules:
         - alert: AdverseWorkerDown

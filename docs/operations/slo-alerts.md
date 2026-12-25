@@ -18,6 +18,8 @@
 - Outbox oldest pending age
 - Dead-letter growth
 
+Baseline alerts are defined in `infrastructure/monitoring/alerts.yaml` (`AdverseApiDown`, `AdverseApiHigh5xxRate`, `AdverseApiHighLatencyP95`, `AdverseApiUnhandledErrors`, `AdverseWorkerDown`, `AdverseOutboxOldestPendingAge`, `AdverseDeadLetterGrowth`).
+
 The API exposes Prometheus-format HTTP metrics at `GET /api/v1/metrics`:
 - `http_server_requests_total{method,path,status}`
 - `http_server_request_duration_seconds_bucket{le,method,path,status}`
