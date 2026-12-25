@@ -29,10 +29,17 @@ export function normalizeRequestPath(rawPath: string): string {
 class MetricsRegistry {
   private readonly requestCounts = new Map<string, number>();
   private readonly durationMetrics = new Map<string, DurationMetric>();
+  private readonly unhandledErrors = new Map<string, number>();
 
   reset(): void {
     this.requestCounts.clear();
     this.durationMetrics.clear();
+    this.unhandledErrors.clear();
+  }
+
+  recordUnhandledError(path: string): void {
+    const label = `path="${escapeLabelValue(normalizeRequestPath(path))}"`;
+    this.unhandledErrors.set(label, (this.unhandledErrors.get(label) ?? 0) + 1);
   }
 
   recordRequest(method: string, path: string, status: number, durationMs: number): void {
@@ -76,6 +83,12 @@ class MetricsRegistry {
       lines.push(`http_server_request_duration_seconds_bucket{le="+Inf",${labels}} ${metric.count}`);
       lines.push(`http_server_request_duration_seconds_sum{${labels}} ${metric.sumSeconds}`);
       lines.push(`http_server_request_duration_seconds_count{${labels}} ${metric.count}`);
+    }
+
+    lines.push('# HELP api_unhandled_errors_total Unhandled server errors reported by the API.');
+    lines.push('# TYPE api_unhandled_errors_total counter');
+    for (const [labels, count] of [...this.unhandledErrors.entries()].sort(([left], [right]) => left.localeCompare(right))) {
+      lines.push(`api_unhandled_errors_total{${labels}} ${count}`);
     }
     return `${lines.join('\n')}\n`;
   }

@@ -152,6 +152,8 @@ jobs:
         run: pnpm --filter @adverse/api test:shutdown
       - name: API readiness tests
         run: pnpm --filter @adverse/api test:readiness
+      - name: API error filter tests
+        run: pnpm --filter @adverse/api test:error-filter
       - name: Integration tests
         run: pnpm --filter @adverse/api test:integration
       - name: Integration isolation suite
