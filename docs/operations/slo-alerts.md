@@ -23,10 +23,13 @@ The API exposes Prometheus-format HTTP metrics at `GET /api/v1/metrics`:
 - `http_server_request_duration_seconds_bucket{le,method,path,status}`
 - `http_server_request_duration_seconds_sum{...}`
 - `http_server_request_duration_seconds_count{...}`
+- `api_unhandled_errors_total{path}`
 
 Paths are normalized before labeling so IDs do not create unbounded label cardinality. Scrape config must add `job="adverse-api"`; the alert expressions already use that label. The API metrics endpoint is excluded from rate limiting and its own request accounting.
 
 The worker exposes `adverse_outbox_oldest_pending_age_seconds` and `adverse_dead_letter_total` at `GET /metrics` on `WORKER_METRICS_PORT` (default `9464`). `infrastructure/monitoring/servicemonitors.yaml` adds scrape targets and re-labels them with `job="adverse-api"` and `job="adverse-worker"`, matching the alert expressions. `adverse_dead_letter_total` is a current backlog gauge, so its alert fires while any dead letters remain unresolved for 15 minutes.
+
+`infrastructure/load/api-smoke.mjs` provides a dependency-free HTTP smoke/load check (`SMOKE_BASE_URL`, `SMOKE_PATH`, `SMOKE_REQUESTS`, `SMOKE_CONCURRENCY`, `SMOKE_MAX_P95_MS`, `SMOKE_MAX_ERROR_RATE`) used in CI to gate builds on error rate and p95 latency against the built API binary.
 
 ## Response
 

@@ -183,6 +183,17 @@ jobs:
           PY
       - name: API container image build
         run: docker build -f infrastructure/docker/Dockerfile.node-service --build-arg APP_NAME=api -t adverse-api:ci .
+      - name: API smoke load check
+        run: |
+          pnpm --filter @adverse/api build
+          API_PORT=3100 RATE_LIMIT_MAX=10000 AUTH_RATE_LIMIT_MAX=10000 node apps/api/dist/apps/api/src/main.js &
+          API_PID=$!
+          trap 'kill "$API_PID"' EXIT
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:3100/api/v1/health >/dev/null; then break; fi
+            sleep 1
+          done
+          SMOKE_BASE_URL=http://127.0.0.1:3100 SMOKE_REQUESTS=200 SMOKE_CONCURRENCY=10 node infrastructure/load/api-smoke.mjs
       - name: Dependency audit (high+)
         run: pnpm audit --audit-level=high
         continue-on-error: true
