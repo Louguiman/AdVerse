@@ -20,18 +20,42 @@ function required(name: string): string {
   return value;
 }
 
-function optionalCsv(name: string): string[] {
-  const value = process.env[name]?.trim();
-  if (!value) return [];
-  return value.split(',').map((item) => item.trim()).filter(Boolean);
-}
 
-function optionalPositiveInt(name: string, fallback: number): number {
+function optionalPositiveInt(name: string, fallback: number, max = Number.MAX_SAFE_INTEGER): number {
   const value = process.env[name]?.trim();
   if (!value) return fallback;
   const parsed = Number(value);
-  if (!Number.isInteger(parsed) || parsed <= 0) throw new Error(`Invalid positive integer env ${name}: ${value}`);
+  if (!Number.isInteger(parsed) || parsed <= 0 || parsed > max) throw new Error(`Invalid positive integer env ${name}: ${value}`);
   return parsed;
+}
+
+function optionalUrl(name: string, fallback: string, protocols: string[]): string {
+  const value = process.env[name]?.trim() || fallback;
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new Error(`Invalid URL env ${name}: ${value}`);
+  }
+  if (!protocols.includes(url.protocol)) throw new Error(`Invalid protocol for ${name}: ${url.protocol}`);
+  return value;
+}
+
+function optionalOrigins(): string[] {
+  const value = process.env.CORS_ORIGINS?.trim();
+  if (!value) return [];
+  return value.split(',').map((item) => item.trim()).filter(Boolean).map((origin) => {
+    let url: URL;
+    try {
+      url = new URL(origin);
+    } catch {
+      throw new Error(`Invalid CORS origin: ${origin}`);
+    }
+    if ((url.protocol !== 'http:' && url.protocol !== 'https:') || url.pathname !== '/' || url.search || url.hash) {
+      throw new Error(`Invalid CORS origin: ${origin}`);
+    }
+    return url.origin;
+  });
 }
 
 export type RateLimitBackend = 'memory' | 'redis';
@@ -65,7 +89,9 @@ export function resetApiEnvCacheForTests(): void {
 export function getApiEnv(): ApiEnv {
   if (cached) return cached;
   const nodeEnv = process.env.NODE_ENV ?? 'development';
+  if (!['development', 'test', 'production'].includes(nodeEnv)) throw new Error(`Invalid NODE_ENV: ${nodeEnv}`);
   const databaseUrl = required('DATABASE_URL');
+  if (!/^postgres(ql)?:\/\//.test(databaseUrl)) throw new Error('Invalid DATABASE_URL protocol');
   const jwtAccessSecret = process.env.JWT_ACCESS_SECRET?.trim() || (nodeEnv === 'production' ? '' : 'dev-insecure-change-me');
   if (!jwtAccessSecret) throw new Error('Missing required env: JWT_ACCESS_SECRET');
   if (nodeEnv === 'production' && jwtAccessSecret === 'dev-insecure-change-me') {
@@ -75,18 +101,18 @@ export function getApiEnv(): ApiEnv {
   if (rateLimitBackendValue !== 'memory' && rateLimitBackendValue !== 'redis') {
     throw new Error(`Invalid RATE_LIMIT_BACKEND: ${rateLimitBackendValue}`);
   }
-  const redisUrl = process.env.REDIS_URL?.trim() || 'redis://127.0.0.1:6379';
+  const redisUrl = optionalUrl('REDIS_URL', 'redis://127.0.0.1:6379', ['redis:', 'rediss:']);
   cached = {
     nodeEnv,
-    port: Number(process.env.API_PORT ?? 3001),
+    port: optionalPositiveInt('API_PORT', 3001, 65535),
     databaseUrl,
     jwtAccessSecret,
-    jwtIssuer: process.env.JWT_ISSUER ?? 'adverse-api',
-    jwtAudience: process.env.JWT_AUDIENCE ?? 'adverse-control-center',
+    jwtIssuer: process.env.JWT_ISSUER?.trim() || 'adverse-api',
+    jwtAudience: process.env.JWT_AUDIENCE?.trim() || 'adverse-control-center',
     agentsEnabled: process.env.AGENTS_ENABLED?.trim()?.toLowerCase() === 'true',
     agentActivationRequireEvaluation: optionalBoolean('AGENT_ACTIVATION_REQUIRE_EVALUATION', true),
     agentActivationMinScore: optionalScore('AGENT_ACTIVATION_MIN_SCORE', 0),
-    corsOrigins: optionalCsv('CORS_ORIGINS'),
+    corsOrigins: optionalOrigins(),
     trustProxy: optionalBoolean('TRUST_PROXY', nodeEnv === 'production'),
     rateLimitWindowMs: optionalPositiveInt('RATE_LIMIT_WINDOW_MS', 60_000),
     rateLimitMax: optionalPositiveInt('RATE_LIMIT_MAX', 300),

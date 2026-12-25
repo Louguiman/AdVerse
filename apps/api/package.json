@@ -14,6 +14,7 @@
     "test:metrics": "ts-node --transpile-only src/common/metrics/metrics.registry.spec.ts",
     "test:idempotency": "ts-node --transpile-only src/common/interceptors/idempotency.interceptor.spec.ts",
     "test:pagination": "ts-node --transpile-only src/common/pagination/pagination.spec.ts",
+    "test:env": "ts-node --transpile-only src/config/env.spec.ts",
     "test:standard-list": "ts-node --transpile-only src/common/pagination/standard-list.interceptor.spec.ts",
     "test:rate-limit": "ts-node --transpile-only src/common/middleware/rate-limit.middleware.spec.ts",
     "test:rate-limit-store": "ts-node --transpile-only src/common/middleware/redis-rate-limit.store.spec.ts",

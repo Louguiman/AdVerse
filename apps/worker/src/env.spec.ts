@@ -53,6 +53,18 @@ process.env.OUTBOX_POLL_MS = '250';
 process.env.WORKER_CONCURRENCY = '1.5';
 assert.throws(() => getWorkerEnv(), /Invalid positive integer env WORKER_CONCURRENCY/);
 
+process.env.WORKER_CONCURRENCY = '5';
+process.env.WORKER_METRICS_PORT = '70000';
+assert.throws(() => getWorkerEnv(), /Invalid positive integer env WORKER_METRICS_PORT/);
+resetWorkerEnvCacheForTests();
+process.env.WORKER_METRICS_PORT = '9465';
+process.env.REDIS_URL = 'http://127.0.0.1:6379';
+assert.throws(() => getWorkerEnv(), /Invalid protocol for REDIS_URL/);
+resetWorkerEnvCacheForTests();
+process.env.REDIS_URL = 'redis://127.0.0.1:6380';
+process.env.NODE_ENV = 'staging';
+assert.throws(() => getWorkerEnv(), /Invalid NODE_ENV/);
+
 clearEnv();
 resetWorkerEnvCacheForTests();
 console.log('worker env spec: OK');
