@@ -156,6 +156,8 @@ jobs:
         run: pnpm --filter @adverse/api test:error-filter
       - name: Developer OpenAPI contract tests
         run: pnpm --filter @adverse/api test:openapi
+      - name: Monitoring alert metric verification
+        run: node infrastructure/monitoring/verify-alerts.mjs
       - name: Integration tests
         run: pnpm --filter @adverse/api test:integration
       - name: Integration isolation suite

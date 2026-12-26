@@ -18,6 +18,8 @@
 - Outbox oldest pending age
 - Dead-letter growth
 
+CI runs `node infrastructure/monitoring/verify-alerts.mjs` to assert required alert names and that every PromQL metric identifier is emitted by the API, worker, or Kubernetes `up` target.
+
 Baseline alerts are defined in `infrastructure/monitoring/alerts.yaml` (`AdverseApiDown`, `AdverseApiHigh5xxRate`, `AdverseApiHighLatencyP95`, `AdverseApiUnhandledErrors`, `AdverseWorkerDown`, `AdverseOutboxOldestPendingAge`, `AdverseDeadLetterGrowth`).
 
 The API exposes Prometheus-format HTTP metrics at `GET /api/v1/metrics`:
