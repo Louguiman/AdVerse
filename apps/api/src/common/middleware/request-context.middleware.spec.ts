@@ -1,7 +1,7 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import type { Response } from 'express';
-import { parseTraceparent, RequestContextMiddleware, type RequestWithId } from './request-context.middleware';
+import { parseTraceparent, parseTraceparentSpanId, RequestContextMiddleware, type RequestWithId } from './request-context.middleware';
 import { RequestLoggerMiddleware } from './request-logger.middleware';
 import { createStructuredLogger } from '../logging/structured-logger';
 
@@ -12,6 +12,8 @@ assert.equal(parseTraceparent(traceparent), traceId);
 assert.equal(parseTraceparent(traceparent.toUpperCase()), traceId);
 assert.equal(parseTraceparent(`00-${'0'.repeat(32)}-00f067aa0ba902b7-01`), null);
 assert.equal(parseTraceparent('00-short'), null);
+assert.equal(parseTraceparentSpanId(traceparent), '00f067aa0ba902b7');
+assert.equal(parseTraceparentSpanId('00-invalid'), null);
 
 const headers: Record<string, string> = {};
 const res = {
@@ -35,6 +37,7 @@ middleware.use(req, res, () => { called = true; });
 assert.equal(called, true);
 assert.equal(req.requestId, 'corr-123');
 assert.equal(req.traceId, traceId);
+assert.equal(req.parentSpanId, '00f067aa0ba902b7');
 assert.equal(headers['x-request-id'], 'corr-123');
 assert.equal(headers['x-trace-id'], traceId);
 

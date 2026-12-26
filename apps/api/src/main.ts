@@ -8,6 +8,7 @@ import { getApiEnv } from './config/env';
 import { RequestContextMiddleware } from './common/middleware/request-context.middleware';
 import { RequestLoggerMiddleware } from './common/middleware/request-logger.middleware';
 import { MetricsMiddleware } from './common/middleware/metrics.middleware';
+import { TraceExportMiddleware } from './common/tracing/trace-export.middleware';
 import { RateLimitMiddleware } from './common/middleware/rate-limit.middleware';
 import { InMemoryRateLimitStore } from './common/middleware/rate-limit.store';
 import { RedisRateLimitStore } from './common/middleware/redis-rate-limit.store';
@@ -52,6 +53,7 @@ async function bootstrap() {
   app.setGlobalPrefix('api/v1');
   app.use(new MetricsMiddleware().use.bind(new MetricsMiddleware()));
   app.use(new RequestContextMiddleware().use.bind(new RequestContextMiddleware()));
+  app.use(new TraceExportMiddleware().use.bind(new TraceExportMiddleware()));
   const rateLimitStore: RateLimitStore = env.rateLimitBackend === 'redis'
     ? new RedisRateLimitStore(env.redisUrl)
     : new InMemoryRateLimitStore();

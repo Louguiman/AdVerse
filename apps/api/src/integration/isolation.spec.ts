@@ -11,7 +11,15 @@ import { bootstrapOwner, req, startIntegrationApp, switchWorkspace } from './har
 async function main() {
   const { base, close } = await startIntegrationApp();
   try {
+    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
+    await AppDataSource.query('DELETE FROM workspace_quota_counters');
     const ownerA = await bootstrapOwner(base);
+    const ownerPlan = await req(base, '/api/v1/tenant/subscription', {
+      method: 'POST',
+      headers: ownerA.authz,
+      body: JSON.stringify({ planKey: 'growth' }),
+    });
+    assert.equal(ownerPlan.status, 201);
     const token = ownerA.authz.authorization.replace('Bearer ', '');
     const suffix = randomUUID().slice(0, 8);
     const created = await req(base, '/api/v1/tenant/workspaces', {
@@ -23,6 +31,12 @@ async function main() {
     const workspaceB = (created.body as { workspace: { id: string } }).workspace.id;
     assert.ok(workspaceB && workspaceB !== ownerA.workspaceId);
     const authzB = await switchWorkspace(base, token, workspaceB);
+    const planSwitch = await req(base, '/api/v1/tenant/subscription', {
+      method: 'POST',
+      headers: authzB,
+      body: JSON.stringify({ planKey: 'growth' }),
+    });
+    assert.equal(planSwitch.status, 201);
 
     const portfolio = await req(base, '/api/v1/portfolios', {
       method: 'POST',
@@ -80,7 +94,7 @@ async function main() {
         lines: [{ description: 'Seats', quantity: 1, unitAmount: '10.000000' }],
       }),
     });
-    assert.equal(invoice.status, 201);
+    assert.equal(invoice.status, 201, JSON.stringify(invoice.body));
     const invoiceId = (invoice.body as { id: string }).id;
     assert.equal((await req(base, `/api/v1/tenant/billing/invoices/${invoiceId}`, { headers: ownerA.authz })).status, 404);
     assert.equal((await req(base, `/api/v1/tenant/billing/invoices/${invoiceId}/finalize`, {

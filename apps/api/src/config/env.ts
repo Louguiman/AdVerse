@@ -41,6 +41,25 @@ function optionalUrl(name: string, fallback: string, protocols: string[]): strin
   return value;
 }
 
+function optionalEnum<T extends string>(name: string, fallback: T, allowed: readonly T[]): T {
+  const value = process.env[name]?.trim().toLowerCase() ?? fallback;
+  if (!allowed.includes(value as T)) throw new Error(`Invalid ${name}: ${value}`);
+  return value as T;
+}
+
+function optionalHttpEndpoint(name: string): string | null {
+  const value = process.env[name]?.trim();
+  if (!value) return null;
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new Error(`Invalid URL env ${name}: ${value}`);
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new Error(`Invalid protocol for ${name}: ${url.protocol}`);
+  return value.replace(/\/$/, '');
+}
+
 function optionalOrigins(): string[] {
   const value = process.env.CORS_ORIGINS?.trim();
   if (!value) return [];
@@ -78,6 +97,10 @@ export interface ApiEnv {
   rateLimitBackend: RateLimitBackend;
   redisUrl: string;
   idempotencyTtlSeconds: number;
+  otelTracesExporter: 'none' | 'otlp';
+  otelExporterOtlpEndpoint: string | null;
+  otelExporterOtlpTracesEndpoint: string | null;
+  otelServiceName: string;
 }
 
 let cached: ApiEnv | null = null;
@@ -102,6 +125,12 @@ export function getApiEnv(): ApiEnv {
     throw new Error(`Invalid RATE_LIMIT_BACKEND: ${rateLimitBackendValue}`);
   }
   const redisUrl = optionalUrl('REDIS_URL', 'redis://127.0.0.1:6379', ['redis:', 'rediss:']);
+  const otelTracesExporter = optionalEnum('OTEL_TRACES_EXPORTER', 'none', ['none', 'otlp'] as const);
+  const otelExporterOtlpEndpoint = optionalHttpEndpoint('OTEL_EXPORTER_OTLP_ENDPOINT');
+  const otelExporterOtlpTracesEndpoint = optionalHttpEndpoint('OTEL_EXPORTER_OTLP_TRACES_ENDPOINT');
+  if (otelTracesExporter === 'otlp' && !otelExporterOtlpEndpoint && !otelExporterOtlpTracesEndpoint) {
+    throw new Error('OTEL_EXPORTER_OTLP_ENDPOINT or OTEL_EXPORTER_OTLP_TRACES_ENDPOINT is required when OTEL_TRACES_EXPORTER=otlp');
+  }
   cached = {
     nodeEnv,
     port: optionalPositiveInt('API_PORT', 3001, 65535),
@@ -120,6 +149,10 @@ export function getApiEnv(): ApiEnv {
     rateLimitBackend: rateLimitBackendValue,
     redisUrl,
     idempotencyTtlSeconds: optionalPositiveInt('IDEMPOTENCY_TTL_SECONDS', 86_400),
+    otelTracesExporter,
+    otelExporterOtlpEndpoint,
+    otelExporterOtlpTracesEndpoint,
+    otelServiceName: process.env.OTEL_SERVICE_NAME?.trim() || 'adverse-api',
   };
   return cached;
 }

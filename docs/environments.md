@@ -71,6 +71,13 @@ Unsupported schemes, missing values, and traversal attempts resolve to `null` so
 - Real DNS/SSL cutover is a manual change-controlled apply with reviewed origin values and certificate validation.
 - Managed Postgres/Redis/object storage selections are tracked as environment variables/outputs until the cloud provider module is fixed.
 
+## Tracing
+
+- Tracing export is disabled by default (`OTEL_TRACES_EXPORTER=none`).
+- Set `OTEL_TRACES_EXPORTER=otlp` plus `OTEL_EXPORTER_OTLP_ENDPOINT` (base URL, posts to `/v1/traces`) or `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` (full URL) to emit OTLP/JSON HTTP spans to a collector; `OTEL_SERVICE_NAME` defaults to `adverse-api`.
+- Spans use the `traceparent`/`x-trace-id` correlation and normalized routes (`normalizeRequestPath`); request headers, query strings, and secrets are never exported. Collector delivery failures are swallowed to avoid failing user requests.
+- Real collector/Jaeger/Tempo backend verification remains environment-dependent.
+
 ## Secrets and Access
 
 - Store secrets in the deployment secret manager, not in images or repository files.

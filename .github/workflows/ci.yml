@@ -158,6 +158,8 @@ jobs:
         run: pnpm --filter @adverse/api test:openapi
       - name: Monitoring alert metric verification
         run: node infrastructure/monitoring/verify-alerts.mjs
+      - name: API OTLP trace exporter tests
+        run: pnpm --filter @adverse/api test:otel
       - name: Integration tests
         run: pnpm --filter @adverse/api test:integration
       - name: Integration isolation suite
