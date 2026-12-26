@@ -25,6 +25,8 @@ export async function req(base: string, path: string, init?: RequestInit): Promi
 
 export async function startIntegrationApp() {
   process.env.AGENTS_ENABLED = 'true';
+  process.env.RATE_LIMIT_MAX ??= '10000';
+  process.env.AUTH_RATE_LIMIT_MAX ??= '10000';
   const app = await NestFactory.create(AppModule, { logger: false });
   app.setGlobalPrefix('api/v1');
   app.use(new MetricsMiddleware().use.bind(new MetricsMiddleware()));

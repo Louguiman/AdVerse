@@ -64,6 +64,46 @@ async function main() {
       body: scoreBody,
     })).status, 201);
 
+    const billingAccount = await req(base, '/api/v1/tenant/billing/account', {
+      method: 'POST',
+      headers: authzB,
+      body: JSON.stringify({ providerKey: 'manual', billingEmail: `billing-${suffix}@adverse.local`, currency: 'USD' }),
+    });
+    assert.equal(billingAccount.status, 201);
+    const invoice = await req(base, '/api/v1/tenant/billing/invoices', {
+      method: 'POST',
+      headers: authzB,
+      body: JSON.stringify({
+        number: `ISO-INV-${suffix}`,
+        taxAmount: '0.000000',
+        planKey: 'growth',
+        lines: [{ description: 'Seats', quantity: 1, unitAmount: '10.000000' }],
+      }),
+    });
+    assert.equal(invoice.status, 201);
+    const invoiceId = (invoice.body as { id: string }).id;
+    assert.equal((await req(base, `/api/v1/tenant/billing/invoices/${invoiceId}`, { headers: ownerA.authz })).status, 404);
+    assert.equal((await req(base, `/api/v1/tenant/billing/invoices/${invoiceId}/finalize`, {
+      method: 'POST',
+      headers: ownerA.authz,
+    })).status, 404);
+    const invoicesA = await req(base, '/api/v1/tenant/billing/invoices', { headers: ownerA.authz });
+    assert.equal(invoicesA.status, 200);
+    assert.equal((invoicesA.body as Array<{ id: string }>).some((row) => row.id === invoiceId), false);
+
+    const exportRequest = await req(base, '/api/v1/tenant/compliance/exports', {
+      method: 'POST',
+      headers: authzB,
+      body: JSON.stringify({ format: 'json', metadata: { isolation: suffix } }),
+    });
+    assert.equal(exportRequest.status, 201);
+    const exportId = (exportRequest.body as { id: string }).id;
+    assert.equal((await req(base, `/api/v1/tenant/compliance/exports/${exportId}`, { headers: authzB })).status, 200);
+    assert.equal((await req(base, `/api/v1/tenant/compliance/exports/${exportId}`, { headers: ownerA.authz })).status, 404);
+    const exportsA = await req(base, '/api/v1/tenant/compliance/exports', { headers: ownerA.authz });
+    assert.equal(exportsA.status, 200);
+    assert.equal((exportsA.body as Array<{ id: string }>).some((row) => row.id === exportId), false);
+
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
 
     process.env.DEVELOPER_WEBHOOK_SECRET_TEST = 'test-webhook-secret';
