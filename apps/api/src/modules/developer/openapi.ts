@@ -98,7 +98,12 @@ export const developerOpenApiDocument = {
         ],
         responses: { '200': { description: 'API keys without hashes or tokens; pagination headers included' } },
       },
-      post: { summary: 'Create API key', security: [{ bearerAuth: [] }, { apiKeyAuth: [] }], responses: { '201': { description: 'API key with one-time token' } } },
+      post: {
+        summary: 'Create API key',
+        security: [{ bearerAuth: [] }, { apiKeyAuth: [] }],
+        parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }],
+        responses: { '201': { description: 'API key with one-time token' } },
+      },
     },
     '/developer/api-keys/{apiKeyId}/revoke': {
       post: {

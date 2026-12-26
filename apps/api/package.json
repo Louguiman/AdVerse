@@ -21,6 +21,7 @@
     "test:shutdown": "ts-node --transpile-only src/common/shutdown.spec.ts",
     "test:readiness": "ts-node --transpile-only src/modules/health/readiness.spec.ts",
     "test:error-filter": "ts-node --transpile-only src/common/filters/http-exception.filter.spec.ts",
+    "test:openapi": "ts-node --transpile-only src/modules/developer/openapi.spec.ts",
     "test:integration": "ts-node --transpile-only src/integration.spec.ts",
     "test:integration:isolation": "ts-node --transpile-only src/integration/isolation.spec.ts"
   },
