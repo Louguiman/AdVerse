@@ -16,6 +16,13 @@ import { Deployment } from './entities/deployment.entity';
 import { AssetTheme } from './entities/asset-theme.entity';
 import { AssetPage } from './entities/asset-page.entity';
 import { AssetPublication } from './entities/asset-publication.entity';
+import { AssetTemplate } from './entities/asset-factory/asset-template.entity';
+import { AssetCapability } from './entities/asset-factory/asset-capability.entity';
+import { AssetContentItem } from './entities/asset-factory/asset-content-item.entity';
+import { AssetMediaAsset } from './entities/asset-factory/asset-media-asset.entity';
+import { AssetSeoRecord } from './entities/asset-factory/asset-seo-record.entity';
+import { AssetQualityCheck } from './entities/asset-factory/asset-quality-check.entity';
+import { AssetBuild } from './entities/asset-factory/asset-build.entity';
 import { Integration } from './entities/integration.entity';
 import { AuditLog } from './entities/audit-log.entity';
 import { OutboxEvent } from './entities/outbox-event.entity';
@@ -150,6 +157,13 @@ export const AppDataSource = new DataSource({
     AssetTheme,
     AssetPage,
     AssetPublication,
+    AssetTemplate,
+    AssetCapability,
+    AssetContentItem,
+    AssetMediaAsset,
+    AssetSeoRecord,
+    AssetQualityCheck,
+    AssetBuild,
     Integration,
     AuditLog,
     OutboxEvent,

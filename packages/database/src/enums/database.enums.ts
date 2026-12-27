@@ -45,6 +45,16 @@ export enum AssetStatus {
   ARCHIVED = 'archived',
 }
 
+export enum AssetFactoryStatus {
+  DRAFT = 'draft',
+  CONFIGURING = 'configuring',
+  QUALITY_CHECKED = 'quality_checked',
+  READY_TO_PUBLISH = 'ready_to_publish',
+  PUBLISHED = 'published',
+  PAUSED = 'paused',
+  ARCHIVED = 'archived',
+}
+
 export enum DomainType {
   PRIMARY = 'primary',
   REDIRECT = 'redirect',

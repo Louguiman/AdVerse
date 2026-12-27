@@ -1,7 +1,7 @@
 import { ConflictException, ForbiddenException, Injectable, UnauthorizedException } from '@nestjs/common';
 import { randomUUID } from 'crypto';
 import { JwtService } from '@nestjs/jwt';
-import { DataSource, IsNull } from 'typeorm';
+import { DataSource, EntityManager, IsNull } from 'typeorm';
 import {
   AuthIdentity,
   AuthSession,
@@ -75,7 +75,7 @@ export class AuthService {
         roleId,
       }));
 
-      const tokens = await this.issueTokens(user.id, user.email, ipAddress, userAgent);
+      const tokens = await this.issueTokens(user.id, user.email, ipAddress, userAgent, manager);
       return {
         user: { id: user.id, email: user.email, fullName: user.fullName },
         workspace: { id: workspace.id, slug: workspace.slug },
@@ -182,11 +182,12 @@ export class AuthService {
     email: string,
     ipAddress?: string | null,
     userAgent?: string | null,
+    manager?: EntityManager,
   ): Promise<TokenPair> {
     const accessToken = await this.jwt.signAsync({ sub: userId, email });
     const refresh = generateRefreshToken();
     const expiresAt = new Date(Date.now() + refreshTtlMs());
-    await this.dataSource.getRepository(AuthSession).save({
+    await (manager ?? this.dataSource.manager).getRepository(AuthSession).save({
       userId,
       tokenHash: refresh.tokenHash,
       expiresAt,

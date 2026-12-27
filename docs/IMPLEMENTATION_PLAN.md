@@ -1,7 +1,7 @@
 # ADVERSE — Master Implementation Plan (Production)
 
 **Status:** Active execution plan  
-**Last updated:** 2026-12-20
+**Last updated:** 2026-12-26
 **Rule:** Follow phases in order; do not skip Definition of Done gates. Update `docs/PROGRESS.md` after every completed slice.
 
 ## 0. Baseline (repo-verified)
@@ -72,13 +72,13 @@
 
 ### Phase 1 — Asset Factory (P0, Sprints 2-3)
 **Goal:** ship internal “approved opportunity -> deployable digital property”.
-- [ ] P1.1 Reconcile draft: review/finalize `1730000007000-CreateAssetFactory.ts` + entities; additive fixes only.
-- [ ] P1.2 Schema extensions as needed: `asset_templates/capabilities/content_items/media_assets/seo_records/quality_checks/builds` (workspace-scoped/RLS/indexed). Keep one-active-publication constraint.
-- [ ] P1.3 API module: template registry by `AssetType`; theme CRUD/apply (tokens/blueprint, no per-site fork); versioned asset config; page/content CRUD; SEO/quality checks; publish/unpublish/rollback.
-- [ ] P1.4 Publish flow: `Draft->Configuring->QualityChecked->ReadyToPublish->Published/Paused/Archived`; validate quality+domain readiness; immutable snapshot (config+theme+pages+SEO/content plan); atomic active switch; outbox events.
-- [ ] P1.5 Domains/deployments: primary-domain rules, verification/SSL status, deployment records (preview/staging/prod), rollback, health checks.
-- [ ] P1.6 Media: S3/R2 signed upload, DB metadata, CDN URL, type/size constraints.
-- [ ] P1.7 Tests: create-from-approved-opportunity, config versioning, publish, rollback, cross-workspace denial, resolver isolation.
+- [x] P1.1 Reconcile draft: review/finalize `1730000007000-CreateAssetFactory.ts` + entities; additive fixes only.
+- [x] P1.2 Schema extensions as needed: `asset_templates/capabilities/content_items/media_assets/seo_records/quality_checks/builds` (workspace-scoped/RLS/indexed). Keep one-active-publication constraint.
+- [x] P1.3 API module: template registry by `AssetType`; theme CRUD/apply (tokens/blueprint, no per-site fork); versioned asset config; page/content CRUD; SEO/quality checks; publish/unpublish/rollback.
+- [x] P1.4 Publish flow: `Draft->Configuring->QualityChecked->ReadyToPublish->Published/Paused/Archived`; validate quality+domain readiness; immutable snapshot (config+theme+pages+SEO/content plan); atomic active switch; outbox events.
+- [x] P1.5 Domains/deployments: primary-domain rules, verification/SSL status, deployment records (preview/staging/prod), rollback, health checks.
+- [x] P1.6 Media: S3/R2 signed upload, DB metadata, CDN URL, type/size constraints (local mock signed upload implemented; real S3/R2 credentials external).
+- [x] P1.7 Tests: create-from-approved-opportunity, config versioning, publish, rollback, cross-workspace denial, resolver isolation (dedicated `test:integration:asset-factory` suite in CI).
 **Exit:** approved opportunity -> configured asset -> published snapshot -> rollback works; audited.
 
 ### Phase 2 — Publisher Runtime (P0, Sprint 4)
@@ -155,15 +155,14 @@
 6. Mali/UEMOA payment provider(s) and legal position for payouts/marketplace before P5.7.
 7. Control Center starts minimal internal ops UI (Phase 1-2), expands in Phases 4-6.
 
-## 6. Immediate Next 10 Actions
+## 6. Immediate Next Actions
 
-1. P0.1: add CI + env schema validation + health/readiness + request IDs.
-2. P1.1: audit/fix draft Asset Factory migration/entities; add clean-DB migration smoke test.
-3. P1.3: implement `asset-factory` Nest module (themes/pages/config/version/publish/rollback) on existing DTOs.
-4. P1.7: add Asset Factory integration tests (publish/rollback/cross-workspace/resolver isolation).
-5. P2.1: add public resolve endpoint + publisher resolver role/privilege tests.
-6. P2.2: scaffold `apps/publisher` (Next.js) to render active snapshot by hostname.
-7. P3.1/P3.4: harden OI provider-adapter interface + DLQ/idempotency/cross-workspace tests.
-8. P4.1: create `agent-contracts`/`agent-domain` + Agent Registry migration/API (feature-flagged).
-9. P4.2: implement AI Gateway package (mock + one real adapter) with budget/routing guards.
-10. P4.5/P4.6: complete Agent Runtime E2E acceptance workflow before Monetization MVP (discovery wait/approval E2E done; outcome/Asset Factory handoff, audit/cost, and gated-tool approval path remaining).
+1. P1 external: real S3/R2 signed upload credentials/CDN and DNS/SSL cutover workflow.
+2. P0.5/P0.6: DB/auth/queue-lag metrics+alerts; split `integration.spec.ts` into standalone suites.
+3. P2.3/P2.4: config-driven blocks and SEO/schema.org polish.
+4. P3: provenance/freshness/expiry/confidence/versioned scoring/stale penalty/audited override.
+5. P4: interrupt workflows and richer eval datasets.
+6. P5.6/P5.7: sponsorships/leads and provider-specific webhooks/reconciliation.
+7. P8 external: GitHub runner/branch protection, secret manager, managed DB/Redis, Terraform/Cloudflare/K8s, real monitoring, pentest/CodeQL/Trivy.
+8. P6: ClickHouse decision after measured volume/latency threshold; real GA4/Search Console credentials.
+9. P7: external tenant E2E + OAuth/IdP decision.

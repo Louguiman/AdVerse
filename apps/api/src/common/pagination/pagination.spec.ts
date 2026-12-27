@@ -13,10 +13,11 @@ function run() {
     defaultSort: 'createdAt',
   });
   assert.deepEqual(base, { limit: 10, offset: 20, sort: 'name', order: 'ASC' });
-  assert.deepEqual(findOptionsForPagination(base), { take: 10, skip: 20, order: { name: 'ASC' } });
+  assert.deepEqual(findOptionsForPagination(base), { take: 10, skip: 20, order: { name: 'ASC', id: 'ASC' } });
 
   const defaults = resolvePagination({}, { allowedSort, defaultSort: 'createdAt' });
   assert.deepEqual(defaults, { limit: 50, offset: 0, sort: 'createdAt', order: 'DESC' });
+  assert.deepEqual(findOptionsForPagination(defaults), { take: 50, skip: 0, order: { createdAt: 'DESC', id: 'ASC' } });
 
   const capped = resolvePagination({ limit: 999 } as PaginationQueryDto, {
     allowedSort,

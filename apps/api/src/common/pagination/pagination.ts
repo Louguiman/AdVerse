@@ -1,4 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
+import type { FindManyOptions, FindOptionsOrder } from 'typeorm';
 import type { Response } from 'express';
 import type { PaginationQueryDto } from './pagination.dto';
 
@@ -35,11 +36,15 @@ export function resolvePagination(
   };
 }
 
-export function findOptionsForPagination(pagination: ResolvedPagination) {
+export function findOptionsForPagination<T>(pagination: ResolvedPagination): FindManyOptions<T> {
+  const order = {
+    [pagination.sort]: pagination.order,
+    id: 'ASC',
+  } as unknown as FindOptionsOrder<T>;
   return {
     take: pagination.limit,
     skip: pagination.offset,
-    order: { [pagination.sort]: pagination.order },
+    order,
   };
 }
 

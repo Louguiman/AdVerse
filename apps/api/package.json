@@ -24,7 +24,8 @@
     "test:openapi": "ts-node --transpile-only src/modules/developer/openapi.spec.ts",
     "test:otel": "ts-node --transpile-only src/common/tracing/otlp-exporter.spec.ts",
     "test:integration": "ts-node --transpile-only src/integration.spec.ts",
-    "test:integration:isolation": "ts-node --transpile-only src/integration/isolation.spec.ts"
+    "test:integration:isolation": "ts-node --transpile-only src/integration/isolation.spec.ts",
+    "test:integration:asset-factory": "ts-node --transpile-only src/integration/asset-factory.spec.ts"
   },
   "dependencies": {
     "@adverse/agent-contracts": "workspace:*",

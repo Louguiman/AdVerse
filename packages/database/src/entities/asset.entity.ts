@@ -1,11 +1,12 @@
 import { Column, Entity, Index } from 'typeorm';
 import { BaseEntity } from './base.entity';
-import { AssetStatus, AssetType } from '../enums/database.enums';
+import { AssetFactoryStatus, AssetStatus, AssetType } from '../enums/database.enums';
 
 @Entity('assets')
 @Index('uq_asset_workspace_id', ['workspaceId', 'id'], { unique: true })
 @Index('uq_asset_portfolio_slug', ['workspaceId', 'portfolioId', 'slug'], { unique: true })
 @Index('idx_assets_workspace_status', ['workspaceId', 'status'])
+@Index('idx_assets_workspace_factory_status', ['workspaceId', 'factoryStatus'])
 export class Asset extends BaseEntity {
   @Column({ name: 'workspace_id', type: 'uuid' })
   workspaceId!: string;
@@ -48,4 +49,13 @@ export class Asset extends BaseEntity {
 
   @Column({ name: 'published_at', type: 'timestamptz', nullable: true })
   publishedAt!: Date | null;
+
+  @Column({ name: 'template_id', type: 'uuid', nullable: true })
+  templateId!: string | null;
+
+  @Column({ name: 'factory_status', type: 'varchar', length: 40, default: AssetFactoryStatus.DRAFT })
+  factoryStatus!: AssetFactoryStatus;
+
+  @Column({ name: 'factory_status_updated_at', type: 'timestamptz', nullable: true })
+  factoryStatusUpdatedAt!: Date | null;
 }

@@ -164,6 +164,8 @@ jobs:
         run: pnpm --filter @adverse/api test:integration
       - name: Integration isolation suite
         run: pnpm --filter @adverse/api test:integration:isolation
+      - name: Asset Factory phase 1 suite
+        run: pnpm --filter @adverse/api test:integration:asset-factory
       - name: Publisher build
         run: pnpm --filter @adverse/publisher build
       - name: Publisher e2e

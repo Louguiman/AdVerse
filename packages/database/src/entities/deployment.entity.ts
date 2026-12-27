@@ -29,4 +29,19 @@ export class Deployment extends BaseEntity {
 
   @Column({ name: 'error_message', type: 'text', nullable: true })
   errorMessage!: string | null;
+
+  @Column({ name: 'publication_id', type: 'uuid', nullable: true })
+  publicationId!: string | null;
+
+  @Column({ name: 'domain_id', type: 'uuid', nullable: true })
+  domainId!: string | null;
+
+  @Column({ name: 'health_status', type: 'varchar', length: 30, nullable: true })
+  healthStatus!: string | null;
+
+  @Column({ name: 'finished_at', type: 'timestamptz', nullable: true })
+  finishedAt!: Date | null;
+
+  @Column({ name: 'created_by', type: 'uuid', nullable: true })
+  createdBy!: string | null;
 }

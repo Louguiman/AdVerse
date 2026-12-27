@@ -1,6 +1,6 @@
 # ADVERSE — Progress Tracker
 
-**Last updated:** 2026-12-24
+**Last updated:** 2026-12-26
 **Source of truth:** `docs/IMPLEMENTATION_PLAN.md` (follow in order).
 
 ## Status Legend
@@ -10,10 +10,16 @@
 - `[!]` blocked
 
 ## Overall Progress
-- **Current phase:** Phase 8 — Infrastructure, Security & Reliability (P0 parallel, finalize before external beta; Phase 7 complete)
+- **Current phase:** Phase 1 — Asset Factory complete locally (100%); Phase 8 external/cloud hardening remains in progress
 - **Overall completion (rough):** 90% (foundation + OI MVP + Asset Factory + Publisher MVP + Agent Runtime foundations + monetization ingestion/webhook/placement/policy/attribution/posting/reconciliation + advertising eligibility/consent/reporting + affiliate programs/links/conversions/commissions/payouts + immutable finance ledger/recognition/cost allocation/profitability + analytics registries/canonical events/ingestion jobs/consent-aware SDK/Postgres aggregates/dashboard feeds/intelligence/experiments and human-approved recommendation decision loop + tenant productization + SaaS billing + developer platform (API keys/webhooks/OpenAPI/SDK/MCP) + compliance retention/audit-export/RLS-verification/data-export/deletion + SLO/on-call/DR drill)
 
-## Latest Update (2026-12-24)
+## Latest Update (2026-12-26)
+- [x] P1 Asset Factory complete locally (100%): additive migration `1730000030000-CompleteAssetFactory` adds `asset_templates`, `asset_capabilities`, `asset_content_items`, `asset_media_assets`, `asset_seo_records`, `asset_quality_checks`, `asset_builds`, `assets.template_id/factory_status`, deployment publication/domain/health fields, workspace RLS/FKs/indexes, and a `resolve_published_asset` update that preserves `monetization.placements` and `monetization.affiliate`.
+- [x] P1.3/P1.4/P1.5/P1.6 API/state machine: template registry/capability toggles, theme apply, versioned config, pages/content items, mock signed media upload + ready transition, versioned SEO records, built-in + manual quality gates, publish snapshot/build/deployment, pause/resume/archive/rollback, deployment health; external S3/R2 and DNS/SSL cutover credentials remain external blockers.
+- [x] P1.7 dedicated `test:integration:asset-factory` suite + CI step covering create-from-approved-opportunity, config idempotency, template/capability matching, media/content/SEO, quality gates, publish/rollback/pause/resume/archive, deployment health, resolver snapshot + monetization parity, cross-workspace denial, and resolver isolation.
+- [x] Fixed fresh-DB bootstrap FK failure in `AuthService.issueTokens` by passing the transaction `EntityManager` from `bootstrap`; clean-DB `migration:run`, `verify-db-security.sh`, `test:integration`, `test:integration:isolation`, and `test:integration:asset-factory` pass locally.
+- [x] P0.6 deterministic pagination tie-breaker: `findOptionsForPagination` now adds `id: 'ASC'` as a stable secondary sort for all paginated lists; `pagination.spec` updated; the known repeated-run portfolio order flake is resolved.
+
 - [x] P0.5 OTLP trace export scaffold: disabled-by-default OTLP/JSON span exporter wired into API middleware using `traceparent` parent span IDs and normalized routes; added strict env validation, spec with local collector assertion, CI step, env example, ConfigMap defaults, and docs.
 - [x] P8.4 alert verification: added `infrastructure/monitoring/verify-alerts.mjs` and CI step to check required alert names and emitted metric identifiers; documented in `docs/operations/slo-alerts.md`.
 - [x] P0.6 isolation coverage: extended `integration/isolation.spec.ts` with cross-workspace billing invoice and compliance export denial plus list exclusion; integration harness defaults API/auth rate limits high so isolated suites do not self-throttle while explicit quota tests remain intact.
@@ -91,25 +97,25 @@
 - [x] P4.2 AI Gateway package: provider-neutral adapters (`MockAdapter` + `OpenRouterAdapter` for OpenAI-compatible endpoints), model capability registry, requirement-based routing, capability-equivalent fallback only, JSON-schema validation with fenced-JSON extraction, timeout/retry/circuit breaker, secret redaction + tracing hooks, and BigInt micro-USD cost with budget reserve/settle. Spec covers routing/cost/schema/retry/fallback/budget/breaker/timeout/redaction.
 - [x] P4.1b/P4.8 Agent domain/policy gate: `@adverse/agent-domain` + `@adverse/agent-policy` provide validation/eval scoring and activation policy; activation requires validated version + active prompt + passing evaluation meeting `AGENT_ACTIVATION_MIN_SCORE` (`AGENT_ACTIVATION_REQUIRE_EVALUATION` configurable), and eval result updates validate status/score (`77e604e`).
 - [x] P2.6 Publisher e2e + deploy docs: `apps/publisher/e2e/publisher.e2e.mjs` builds/starts `next start` against a mock resolver and asserts home/slug render, `robots.txt`, and unknown-host 404; deployment env/cache/edge notes added to README; wired into CI.
-- [x] P1.7 Asset Factory tests: config validation (unknown theme 404, missing config 400), publish gates (no config -> 400, unverified domain -> 400), and audit assertions for `asset.config_versioned`/`asset.published`/`asset.rollback`.
+- [x] P1.1-P1.7 Asset Factory: additive workspace-RLS schema (`1730000030000-CompleteAssetFactory`), template/capability registry, config/publish/pause/resume/archive/rollback state machine, immutable publication snapshots, deployment health, local signed-upload media adapter, and dedicated `test:integration:asset-factory` suite (create-from-approved-opportunity, config idempotency, gates, rollback, cross-workspace denial, resolver isolation); config validation, publish-gate, and audit assertions retained in `integration.spec.ts`.
 - [x] P3.1/P3.4 tests: provider contract spec now covers registry validation, case-insensitive selection, custom registration, capabilities and result-schema rejection; outbox spec covers event-type filter, per-workspace limit, replay idempotency, final-attempt dead-lettering, and cross-workspace isolation (same event type in another workspace is never replayed).
 - [x] P0.5 Permission-negative coverage: integration spec now verifies analyst (read-only) is allowed `agents.read` routes but denied `workspace.read` and manage routes (`portfolios/assets/agents/tools/model-policies`), plus agent registry cross-workspace 404.
 - [x] P0.1/P0.2: env validation, request-id + request logging, structured HTTP error filter, health/readiness. CI includes Postgres/Redis, migration smoke, typecheck, worker/provider/outbox/langgraph/ai-gateway/agent-graph specs, integration, publisher build+e2e, audit+secret scan.
-- [x] Verification (local): typecheck PASS (20/20); `@adverse/ai-gateway` spec PASS; `@adverse/agent-graph` spec PASS; worker provider/outbox/monetization/analytics/tenant/billing/developer/compliance/routes specs PASS; API integration PASS (`AGENT_REGISTRY_ENABLED=true`) including forced-RLS catalog verification, workspace export/redaction, and deletion drill; Control Center typecheck/build PASS; MCP initialize/tools-list PASS; API/worker Docker image builds PASS; DR restore drill PASS; migrations applied through `1730000028000-HardenCompositeForeignKeys`.
+- [x] Verification (local): typecheck PASS (21/21); pagination spec PASS; `@adverse/ai-gateway` spec PASS; `@adverse/agent-graph` spec PASS; worker provider/outbox/monetization/analytics/tenant/billing/developer/compliance/routes specs PASS; API integration PASS including forced-RLS catalog verification, workspace export/redaction, deletion drill, and Asset Factory phase 1 suite; DB build + migration:run through `1730000030000-CompleteAssetFactory`; DB security verification PASS; isolation suite PASS; Control Center typecheck/build PASS; MCP initialize/tools-list PASS; API/worker Docker image builds PASS; DR restore drill PASS.
 
 ## Phase Summary
 
 | Phase | Name | Priority | Status | Progress |
 |---|---|---:|---|---:|
-| P0 | Foundation Hardening | P0 | [~] | 60% (env/health/logging/errors + CI draft + permission-negative tests) |
-| P1 | Asset Factory | P0 | [~] | 80% (schema+API+verify+rollback+isolation+config/publish-gate/audit tests) |
+| P0 | Foundation Hardening | P0 | [~] | 85% (env/health/logging/errors + CI/permission-negative + OTLP; DB/auth/queue-lag metrics+alerts and integration suite split pending) |
+| P1 | Asset Factory | P0 | [x] | 100% local (schema+API+verify+rollback+isolation+dedicated phase 1 suite; real S3/R2/DNS/SSL external) |
 | P2 | Publisher Runtime | P0 | [~] | 75% (resolver + Next runtime + SEO routes + e2e + deploy docs) |
 | P3 | OI Hardening | P1 | [~] | 78% (MVP + provider boundary + DLQ/replay + stuck-outbox reconciler) |
 | P4 | Agent Runtime & Orchestration | P1 | [~] | 66% (registry/gateway/runs/tools/approvals/workflows/memory/budget-kill-switches + LangGraph/Postgres checkpointer, persisted discovery outcomes, and polling Control Center; interrupt workflows and richer eval datasets pending) |
-| P5 | Monetization & Revenue Engine | P1 | [~] | 41% (foundation + signed/idempotent ingestion + worker processing/reprocess + provider sync/policy decisions + attribution/posting/reconciliation queues + active ads placements with eligibility checks, consent-managed loader, and reporting units) |
+| P5 | Monetization & Revenue Engine | P1 | [~] | in progress (foundation + ingestion/webhooks/placements/eligibility/attribution/posting/reconciliation/affiliates/finance + ledger/profitability; sponsorships/leads + real provider integrations pending) |
 | P6 | Analytics & Portfolio Intelligence | P2 | [x] | 100% |
 | P7 | External Publisher Platform / SaaS | P2 | [x] | 100% |
-| P8 | Infra, Security & Reliability | P0 parallel | [~] | 62% (local compose, CI/deploy/rollback/security-scan/CodeQL workflow skeletons, DB-security check, DR/async/incident/rollback runbooks, threat model, SLO/alert baseline, non-root image+K8s securityContext+PDBs, Cloudflare/K8s baseline manifests) |
+| P8 | Infra, Security & Reliability | P0 parallel | [~] | in progress (local compose/CI/db-security/DR/alert baseline/runbooks; GitHub runner, managed services, Terraform/Cloudflare/K8s, real monitoring, pentest/CodeQL/Trivy pending) |
 
 ## Completed / Verified
 
