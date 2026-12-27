@@ -158,7 +158,7 @@
 ## 6. Immediate Next Actions
 
 1. P1 external: real S3/R2 signed upload credentials/CDN and DNS/SSL cutover workflow.
-2. P0.6: split `integration.spec.ts` into standalone suites.
+2. P0.6: finish splitting remaining `integration.spec.ts` sections into standalone suites.
 3. P2.3/P2.4: config-driven blocks and SEO/schema.org polish.
 4. P3: provenance/freshness/expiry/confidence/versioned scoring/stale penalty/audited override.
 5. P4: interrupt workflows and richer eval datasets.

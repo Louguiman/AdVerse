@@ -1,8 +1,11 @@
 import 'reflect-metadata';
 import 'dotenv/config';
+import { randomUUID } from 'node:crypto';
 import { ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
+import { AppDataSource, seedWorkspaceRoles } from '@adverse/database';
 import { AppModule } from '../app.module';
+import { hashPassword } from '../common/auth/password';
 import { MetricsMiddleware } from '../common/middleware/metrics.middleware';
 import { RequestContextMiddleware } from '../common/middleware/request-context.middleware';
 import { TraceExportMiddleware } from '../common/tracing/trace-export.middleware';
@@ -61,7 +64,8 @@ export async function bootstrapOwner(base: string) {
   });
   if (login.status !== 201) throw new Error(`Login failed: ${login.status}`);
   const tokens = login.body as { accessToken: string };
-  const me = await req(base, '/api/v1/auth/me', { headers: { authorization: `Bearer ${tokens.accessToken}` } });
+  const loginAccessToken = tokens.accessToken;
+  const me = await req(base, '/api/v1/auth/me', { headers: { authorization: `Bearer ${loginAccessToken}` } });
   const workspaceId = (me.body as { memberships: Array<{ workspaceId: string; role: string }> }).memberships
     .find((membership) => membership.role === 'owner')?.workspaceId;
   if (!workspaceId) throw new Error('Owner membership missing');
@@ -72,7 +76,7 @@ export async function bootstrapOwner(base: string) {
   });
   if (switched.status !== 201) throw new Error(`Workspace switch failed: ${switched.status}`);
   const accessToken = (switched.body as { accessToken: string }).accessToken;
-  return { workspaceId, authz: { authorization: `Bearer ${accessToken}` } };
+  return { workspaceId, loginAccessToken, authz: { authorization: `Bearer ${accessToken}` } };
 }
 
 export async function switchWorkspace(base: string, token: string, workspaceId: string) {
@@ -83,4 +87,32 @@ export async function switchWorkspace(base: string, token: string, workspaceId: 
   });
   if (switched.status !== 201) throw new Error(`Workspace switch failed: ${switched.status}`);
   return { authorization: `Bearer ${(switched.body as { accessToken: string }).accessToken}` };
+}
+
+export async function createSeededWorkspace(base: string, roleKey: string, label: string) {
+  const ds = AppDataSource.isInitialized ? AppDataSource : await AppDataSource.initialize();
+  const suffix = randomUUID().slice(0, 8);
+  const slugLabel = label.toLowerCase().replace(/[^a-z0-9-]/g, '-');
+  const workspaceId = randomUUID();
+  const userId = randomUUID();
+  const email = `${slugLabel}-${suffix}@example.com`;
+  const password = 'ChangeMe123!';
+  await ds.query(`INSERT INTO workspaces (id,name,slug,type) VALUES ($1,$2,$3,'internal')`, [workspaceId, label, `${slugLabel}-${suffix}`]);
+  await ds.transaction(async (manager) => {
+    await manager.query(`SELECT set_config('app.workspace_id',$1,true)`, [workspaceId]);
+    await seedWorkspaceRoles(manager, workspaceId);
+  });
+  await ds.query(`INSERT INTO users (id,email,full_name,status,email_verified_at) VALUES ($1,$2,$3,'active',now())`, [userId, email, label]);
+  await ds.query(`INSERT INTO auth_identities (user_id,provider,provider_subject,password_hash) VALUES ($1,'password',$2,$3)`, [userId, email, hashPassword(password)]);
+  const roleRows = (await ds.query(`SELECT id FROM workspace_roles WHERE workspace_id=$1 AND key=$2 LIMIT 1`, [workspaceId, roleKey])) as Array<{ id: string }>;
+  if (!roleRows[0]) throw new Error(`Workspace role missing: ${roleKey}`);
+  await ds.query(`INSERT INTO workspace_members (workspace_id,user_id,role_id,status) VALUES ($1,$2,$3,'active')`, [workspaceId, userId, roleRows[0].id]);
+  const login = await req(base, '/api/v1/auth/login', {
+    method: 'POST',
+    body: JSON.stringify({ email, password }),
+  });
+  if (login.status !== 201) throw new Error(`Seeded login failed: ${login.status}`);
+  const token = (login.body as { accessToken: string }).accessToken;
+  const authz = await switchWorkspace(base, token, workspaceId);
+  return { workspaceId, email, password, token, authz };
 }

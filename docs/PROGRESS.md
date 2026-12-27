@@ -20,6 +20,7 @@
 - [x] Fixed fresh-DB bootstrap FK failure in `AuthService.issueTokens` by passing the transaction `EntityManager` from `bootstrap`; clean-DB `migration:run`, `verify-db-security.sh`, `test:integration`, `test:integration:isolation`, and `test:integration:asset-factory` pass locally.
 - [x] P0.6 deterministic pagination tie-breaker: `findOptionsForPagination` now adds `id: 'ASC'` as a stable secondary sort for all paginated lists; `pagination.spec` updated; the known repeated-run portfolio order flake is resolved.
 - [x] P0.5 DB/auth/queue-lag metrics+alerts: added `api_auth_failures_total{reason}` from `AuthService`, worker `adverse_db_up`/`adverse_db_query_duration_seconds` and BullMQ `adverse_queue_up`/`adverse_queue_waiting_jobs`/`adverse_queue_oldest_waiting_age_seconds`, plus `AdverseAuthFailureRate`, `AdverseDbUnavailable`, `AdverseDbProbeSlow`, `AdverseQueueLagHigh`, and `AdverseQueueMetricsUnavailable` alerts with verifier and SLO docs.
+- [x] P0.6 tenant-ops suite extraction: moved tenant/roles/invitations/billing/developer-webhooks/compliance/RLS/rate-limit coverage out of `integration.spec.ts` into standalone `integration/tenant-ops.spec.ts` (`test:integration:tenant-ops`, CI step), added `createSeededWorkspace` and `loginAccessToken` to `integration/harness.ts`, and reduced the monolith from 2,572 to 1,810 lines.
 
 - [x] P0.5 OTLP trace export scaffold: disabled-by-default OTLP/JSON span exporter wired into API middleware using `traceparent` parent span IDs and normalized routes; added strict env validation, spec with local collector assertion, CI step, env example, ConfigMap defaults, and docs.
 - [x] P8.4 alert verification: added `infrastructure/monitoring/verify-alerts.mjs` and CI step to check required alert names and emitted metric identifiers; documented in `docs/operations/slo-alerts.md`.
@@ -108,7 +109,7 @@
 
 | Phase | Name | Priority | Status | Progress |
 |---|---|---:|---|---:|
-| P0 | Foundation Hardening | P0 | [~] | 90% (env/health/logging/errors + CI/permission-negative + OTLP + DB/auth/queue-lag alerts; integration suite split pending) |
+| P0 | Foundation Hardening | P0 | [~] | 92% (env/health/logging/errors + CI/permission-negative + OTLP + DB/auth/queue-lag alerts + isolation/asset-factory/tenant-ops suites; remaining integration split pending) |
 | P1 | Asset Factory | P0 | [x] | 100% local (schema+API+verify+rollback+isolation+dedicated phase 1 suite; real S3/R2/DNS/SSL external) |
 | P2 | Publisher Runtime | P0 | [~] | 75% (resolver + Next runtime + SEO routes + e2e + deploy docs) |
 | P3 | OI Hardening | P1 | [~] | 78% (MVP + provider boundary + DLQ/replay + stuck-outbox reconciler) |
