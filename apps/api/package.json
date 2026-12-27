@@ -26,7 +26,8 @@
     "test:integration": "ts-node --transpile-only src/integration.spec.ts",
     "test:integration:isolation": "ts-node --transpile-only src/integration/isolation.spec.ts",
     "test:integration:asset-factory": "ts-node --transpile-only src/integration/asset-factory.spec.ts",
-    "test:integration:tenant-ops": "ts-node --transpile-only src/integration/tenant-ops.spec.ts"
+    "test:integration:tenant-ops": "ts-node --transpile-only src/integration/tenant-ops.spec.ts",
+    "test:integration:agent-workflow": "ts-node --transpile-only src/integration/agent-workflow.spec.ts"
   },
   "dependencies": {
     "@adverse/agent-contracts": "workspace:*",
