@@ -1,9 +1,13 @@
+import { isRecord, record, records, safeColor, text } from './data';
+import type { JsonRecord } from './data';
+
 export type PublishedPage = {
   slug: string;
   title: string;
   pageType: string;
-  seo?: Record<string, unknown>;
-  content?: Record<string, unknown>;
+  seo?: JsonRecord;
+  seoRecords?: JsonRecord[];
+  content?: JsonRecord;
   sortOrder?: number;
 };
 
@@ -26,17 +30,31 @@ export type AffiliateLink = {
   rel?: string;
 };
 
+export type PublishedSnapshot = {
+  config?: JsonRecord;
+  template?: JsonRecord;
+  theme?: JsonRecord;
+  pages?: PublishedPage[];
+  media?: JsonRecord[];
+  contentItems?: JsonRecord[];
+  seoRecords?: JsonRecord[];
+};
+
 export type PublishedSite = {
   hostname: string;
-  assetId: string;
+  assetId?: string;
   name: string;
-  slug: string;
+  slug?: string;
   type: string;
   primaryLocale?: string | null;
-  siteConfig?: Record<string, unknown>;
-  seoConfig?: Record<string, unknown>;
-  theme?: { key: string; name: string; tokens?: Record<string, unknown>; blueprint?: Record<string, unknown> } | null;
-  publication: { configVersion: number; publishedAt?: string; snapshot?: { pages?: PublishedPage[] } };
+  siteConfig?: JsonRecord;
+  seoConfig?: JsonRecord;
+  template?: JsonRecord | null;
+  capabilities?: JsonRecord[];
+  theme?: { key?: string; name?: string; tokens?: JsonRecord; blueprint?: JsonRecord } | null;
+  media?: JsonRecord[];
+  seoRecords?: JsonRecord[];
+  publication: { configVersion: number; publishedAt?: string; snapshot?: PublishedSnapshot };
   pages?: PublishedPage[];
   monetization?: { placements?: MonetizationPlacement[]; affiliate?: { defaultDisclosure?: string; links?: AffiliateLink[] } };
 };
@@ -62,9 +80,56 @@ export async function resolveSite(host: string): Promise<PublishedSite | null> {
   return (await res.json()) as PublishedSite;
 }
 
+export function getSnapshot(site: PublishedSite): PublishedSnapshot {
+  return site.publication?.snapshot ?? {};
+}
+
 export function getPages(site: PublishedSite): PublishedPage[] {
-  const pages = site.pages ?? site.publication?.snapshot?.pages ?? [];
+  const pages = site.pages ?? getSnapshot(site).pages ?? [];
   return [...pages].sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
+}
+
+export function getHomePage(site: PublishedSite): PublishedPage | undefined {
+  const pages = getPages(site);
+  return pages.find((p) => p.slug === 'home' || p.pageType === 'home') ?? pages[0];
+}
+
+export function getSiteConfig(site: PublishedSite): JsonRecord {
+  const snapshotConfig = getSnapshot(site).config;
+  const inner = snapshotConfig && isRecord(snapshotConfig.config) ? record(snapshotConfig.config.config) : {};
+  return { ...record(site.siteConfig), ...record(snapshotConfig), ...inner };
+}
+
+export function getThemeBlueprint(site: PublishedSite): JsonRecord {
+  return { ...record(site.theme?.blueprint), ...record(getSnapshot(site).theme && record(getSnapshot(site).theme).blueprint) };
+}
+
+const COLOR_TOKENS = new Set(['brand', 'accent', 'bg', 'fg', 'background', 'foreground', 'muted', 'card', 'surface', 'border']);
+
+export function getThemeTokens(site: PublishedSite): Record<string, string> {
+  const merged = { ...record(site.theme?.tokens), ...record(record(getSnapshot(site).theme).tokens) };
+  const tokens: Record<string, string> = {};
+  for (const [key, value] of Object.entries(merged)) {
+    if (!COLOR_TOKENS.has(key)) continue;
+    const color = safeColor(value);
+    if (color) tokens[`--theme-${key}`] = color;
+  }
+  return tokens;
+}
+
+export function getTemplateKey(site: PublishedSite): string {
+  const raw = text(site.template?.key ?? record(getSnapshot(site).template).key ?? site.type).toLowerCase().replace(/[\s_]+/g, '-');
+  const allowed = ['blog', 'magazine', 'directory', 'tool', 'portal', 'marketplace', 'knowledge-base'];
+  return allowed.includes(raw) ? raw : 'blog';
+}
+
+export function getMedia(site: PublishedSite): JsonRecord[] {
+  const media = site.media ?? getSnapshot(site).media ?? [];
+  return records(media).filter((item) => item.status === undefined || item.status === 'ready');
+}
+
+export function getContentItems(site: PublishedSite): JsonRecord[] {
+  return records(getSnapshot(site).contentItems);
 }
 
 export function getPlacements(site: PublishedSite, position: string): MonetizationPlacement[] {

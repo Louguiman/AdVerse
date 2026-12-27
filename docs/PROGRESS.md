@@ -1,6 +1,6 @@
 # ADVERSE — Progress Tracker
 
-**Last updated:** 2026-12-26
+**Last updated:** 2026-12-27
 **Source of truth:** `docs/IMPLEMENTATION_PLAN.md` (follow in order).
 
 ## Status Legend
@@ -10,10 +10,11 @@
 - `[!]` blocked
 
 ## Overall Progress
-- **Current phase:** Phase 1 — Asset Factory complete locally (100%); Phase 8 external/cloud hardening remains in progress
+- **Current phase:** Phase 2 — Publisher Runtime complete locally (100%); Phase 8 external/cloud hardening remains in progress
 - **Overall completion (rough):** 90% (foundation + OI MVP + Asset Factory + Publisher MVP + Agent Runtime foundations + monetization ingestion/webhook/placement/policy/attribution/posting/reconciliation + advertising eligibility/consent/reporting + affiliate programs/links/conversions/commissions/payouts + immutable finance ledger/recognition/cost allocation/profitability + analytics registries/canonical events/ingestion jobs/consent-aware SDK/Postgres aggregates/dashboard feeds/intelligence/experiments and human-approved recommendation decision loop + tenant productization + SaaS billing + developer platform (API keys/webhooks/OpenAPI/SDK/MCP) + compliance retention/audit-export/RLS-verification/data-export/deletion + SLO/on-call/DR drill)
 
-## Latest Update (2026-12-26)
+## Latest Update (2026-12-27)
+- [x] P2.3/P2.4 Publisher template blocks + SEO/runtime: config-driven block rendering for blog/magazine/directory/tool/portal/marketplace/knowledge-base, safe text escaping for untrusted block HTML, canonical/JSON-LD/schema.org, noindex-aware sitemap/robots, theme tokens/locale, Core Web Vitals budget (system fonts, lazy media, immutable static cache, security headers), expanded e2e coverage.
 - [x] P1 Asset Factory complete locally (100%): additive migration `1730000030000-CompleteAssetFactory` adds `asset_templates`, `asset_capabilities`, `asset_content_items`, `asset_media_assets`, `asset_seo_records`, `asset_quality_checks`, `asset_builds`, `assets.template_id/factory_status`, deployment publication/domain/health fields, workspace RLS/FKs/indexes, and a `resolve_published_asset` update that preserves `monetization.placements` and `monetization.affiliate`.
 - [x] P1.3/P1.4/P1.5/P1.6 API/state machine: template registry/capability toggles, theme apply, versioned config, pages/content items, mock signed media upload + ready transition, versioned SEO records, built-in + manual quality gates, publish snapshot/build/deployment, pause/resume/archive/rollback, deployment health; external S3/R2 and DNS/SSL cutover credentials remain external blockers.
 - [x] P1.7 dedicated `test:integration:asset-factory` suite + CI step covering create-from-approved-opportunity, config idempotency, template/capability matching, media/content/SEO, quality gates, publish/rollback/pause/resume/archive, deployment health, resolver snapshot + monetization parity, cross-workspace denial, and resolver isolation.
@@ -113,7 +114,7 @@
 |---|---|---:|---|---:|
 | P0 | Foundation Hardening | P0 | [~] | 96% local (P0.3-P0.6 complete locally: standards, RLS audit, DB/auth/queue-lag alerts, six integration suites; external branch protection/secret manager/PITR/CI runner pending) |
 | P1 | Asset Factory | P0 | [x] | 100% local (schema+API+verify+rollback+isolation+dedicated phase 1 suite; real S3/R2/DNS/SSL external) |
-| P2 | Publisher Runtime | P0 | [~] | 75% (resolver + Next runtime + SEO routes + e2e + deploy docs) |
+| P2 | Publisher Runtime | P0 | [~] | 100% local (resolver + Next templates + config-driven blocks for all seven template types + SEO/schema.org + sitemap/robots + Core Web Vitals budget + CDN cache headers; real DNS/SSL/CDN cutover external) |
 | P3 | OI Hardening | P1 | [~] | 78% (MVP + provider boundary + DLQ/replay + stuck-outbox reconciler) |
 | P4 | Agent Runtime & Orchestration | P1 | [~] | 66% (registry/gateway/runs/tools/approvals/workflows/memory/budget-kill-switches + LangGraph/Postgres checkpointer, persisted discovery outcomes, and polling Control Center; interrupt workflows and richer eval datasets pending) |
 | P5 | Monetization & Revenue Engine | P1 | [~] | in progress (foundation + ingestion/webhooks/placements/eligibility/attribution/posting/reconciliation/affiliates/finance + ledger/profitability; sponsorships/leads + real provider integrations pending) |
@@ -142,6 +143,7 @@
 - [x] Asset Factory MVP: `asset_themes/pages/publications`, config snapshotting, publish/rollback, verified-domain gate, outbox events, cross-workspace isolation.
 - [x] Domain verify + verified/active publish gate; public resolver returns active publication snapshot only.
 - [x] Publisher runtime: host normalization, home/slug rendering, per-host metadata, robots/sitemap, 404 fallback + e2e.
+- [x] Publisher config-driven blocks and SEO/runtime: blog/magazine/directory/tool/portal/marketplace/knowledge-base block layouts, theme token/locale application, canonical/JSON-LD/schema.org, noindex-aware sitemap/robots, Core Web Vitals runtime budget, and expanded e2e coverage.
 - [x] OI provider boundary: typed registry (`IntelligenceProvider`/`ProviderCollectInput`), adapter classes, result validation, unknown-provider rejection, provider spec.
 - [x] Agent Registry: `agent_definitions/versions/prompts/tool_definitions/model_policies/evaluations` with RLS + composite workspace FKs; `@adverse/agent-contracts` status machines; create/get/version/validate/activate/evals + provider-driven eval run; audit + outbox.
 - [x] Agent domain/policy: `@adverse/agent-domain` + `@adverse/agent-policy` activation/eval gates wired into API.
@@ -160,7 +162,7 @@
 - [~] P4.7: memory ingest/query/versioning, prompt-injection quarantine (content+metadata/provenance), quarantine-safe retrieval/reactivation block, and shared local embedding generation with backfill CLI delivered; deeper defenses for all untrusted channels and Control Center Memory Explorer pending.
 - [~] P4.8: kill switches + budget guards, read-only usage reconciliation, missing-cost backfill, dry-run-first duplicate-usage cleanup, and scheduled approval-timeout sweep exist; activation min-score gate wired, but eval datasets/regression suites and prod metrics pending. P4.9 polling Agent Ops UI is delivered.
 - [~] P3.1/P3.4: mock/manual + SerpAPI search adapter behind registry (timeout/quota/circuit config, contract tests) and DLQ/reconcile done; more real provider types, persisted quotas/cost caps, and cross-workspace provider tests pending.
-- [~] P2/P1: publisher/asset-factory MVP pass local tests; real DNS/SSL verification workflow still pending.
+- [~] P1 external: real S3/R2 signed upload credentials/CDN and DNS/SSL cutover workflow still pending.
 - [ ] P0.1 CI workflow not yet validated on a GitHub runner.
 
 ## Next Actions (ordered)

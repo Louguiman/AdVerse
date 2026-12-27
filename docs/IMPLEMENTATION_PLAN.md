@@ -20,7 +20,7 @@
 ### Draft / In progress (must reconcile before extending)
 - [~] Asset Factory draft: `1730000007000-CreateAssetFactory.ts`, `asset_theme/page/publication` entities, asset config/seo/content_plan/opportunity/theme fields, `resolve_published_asset(hostname)`.
 - [~] Asset Factory API DTOs exist (`apps/api/src/modules/asset-factory/dto/*`); no module/service/controller yet.
-- [ ] `apps/publisher` (public runtime) not created.
+- [x] `apps/publisher` (public runtime) created.
 - [ ] `apps/control-center` not created.
 
 ### Not started
@@ -83,10 +83,10 @@
 
 ### Phase 2 — Publisher Runtime (P0, Sprint 4)
 **Goal:** independent public delivery, no control-center dependency.
-- [ ] P2.1 Public read contract: `GET /public/site/resolve?host=` (rate-limited, cache headers, read-only resolver role; verified domain + active publication only).
-- [ ] P2.2 `apps/publisher` (Next.js): resolves hostname -> renders snapshot by template/capabilities; ISR/cache; safe 404/maintenance; no DB writes; no control-center secrets/imports.
-- [ ] P2.3 Templates: config-driven blocks for blog/magazine/directory/tool/portal/marketplace/knowledge-base.
-- [ ] P2.4 SEO/runtime: sitemap/robots/metadata/canonical/schema from snapshot; Core Web Vitals budget; CDN.
+- [x] P2.1 Public read contract: `GET /public/site/resolve?host=` (rate-limited, cache headers, read-only resolver role; verified domain + active publication only).
+- [x] P2.2 `apps/publisher` (Next.js): resolves hostname -> renders snapshot by template/capabilities; ISR/cache; safe 404/maintenance; no DB writes; no control-center secrets/imports.
+- [x] P2.3 Templates: config-driven blocks for blog/magazine/directory/tool/portal/marketplace/knowledge-base.
+- [x] P2.4 SEO/runtime: sitemap/robots/metadata/canonical/schema from snapshot; Core Web Vitals budget; CDN.
 **Exit:** verified host serves snapshot; unknown/unverified host 404; no tenant leak.
 
 ### Phase 3 — OI Hardening (P1, Sprint 5)
@@ -158,10 +158,9 @@
 ## 6. Immediate Next Actions
 
 1. P1 external: real S3/R2 signed upload credentials/CDN and DNS/SSL cutover workflow.
-2. P2.3/P2.4: config-driven blocks and SEO/schema.org polish.
-3. P3: provenance/freshness/expiry/confidence/versioned scoring/stale penalty/audited override.
-4. P4: interrupt workflows and richer eval datasets.
-5. P5.6/P5.7: sponsorships/leads and provider-specific webhooks/reconciliation.
-6. P8 external: GitHub runner/branch protection, secret manager, managed DB/Redis, Terraform/Cloudflare/K8s, real monitoring, pentest/CodeQL/Trivy.
-7. P6: ClickHouse decision after measured volume/latency threshold; real GA4/Search Console credentials.
-8. P7: external tenant E2E + OAuth/IdP decision.
+2. P3: provenance/freshness/expiry/confidence/versioned scoring/stale penalty/audited override.
+3. P4: interrupt workflows and richer eval datasets.
+4. P5.6/P5.7: sponsorships/leads and provider-specific webhooks/reconciliation.
+5. P8 external: GitHub runner/branch protection, secret manager, managed DB/Redis, Terraform/Cloudflare/K8s, real monitoring, pentest/CodeQL/Trivy.
+6. P6: ClickHouse decision after measured volume/latency threshold; real GA4/Search Console credentials.
+7. P7: external tenant E2E + OAuth/IdP decision.
