@@ -39,6 +39,14 @@ spec:
           annotations:
             summary: ADVERSE API unhandled errors are rising
             description: More than 0.05 unhandled errors per second for 10 minutes.
+        - alert: AdverseAuthFailureRate
+          expr: sum(rate(api_auth_failures_total{job="adverse-api"}[5m])) / clamp_min(sum(rate(http_server_requests_total{job="adverse-api",path=~"/api/v1/auth/(login|refresh)"}[5m])), 0.001) > 0.2
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: ADVERSE authentication failure rate is high
+            description: More than 20% of login and refresh requests failed authorization for 10 minutes.
     - name: adverse.worker
       rules:
         - alert: AdverseWorkerDown
@@ -65,3 +73,35 @@ spec:
           annotations:
             summary: ADVERSE dead letters detected
             description: Dead-letter events are present for 15 minutes and require replay or triage.
+        - alert: AdverseDbUnavailable
+          expr: min(adverse_db_up{job="adverse-worker"}) == 0
+          for: 2m
+          labels:
+            severity: critical
+          annotations:
+            summary: ADVERSE worker database probe failed
+            description: Worker cannot reach Postgres for 2 minutes.
+        - alert: AdverseDbProbeSlow
+          expr: max(adverse_db_query_duration_seconds{job="adverse-worker"}) > 1
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: ADVERSE database probe latency is high
+            description: Worker database probe exceeded 1 second for 10 minutes.
+        - alert: AdverseQueueLagHigh
+          expr: max(adverse_queue_oldest_waiting_age_seconds{job="adverse-worker"}) > 300
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: ADVERSE queue lag is high
+            description: Oldest waiting or delayed BullMQ job exceeded 5 minutes for 10 minutes.
+        - alert: AdverseQueueMetricsUnavailable
+          expr: min(adverse_queue_up{job="adverse-worker"}) == 0
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: ADVERSE queue metrics collection failed
+            description: BullMQ queue metrics could not be collected for 5 minutes.

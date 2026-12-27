@@ -13,6 +13,7 @@ import {
   seedWorkspaceRoles,
 } from '@adverse/database';
 import { hashPassword, verifyPassword } from '../../common/auth/password';
+import { metricsRegistry, type AuthFailureReason } from '../../common/metrics/metrics.registry';
 import { generateRefreshToken, parseRefreshToken, refreshTtlMs, sha256 } from '../../common/auth/tokens';
 import { BootstrapDto } from './dto/bootstrap.dto';
 import { LoginDto } from './dto/login.dto';
@@ -86,13 +87,13 @@ export class AuthService {
 
   async login(dto: LoginDto, ipAddress?: string | null, userAgent?: string | null) {
     const user = await this.dataSource.getRepository(User).findOne({ where: { email: dto.email.toLowerCase() } });
-    if (!user || user.status !== UserStatus.ACTIVE) throw new UnauthorizedException('Invalid credentials');
+    if (!user || user.status !== UserStatus.ACTIVE) throw this.failAuth('invalid_credentials', 'Invalid credentials');
 
     const identity = await this.dataSource.getRepository(AuthIdentity).findOne({
       where: { userId: user.id, provider: 'password' },
     });
     if (!identity?.passwordHash || !verifyPassword(dto.password, identity.passwordHash)) {
-      throw new UnauthorizedException('Invalid credentials');
+      throw this.failAuth('invalid_credentials', 'Invalid credentials');
     }
 
     await this.dataSource.getRepository(AuthIdentity).update({ id: identity.id }, { lastAuthenticatedAt: new Date() });
@@ -102,16 +103,16 @@ export class AuthService {
 
   async refresh(refreshToken: string, ipAddress?: string | null, userAgent?: string | null) {
     const parsed = parseRefreshToken(refreshToken);
-    if (!parsed) throw new UnauthorizedException('Invalid refresh token');
+    if (!parsed) throw this.failAuth('invalid_refresh_token', 'Invalid refresh token');
 
     const tokenHash = sha256(refreshToken);
     const session = await this.dataSource.getRepository(AuthSession).findOne({ where: { tokenHash } });
     if (!session || session.revokedAt || session.expiresAt.getTime() <= Date.now()) {
-      throw new UnauthorizedException('Invalid refresh token');
+      throw this.failAuth('invalid_refresh_token', 'Invalid refresh token');
     }
 
     const user = await this.dataSource.getRepository(User).findOne({ where: { id: session.userId } });
-    if (!user || user.status !== UserStatus.ACTIVE) throw new UnauthorizedException('Invalid refresh token');
+    if (!user || user.status !== UserStatus.ACTIVE) throw this.failAuth('invalid_refresh_token', 'Invalid refresh token');
 
     await this.dataSource.getRepository(AuthSession).update({ id: session.id, revokedAt: IsNull() }, { revokedAt: new Date() });
     const tokens = await this.issueTokens(user.id, user.email, ipAddress, userAgent);
@@ -126,7 +127,7 @@ export class AuthService {
 
   async me(userId: string) {
     const user = await this.dataSource.getRepository(User).findOne({ where: { id: userId } });
-    if (!user) throw new UnauthorizedException();
+    if (!user) throw this.failAuth('missing_user');
     const memberships = await this.dataSource.transaction(async (manager) => {
       await manager.query(`SELECT set_config('app.user_id', $1, true)`, [userId]);
       return manager.query(
@@ -162,7 +163,7 @@ export class AuthService {
     if (!m) throw new ForbiddenException('Workspace access denied');
 
     const user = await this.dataSource.getRepository(User).findOne({ where: { id: userId } });
-    if (!user || user.status !== UserStatus.ACTIVE) throw new UnauthorizedException();
+    if (!user || user.status !== UserStatus.ACTIVE) throw this.failAuth('missing_user');
 
     const accessToken = await this.jwt.signAsync({ sub: user.id, email: user.email, workspaceId: m.workspace_id, role: m.role });
     return {
@@ -175,6 +176,11 @@ export class AuthService {
         permissions: m.permissions ?? [],
       },
     };
+  }
+
+  private failAuth(reason: AuthFailureReason, message?: string): UnauthorizedException {
+    metricsRegistry.recordAuthFailure(reason);
+    return new UnauthorizedException(message);
   }
 
   private async issueTokens(

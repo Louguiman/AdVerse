@@ -3,6 +3,8 @@ const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3
 const HEX_ID_PATTERN = /^[0-9a-f]{16,}$/i;
 const NUMERIC_ID_PATTERN = /^\d+$/;
 
+export type AuthFailureReason = 'invalid_credentials' | 'invalid_refresh_token' | 'missing_user';
+
 interface DurationMetric {
   buckets: number[];
   sumSeconds: number;
@@ -30,11 +32,18 @@ class MetricsRegistry {
   private readonly requestCounts = new Map<string, number>();
   private readonly durationMetrics = new Map<string, DurationMetric>();
   private readonly unhandledErrors = new Map<string, number>();
+  private readonly authFailures = new Map<string, number>();
 
   reset(): void {
     this.requestCounts.clear();
     this.durationMetrics.clear();
     this.unhandledErrors.clear();
+    this.authFailures.clear();
+  }
+
+  recordAuthFailure(reason: AuthFailureReason): void {
+    const label = `reason="${reason}"`;
+    this.authFailures.set(label, (this.authFailures.get(label) ?? 0) + 1);
   }
 
   recordUnhandledError(path: string): void {
@@ -89,6 +98,12 @@ class MetricsRegistry {
     lines.push('# TYPE api_unhandled_errors_total counter');
     for (const [labels, count] of [...this.unhandledErrors.entries()].sort(([left], [right]) => left.localeCompare(right))) {
       lines.push(`api_unhandled_errors_total{${labels}} ${count}`);
+    }
+
+    lines.push('# HELP api_auth_failures_total Unauthorized authentication failures reported by the API.');
+    lines.push('# TYPE api_auth_failures_total counter');
+    for (const [labels, count] of [...this.authFailures.entries()].sort(([left], [right]) => left.localeCompare(right))) {
+      lines.push(`api_auth_failures_total{${labels}} ${count}`);
     }
     return `${lines.join('\n')}\n`;
   }

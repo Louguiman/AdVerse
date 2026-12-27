@@ -2,7 +2,7 @@ import type { AddressInfo } from 'node:net';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { AppDataSource } from '@adverse/database';
-import { collectWorkerMetrics, createWorkerMetricsServer, renderWorkerMetrics } from './metrics';
+import { collectWorkerMetrics, createWorkerMetricsServer, renderWorkerMetrics, type QueueMetricsSource } from './metrics';
 
 async function insertFixture(workspaceId: string, id: string, eventType: string, secondOld: boolean): Promise<void> {
   await AppDataSource.query(
@@ -27,7 +27,17 @@ async function main() {
   const deadLetterId = randomUUID();
   const pendingType = `test.metrics.pending.${pendingId.slice(0, 8)}`;
   const deadLetterType = `test.metrics.dead.${deadLetterId.slice(0, 8)}`;
-  const server = createWorkerMetricsServer();
+  const fakeQueues: Record<string, QueueMetricsSource> = {
+    'adverse-events': {
+      getJobCounts: async () => ({ waiting: 3, delayed: 1 }),
+      getJobs: async () => [{ timestamp: Date.now() - 180_000 }],
+    } as unknown as QueueMetricsSource,
+    'broken-queue': {
+      getJobCounts: async () => { throw new Error('metrics fixture queue error'); },
+      getJobs: async () => [],
+    } as unknown as QueueMetricsSource,
+  };
+  const server = createWorkerMetricsServer(fakeQueues);
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
 
   try {
@@ -38,13 +48,25 @@ async function main() {
     await insertFixture(workspaceId, pendingId, pendingType, true);
     await insertFixture(workspaceId, deadLetterId, deadLetterType, false);
 
-    const metrics = await collectWorkerMetrics();
+    const metrics = await collectWorkerMetrics(fakeQueues);
+    assert.equal(metrics.dbUp, 1);
+    assert.ok(metrics.dbProbeDurationSeconds >= 0);
     assert.ok(metrics.oldestPendingOutboxAgeSeconds >= 90);
     assert.ok(metrics.deadLetterTotal >= 1);
+    assert.equal(metrics.queueUp['adverse-events'], 1);
+    assert.equal(metrics.queueWaitingJobs['adverse-events'], 4);
+    assert.ok(metrics.queueOldestWaitingAgeSeconds['adverse-events'] >= 150);
+    assert.equal(metrics.queueUp['broken-queue'], 0);
 
     const text = renderWorkerMetrics(metrics);
+    assert.match(text, /adverse_db_up 1/);
+    assert.match(text, /adverse_db_query_duration_seconds \d+(\.\d+)?/);
     assert.match(text, /adverse_outbox_oldest_pending_age_seconds \d+(\.\d+)?/);
     assert.match(text, /adverse_dead_letter_total \d+/);
+    assert.match(text, /adverse_queue_up\{queue="adverse-events"\} 1/);
+    assert.match(text, /adverse_queue_waiting_jobs\{queue="adverse-events"\} 4/);
+    assert.match(text, /adverse_queue_oldest_waiting_age_seconds\{queue="adverse-events"\} \d+(\.\d+)?/);
+    assert.match(text, /adverse_queue_up\{queue="broken-queue"\} 0/);
 
     const address = server.address() as AddressInfo;
     const live = await fetch(`http://127.0.0.1:${address.port}/health/live`);
@@ -57,7 +79,7 @@ async function main() {
     assert.equal(notFound.status, 404);
     const response = await fetch(`http://127.0.0.1:${address.port}/metrics`);
     assert.equal(response.status, 200);
-    assert.match(await response.text(), /adverse_dead_letter_total \d+/);
+    assert.match(await response.text(), /adverse_queue_up\{queue="adverse-events"\} 1/);
 
     console.log('worker metrics spec: OK');
   } finally {

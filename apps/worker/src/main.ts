@@ -35,11 +35,11 @@ async function main() {
   const env = getWorkerEnv();
   if (!AppDataSource.isInitialized) await AppDataSource.initialize();
 
-  const metricsServer = createWorkerMetricsServer();
-  await new Promise<void>((resolve) => metricsServer.listen(env.metricsPort, '0.0.0.0', resolve));
-
   const connection = new IORedis(env.redisUrl, { maxRetriesPerRequest: null });
   const queues = createQueues(connection);
+
+  const metricsServer = createWorkerMetricsServer(queues);
+  await new Promise<void>((resolve) => metricsServer.listen(env.metricsPort, '0.0.0.0', resolve));
 
   const processor = async (job: any) => {
     const data = job.data as { eventId: string; eventType: string; aggregateType: string; aggregateId: string; workspaceId: string | null; payload?: any };
