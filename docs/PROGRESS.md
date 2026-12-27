@@ -22,6 +22,7 @@
 - [x] P0.5 DB/auth/queue-lag metrics+alerts: added `api_auth_failures_total{reason}` from `AuthService`, worker `adverse_db_up`/`adverse_db_query_duration_seconds` and BullMQ `adverse_queue_up`/`adverse_queue_waiting_jobs`/`adverse_queue_oldest_waiting_age_seconds`, plus `AdverseAuthFailureRate`, `AdverseDbUnavailable`, `AdverseDbProbeSlow`, `AdverseQueueLagHigh`, and `AdverseQueueMetricsUnavailable` alerts with verifier and SLO docs.
 - [x] P0.6 tenant-ops suite extraction: moved tenant/roles/invitations/billing/developer-webhooks/compliance/RLS/rate-limit coverage out of `integration.spec.ts` into standalone `integration/tenant-ops.spec.ts` (`test:integration:tenant-ops`, CI step), added `createSeededWorkspace` and `loginAccessToken` to `integration/harness.ts`, and reduced the monolith from 2,572 to 1,810 lines.
 - [x] P0.6 agent/workflow suite extraction: moved agent registry/memory/evals/approvals/workflow e2e coverage into standalone `integration/agent-workflow.spec.ts` (`test:integration:agent-workflow`, CI step), reduced `integration.spec.ts` to 1,262 lines, and kept cross-workspace agent denial checks in the main suite.
+- [x] P0.6 monetization/analytics suite extraction and local phase completion: moved monetization/provider/webhook/attribution/finance/analytics coverage into standalone `integration/monetization-analytics.spec.ts` (`test:integration:monetization-analytics`, CI step), reduced `integration.spec.ts` to 455 lines (core smoke/asset factory/isolation/permission-negative/logout), wired all six integration suites in CI, and verified all locally.
 
 - [x] P0.5 OTLP trace export scaffold: disabled-by-default OTLP/JSON span exporter wired into API middleware using `traceparent` parent span IDs and normalized routes; added strict env validation, spec with local collector assertion, CI step, env example, ConfigMap defaults, and docs.
 - [x] P8.4 alert verification: added `infrastructure/monitoring/verify-alerts.mjs` and CI step to check required alert names and emitted metric identifiers; documented in `docs/operations/slo-alerts.md`.
@@ -110,7 +111,7 @@
 
 | Phase | Name | Priority | Status | Progress |
 |---|---|---:|---|---:|
-| P0 | Foundation Hardening | P0 | [~] | 94% (env/health/logging/errors + CI/permission-negative + OTLP + DB/auth/queue-lag alerts + isolation/asset-factory/tenant-ops/agent-workflow suites; remaining integration split pending) |
+| P0 | Foundation Hardening | P0 | [~] | 96% local (P0.3-P0.6 complete locally: standards, RLS audit, DB/auth/queue-lag alerts, six integration suites; external branch protection/secret manager/PITR/CI runner pending) |
 | P1 | Asset Factory | P0 | [x] | 100% local (schema+API+verify+rollback+isolation+dedicated phase 1 suite; real S3/R2/DNS/SSL external) |
 | P2 | Publisher Runtime | P0 | [~] | 75% (resolver + Next runtime + SEO routes + e2e + deploy docs) |
 | P3 | OI Hardening | P1 | [~] | 78% (MVP + provider boundary + DLQ/replay + stuck-outbox reconciler) |

@@ -66,8 +66,8 @@
 - [ ] P0.2 Config/secrets: strict env schema validation (api/worker); DB roles (`migrator`,`app`,`worker`,`readonly`,`publisher_resolver`); secret-manager adapter; redaction.
 - [ ] P0.3 API standards: error envelope, request/correlation IDs, pagination/sort/filter, idempotency-key for mutating POSTs, rate limits, helmet/CORS, `/health/live` `/health/ready`.
 - [ ] P0.4 DB/RLS audit: verify tenant tables have workspace_id + composite FK + RLS + indexes; review `resolve_published_asset` privileges; additive fix migration.
-- [ ] P0.5 Observability: pino JSON logs, OTEL traces/metrics, error reporting, BullMQ/DB metrics, alerts (5xx, queue lag, DLQ, DB saturation, auth failures).
-- [ ] P0.6 Testing: split integration suites; fixtures; cross-workspace denial tests; outbox replay + worker idempotency tests.
+- [x] P0.5 Observability: pino JSON logs, OTEL traces/metrics, error reporting, BullMQ/DB metrics, alerts (5xx, queue lag, DLQ, DB saturation, auth failures).
+- [x] P0.6 Testing: split integration suites; fixtures; cross-workspace denial tests; outbox replay + worker idempotency tests.
 **Exit:** CI green from clean DB; no cross-tenant leak; env/runbook documented.
 
 ### Phase 1 — Asset Factory (P0, Sprints 2-3)
@@ -158,11 +158,10 @@
 ## 6. Immediate Next Actions
 
 1. P1 external: real S3/R2 signed upload credentials/CDN and DNS/SSL cutover workflow.
-2. P0.6: finish splitting remaining `integration.spec.ts` sections into standalone suites.
-3. P2.3/P2.4: config-driven blocks and SEO/schema.org polish.
-4. P3: provenance/freshness/expiry/confidence/versioned scoring/stale penalty/audited override.
-5. P4: interrupt workflows and richer eval datasets.
-6. P5.6/P5.7: sponsorships/leads and provider-specific webhooks/reconciliation.
-7. P8 external: GitHub runner/branch protection, secret manager, managed DB/Redis, Terraform/Cloudflare/K8s, real monitoring, pentest/CodeQL/Trivy.
-8. P6: ClickHouse decision after measured volume/latency threshold; real GA4/Search Console credentials.
-9. P7: external tenant E2E + OAuth/IdP decision.
+2. P2.3/P2.4: config-driven blocks and SEO/schema.org polish.
+3. P3: provenance/freshness/expiry/confidence/versioned scoring/stale penalty/audited override.
+4. P4: interrupt workflows and richer eval datasets.
+5. P5.6/P5.7: sponsorships/leads and provider-specific webhooks/reconciliation.
+6. P8 external: GitHub runner/branch protection, secret manager, managed DB/Redis, Terraform/Cloudflare/K8s, real monitoring, pentest/CodeQL/Trivy.
+7. P6: ClickHouse decision after measured volume/latency threshold; real GA4/Search Console credentials.
+8. P7: external tenant E2E + OAuth/IdP decision.

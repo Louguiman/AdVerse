@@ -170,6 +170,8 @@ jobs:
         run: pnpm --filter @adverse/api test:integration:tenant-ops
       - name: Agent registry and workflow suite
         run: pnpm --filter @adverse/api test:integration:agent-workflow
+      - name: Monetization and analytics suite
+        run: pnpm --filter @adverse/api test:integration:monetization-analytics
       - name: Publisher build
         run: pnpm --filter @adverse/publisher build
       - name: Publisher e2e
