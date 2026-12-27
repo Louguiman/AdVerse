@@ -1,4 +1,5 @@
 import type { CollectedSignal, IntelligenceProvider, ProviderCollectInput, SignalCollectionResult, SignalType } from './types';
+import { resolveSecretRef } from '@adverse/secrets';
 
 type FetchLike = typeof fetch;
 
@@ -96,9 +97,11 @@ export class SerpApiSearchProvider implements IntelligenceProvider {
   readonly providerId = 'serpapi-search';
   readonly capabilities = ['collectSignals'] as const;
   private readonly fetchFn: FetchLike;
+  private readonly apiKeyRef?: string;
 
-  constructor(fetchFn: FetchLike = fetch) {
+  constructor(fetchFn: FetchLike = fetch, apiKeyRef?: string) {
     this.fetchFn = fetchFn;
+    this.apiKeyRef = apiKeyRef;
   }
 
   static resetStateForTests(): void {
@@ -108,8 +111,13 @@ export class SerpApiSearchProvider implements IntelligenceProvider {
   }
 
   async collectSignals(input: ProviderCollectInput): Promise<SignalCollectionResult> {
-    const apiKey = process.env.SERPAPI_API_KEY?.trim();
-    if (!apiKey) throw new Error('SERPAPI_API_KEY is required');
+    let apiKey: string | undefined;
+    if (this.apiKeyRef) {
+      apiKey = resolveSecretRef(this.apiKeyRef) ?? undefined;
+    } else {
+      apiKey = process.env.SERPAPI_API_KEY?.trim();
+    }
+    if (!apiKey) throw new Error(this.apiKeyRef ? 'SERPAPI_API_KEY_REF is required' : 'SERPAPI_API_KEY is required');
 
     assertCircuit();
     assertQuota();

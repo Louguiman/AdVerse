@@ -8,7 +8,7 @@ export type { CollectedSignal, IntelligenceProvider, ProviderCollectInput, Signa
 const registry = new Map<string, () => IntelligenceProvider>([
   ['manual', () => new ManualProvider()],
   ['mock-search', () => new MockSearchProvider()],
-  ['serpapi-search', () => new SerpApiSearchProvider()],
+  ['serpapi-search', () => new SerpApiSearchProvider(undefined, process.env.SERPAPI_API_KEY_REF)],
 ]);
 
 export function registerProvider(providerId: string, factory: () => IntelligenceProvider): void {

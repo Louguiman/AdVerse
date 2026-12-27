@@ -91,7 +91,7 @@
 
 ### Phase 3 — OI Hardening (P1, Sprint 5)
 **Goal:** production-safe intelligence pipeline.
-- [~] P3.1 Provider adapters: search trends/keywords/SERP-news/social interfaces; mock+real adapters; secret refs; per-provider quota/rate/cost caps; timeout/circuit breaker. Delivered: `serpapi-search` collect adapter behind registry (fixed allowlisted endpoint, env key, timeout, per-minute quota, circuit breaker, contract tests). Remaining: more provider types, secret-ref integration, and persisted/cost quota policy.
+- [~] P3.1 Provider adapters: search trends/keywords/SERP-news/social interfaces; mock+real adapters; secret refs; per-provider quota/rate/cost caps; timeout/circuit breaker. Delivered: `serpapi-search` collect adapter behind registry (fixed allowlisted endpoint, env key, timeout, per-minute quota, circuit breaker, contract tests). Remaining: more provider types and persisted/cost quota policy; `serpapi-search` now resolves its API key via secret ref.
 - [ ] P3.2 Data quality: evidence provenance/freshness/expiry/confidence; dedupe/import/export; source config validation.
 - [ ] P3.3 Lifecycle/scoring: versioned scoring config; stale-data penalty; manual override w/ audit; strict status machine; launch only from approved proposal + permission + idempotency.
 - [~] P3.4 Async ops: job cancel/retry/DLQ/progress; stuck-outbox reconciler (processed_at + worker/CLI replay of stale queued events); business-key idempotency partially covered by outbox/domain idempotency keys.

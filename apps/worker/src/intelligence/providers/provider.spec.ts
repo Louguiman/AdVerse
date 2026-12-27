@@ -81,6 +81,19 @@ async function main() {
   assert.equal(serpResult.signals[0].signalType, 'keyword');
   assert.equal(serpResult.signals[1].signalType, 'news');
 
+  const prevRefEnv = process.env.SERPAPI_API_KEY_REF;
+  const prevSecretEnv = process.env.SERPAPI_SECRET_REF_KEY;
+  process.env.SERPAPI_SECRET_REF_KEY = 'secret-ref-key';
+  process.env.SERPAPI_API_KEY_REF = 'env:SERPAPI_SECRET_REF_KEY';
+  const refProvider = new SerpApiSearchProvider(async (url) => {
+    assert.match(String(url), /api_key=secret-ref-key/);
+    return { ok: true, json: async () => ({ organic_results: [], news_results: [] }) } as unknown as Response;
+  }, 'env:SERPAPI_SECRET_REF_KEY');
+  const refResult = validateSignalCollection(await refProvider.collectSignals({ workspaceId: 'ws-test', query: 'secret ref' }));
+  assert.equal(refResult.signals.length, 0);
+  if (prevRefEnv === undefined) delete process.env.SERPAPI_API_KEY_REF; else process.env.SERPAPI_API_KEY_REF = prevRefEnv;
+  if (prevSecretEnv === undefined) delete process.env.SERPAPI_SECRET_REF_KEY; else process.env.SERPAPI_SECRET_REF_KEY = prevSecretEnv;
+
   process.env.SERPAPI_MAX_REQUESTS_PER_MINUTE = '1';
   SerpApiSearchProvider.resetStateForTests();
   const quotaProvider = new SerpApiSearchProvider(async () => ({ ok: true, json: async () => ({ organic_results: [] }) } as unknown as Response));
