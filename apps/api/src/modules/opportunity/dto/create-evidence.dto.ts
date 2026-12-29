@@ -1,4 +1,5 @@
-import { IsISO8601, IsObject, IsOptional, IsString, IsUUID, MaxLength } from 'class-validator';
+import { IsIn, IsISO8601, IsObject, IsOptional, IsString, IsUUID, Matches, MaxLength } from 'class-validator';
+import { EVIDENCE_VERIFICATION_STATUSES } from '@adverse/database';
 
 export class CreateEvidenceDto {
   @IsString()
@@ -20,6 +21,7 @@ export class CreateEvidenceDto {
 
   @IsOptional()
   @IsString()
+  @MaxLength(2000)
   sourceUrl?: string;
 
   @IsOptional()
@@ -29,16 +31,16 @@ export class CreateEvidenceDto {
 
   @IsOptional()
   @IsString()
+  @MaxLength(20000)
   excerpt?: string;
 
   @IsOptional()
   @IsString()
-  @MaxLength(128)
+  @Matches(/^[0-9a-fA-F]{64}$/)
   contentHash?: string;
 
   @IsOptional()
-  @IsString()
-  @MaxLength(20)
+  @IsIn([...EVIDENCE_VERIFICATION_STATUSES])
   verificationStatus?: string;
 
   @IsOptional()

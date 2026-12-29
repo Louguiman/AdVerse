@@ -10,6 +10,7 @@ import {
   OutboxEvent,
   SearchIntent,
   WorkflowCheckpoint,
+  computeEvidenceContentHash,
 } from '@adverse/database';
 
 export interface WorkflowOutcomeRefs {
@@ -127,6 +128,7 @@ export async function materializeWorkflowOutcome(params: MaterializeWorkflowOutc
   }));
 
   const evidenceRepo = m.getRepository(OpportunityEvidence);
+  const evidenceSourceName = `workflow:${graphKey}`.slice(0, 180);
   const evidence = await evidenceRepo.save(evidenceRepo.create({
     workspaceId,
     opportunityId: opportunity.id,
@@ -134,9 +136,9 @@ export async function materializeWorkflowOutcome(params: MaterializeWorkflowOutc
     evidenceType: 'workflow_signal',
     title: `Discovery signal from ${graphKey}`.slice(0, 255),
     sourceUrl: null,
-    sourceName: `workflow:${graphKey}`.slice(0, 180),
+    sourceName: evidenceSourceName,
     excerpt: agentClaim,
-    contentHash: null,
+    contentHash: computeEvidenceContentHash({ evidenceType: 'workflow_signal', claim: agentClaim, sourceName: evidenceSourceName }),
     verificationStatus: 'unverified',
     observedAt: new Date(),
     expiresAt: null,

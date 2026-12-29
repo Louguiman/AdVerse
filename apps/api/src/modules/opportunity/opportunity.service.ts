@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { DataSource } from 'typeorm';
-import { Asset, AssetType, AuditLog, CompetitorObservation, LaunchProposal, MarketEstimate, Opportunity, OpportunityEvidence, OpportunityReview, OpportunityScore, OpportunityStatus, OutboxEvent, withWorkspaceContext } from '@adverse/database';
+import { Asset, AssetType, AuditLog, CompetitorObservation, LaunchProposal, MarketEstimate, Opportunity, OpportunityEvidence, OpportunityReview, OpportunityScore, OpportunityStatus, OutboxEvent, Signal, assessEvidenceFreshness, computeEvidenceConfidence, computeEvidenceContentHash, withWorkspaceContext } from '@adverse/database';
 import { CreateMarketEstimateDto } from './dto/create-market-estimate.dto';
 import { CreateCompetitorObservationDto } from './dto/create-competitor-observation.dto';
 import { CreateLaunchProposalDto } from './dto/create-launch-proposal.dto';
@@ -10,6 +10,7 @@ import { findOptionsForPagination, type ResolvedPagination } from '../../common/
 import { CreateOpportunityDto } from './dto/create-opportunity.dto';
 import { ScoreOpportunityDto } from './dto/score-opportunity.dto';
 import { LaunchOpportunityDto } from './dto/launch-opportunity.dto';
+import { assertValidEvidenceExpiry, validateEvidenceDraft } from './evidence-policy';
 
 function n(v: number): string {
   return v.toFixed(2);
@@ -39,7 +40,12 @@ export class OpportunityService {
         manager.getRepository(OpportunityEvidence).find({ where: { opportunityId, workspaceId }, order: { createdAt: 'DESC' }, take: 50 }),
         manager.getRepository(OpportunityReview).find({ where: { opportunityId, workspaceId }, order: { createdAt: 'DESC' }, take: 20 }),
       ]);
-      return { ...opp, scores, evidence, reviews };
+      return {
+        ...opp,
+        scores,
+        evidence: evidence.map((row) => ({ ...row, freshness: assessEvidenceFreshness({ observedAt: row.observedAt, expiresAt: row.expiresAt }) })),
+        reviews,
+      };
     });
   }
 
@@ -51,34 +57,64 @@ export class OpportunityService {
   }
 
   async addEvidence(workspaceId: string, opportunityId: string, dto: CreateEvidenceDto) {
+    const draft = validateEvidenceDraft(dto);
     return withWorkspaceContext(this.dataSource, { workspaceId }, async (manager) => {
       await this.requireOpportunity(manager, workspaceId, opportunityId);
+      let signal: Signal | null = null;
+      if (dto.signalId) {
+        signal = await manager.getRepository(Signal).findOne({ where: { id: dto.signalId, workspaceId } });
+        if (!signal) throw new NotFoundException('Signal not found');
+      }
+      const signalPayload: Record<string, unknown> = signal?.payload ?? {};
+      const signalSourceUrl = typeof signalPayload.sourceUrl === 'string' && signalPayload.sourceUrl.trim() ? signalPayload.sourceUrl : null;
+      const signalProvider = typeof signalPayload.provider === 'string' && signalPayload.provider.trim() ? signalPayload.provider : null;
+      const sourceUrl = draft.sourceUrl ?? signalSourceUrl;
+      const sourceName = dto.sourceName ?? signalProvider;
+      const observedAt = dto.observedAt || !signal ? draft.observedAt : new Date(signal.observedAt);
+      assertValidEvidenceExpiry(draft.expiresAt, observedAt);
+      const contentHash = draft.contentHash ?? computeEvidenceContentHash({ evidenceType: dto.evidenceType, claim: dto.claim, sourceUrl, sourceName });
+
+      await manager.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [`evidence:${workspaceId}:${opportunityId}:${contentHash}`]);
+      const existingRows = (await manager.query(
+        `SELECT id FROM opportunity_evidence WHERE workspace_id=$1 AND opportunity_id=$2 AND content_hash=$3 AND (expires_at IS NULL OR expires_at > now()) ORDER BY created_at DESC LIMIT 1`,
+        [workspaceId, opportunityId, contentHash],
+      )) as Array<{ id: string }>;
+      if (existingRows[0]) {
+        const existing = await manager.getRepository(OpportunityEvidence).findOne({ where: { id: existingRows[0].id, workspaceId, opportunityId } });
+        if (existing) return { ...existing, deduped: true };
+      }
+
       const row = await manager.getRepository(OpportunityEvidence).save({
         workspaceId, opportunityId,
         signalId: dto.signalId ?? null,
         evidenceType: dto.evidenceType,
         title: dto.title ?? dto.claim.slice(0, 255),
-        sourceUrl: dto.sourceUrl ?? null,
-        sourceName: dto.sourceName ?? null,
+        sourceUrl,
+        sourceName,
         excerpt: dto.excerpt ?? dto.claim,
-        contentHash: dto.contentHash ?? null,
-        verificationStatus: dto.verificationStatus ?? 'unverified',
-        observedAt: dto.observedAt ? new Date(dto.observedAt) : new Date(),
-        expiresAt: dto.expiresAt ? new Date(dto.expiresAt) : null,
-        payload: { ...(dto.payload ?? {}), claim: dto.claim },
+        contentHash,
+        verificationStatus: draft.verificationStatus,
+        observedAt,
+        expiresAt: draft.expiresAt,
+        payload: {
+          ...(dto.payload ?? {}),
+          claim: dto.claim,
+          provenance: { origin: signal ? 'signal' : 'manual', signalId: signal?.id ?? null, sourceId: signal?.sourceId ?? null, provider: signalProvider },
+        },
       });
       await manager.getRepository(OutboxEvent).insert({
         workspaceId, eventType: 'opportunity.evidence_added', aggregateType: 'opportunity', aggregateId: opportunityId,
-        payload: { opportunityId, evidenceId: row.id, evidenceType: row.evidenceType },
+        payload: { opportunityId, evidenceId: row.id, evidenceType: row.evidenceType, contentHash, ...(row.signalId ? { signalId: row.signalId } : {}) },
       });
-      return row;
+      return { ...row, deduped: false };
     });
   }
 
   async listEvidence(workspaceId: string, opportunityId: string) {
     return withWorkspaceContext(this.dataSource, { workspaceId }, async (manager) => {
       await this.requireOpportunity(manager, workspaceId, opportunityId);
-      return manager.getRepository(OpportunityEvidence).find({ where: { opportunityId, workspaceId }, order: { createdAt: 'DESC' } });
+      const rows = await manager.getRepository(OpportunityEvidence).find({ where: { opportunityId, workspaceId }, order: { createdAt: 'DESC' } });
+      return rows.map((row) => ({ ...row, freshness: assessEvidenceFreshness({ observedAt: row.observedAt, expiresAt: row.expiresAt }) }));
     });
   }
 
@@ -246,13 +282,14 @@ export class OpportunityService {
       );
 
       const [ev, comp, est] = await Promise.all([
-        manager.query(`SELECT count(*)::int as n, count(*) FILTER (WHERE verification_status in ('verified','provider'))::int as verified FROM opportunity_evidence WHERE workspace_id=$1 AND opportunity_id=$2`, [workspaceId, opportunityId]).then((r:any[])=>r[0] ?? {n:0,verified:0}),
-        manager.query(`SELECT count(*)::int as n FROM competitor_observations WHERE workspace_id=$1 AND opportunity_id=$2`, [workspaceId, opportunityId]).then((r:any[])=>r[0] ?? {n:0}),
-        manager.query(`SELECT count(*)::int as n FROM market_estimates WHERE workspace_id=$1 AND opportunity_id=$2`, [workspaceId, opportunityId]).then((r:any[])=>r[0] ?? {n:0}),
+        manager.query(`SELECT count(*)::int as n, count(*) FILTER (WHERE verification_status in ('verified','provider'))::int as verified, max(observed_at) as "latestObserved" FROM opportunity_evidence WHERE workspace_id=$1 AND opportunity_id=$2 AND (expires_at IS NULL OR expires_at > now()) AND observed_at <= now()`, [workspaceId, opportunityId]).then((r: Array<{ n: number; verified: number; latestObserved: string | Date | null }>) => r[0] ?? { n: 0, verified: 0, latestObserved: null }),
+        manager.query(`SELECT count(*)::int as n FROM competitor_observations WHERE workspace_id=$1 AND opportunity_id=$2`, [workspaceId, opportunityId]).then((r: Array<{ n: number }>) => r[0] ?? { n: 0 }),
+        manager.query(`SELECT count(*)::int as n FROM market_estimates WHERE workspace_id=$1 AND opportunity_id=$2`, [workspaceId, opportunityId]).then((r: Array<{ n: number }>) => r[0] ?? { n: 0 }),
       ]);
       const evidenceCount = Number(ev.n ?? 0); const verifiedCount = Number(ev.verified ?? 0);
       const compCount = Number(comp.n ?? 0); const estCount = Number(est.n ?? 0);
-      const computedConfidence = Math.max(0, Math.min(100, 30 + evidenceCount * 8 + verifiedCount * 6 + estCount * 5 - (evidenceCount === 0 ? 10 : 0)));
+      const quality = computeEvidenceConfidence({ evidenceCount, verifiedCount, estimateCount: estCount, latestObservedAt: ev.latestObserved ?? null });
+      const computedConfidence = quality.confidence;
       const confidence = dto.confidenceScore == null ? computedConfidence : dto.confidenceScore;
 
       const scoreRepo = manager.getRepository(OpportunityScore);
@@ -270,8 +307,8 @@ export class OpportunityService {
         fitScore: n(dto.fitScore),
         confidenceScore: n(confidence),
         riskLevel: total >= 70 ? 'low' : total >= 50 ? 'medium' : 'high',
-        factors: { weights: { demand: 0.2, monetization: 0.2, competition: 0.15, intent: 0.15, execution: 0.15, fit: 0.15 }, evidenceCount, verifiedEvidenceCount: verifiedCount, competitorCount: compCount, estimateCount: estCount },
-        explanations: { formula: '0.20D+0.20M+0.15C+0.15I+0.15E+0.15F', confidence: '30 + 8*evidence + 6*verifiedEvidence + 5*estimates (clamped)' },
+        factors: { weights: { demand: 0.2, monetization: 0.2, competition: 0.15, intent: 0.15, execution: 0.15, fit: 0.15 }, evidenceCount, verifiedEvidenceCount: verifiedCount, competitorCount: compCount, estimateCount: estCount, stale: quality.stale, stalePenalty: quality.stalePenalty, expiredEvidenceExcluded: true, confidenceSource: dto.confidenceScore == null ? 'computed' : 'manual' },
+        explanations: { formula: '0.20D+0.20M+0.15C+0.15I+0.15E+0.15F', confidence: '30 + 8*activeEvidence + 6*verifiedActiveEvidence + 5*estimates - stalePenalty (clamped)', stale: quality.stale, evidenceAgeDays: quality.ageDays },
         inputs: dto as unknown as Record<string, unknown>,
       }));
 
@@ -287,7 +324,7 @@ export class OpportunityService {
         eventType: 'opportunity.scored',
         aggregateType: 'opportunity',
         aggregateId: opportunityId,
-        payload: { opportunityId, totalScore: n(total), confidenceScore: n(confidence), scoreId: score.id },
+        payload: { opportunityId, totalScore: n(total), confidenceScore: n(confidence), scoreId: score.id, stale: quality.stale },
       });
 
       return score;

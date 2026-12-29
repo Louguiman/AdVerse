@@ -45,3 +45,4 @@ export * from './naming/snake-case.strategy';
 export * from './seeds/system-roles.seed';
 export * from './workspace-transaction';
 export * from './lib/agent-memory-embedding';
+export * from './lib/evidence-quality';

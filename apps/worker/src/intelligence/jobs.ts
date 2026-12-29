@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { AppDataSource, withWorkspaceContext } from '@adverse/database';
+import { AppDataSource, EVIDENCE_STALE_PENALTY, computeEvidenceConfidence, withWorkspaceContext } from '@adverse/database';
 import { getProvider, validateSignalCollection } from './providers/provider';
 
 type CollectInput = { workspaceId: string; sourceId?: string; provider: string; query?: string; marketCode?: string; locale?: string; limit?: number; idempotencyKey?: string; sourceConfig?: Record<string, unknown> };
@@ -45,12 +45,12 @@ export async function handleEvaluateOpportunity(input: { workspaceId: string; op
       const existing = await m.query(`SELECT id, total_score, confidence_score, model_version FROM opportunity_scores WHERE workspace_id=$1 AND opportunity_id=$2 AND factors ->> 'idempotencyKey' = $3 ORDER BY created_at DESC LIMIT 1`, [input.workspaceId, input.opportunityId, input.idempotencyKey]);
       if (existing[0]) return { scoreId: existing[0].id, totalScore: Number(existing[0].total_score), confidenceScore: Number(existing[0].confidence_score), deduped: true };
     }
-    const [ev] = await m.query(`SELECT count(*)::int as n, count(*) FILTER (WHERE verification_status in ('verified','provider'))::int as verified, max(observed_at) as latest_observed FROM opportunity_evidence WHERE opportunity_id=$1 AND workspace_id=$2`, [input.opportunityId, input.workspaceId]);
+    const [ev] = await m.query(`SELECT count(*)::int as n, count(*) FILTER (WHERE verification_status in ('verified','provider'))::int as verified, max(observed_at) as latest_observed FROM opportunity_evidence WHERE opportunity_id=$1 AND workspace_id=$2 AND (expires_at IS NULL OR expires_at > now()) AND observed_at <= now()`, [input.opportunityId, input.workspaceId]);
     const [co] = await m.query(`SELECT count(*)::int as n FROM competitor_observations WHERE opportunity_id=$1 AND workspace_id=$2`, [input.opportunityId, input.workspaceId]);
     const [me] = await m.query(`SELECT count(*)::int as n FROM market_estimates WHERE opportunity_id=$1 AND workspace_id=$2`, [input.opportunityId, input.workspaceId]);
     const evidenceCount = ev?.n ?? 0; const verifiedCount = ev?.verified ?? 0; const compCount = co?.n ?? 0; const estCount = me?.n ?? 0;
     const latestObserved = ev?.latest_observed ? new Date(ev.latest_observed).toISOString() : null;
-    const stale = latestObserved ? (Date.now() - new Date(latestObserved).getTime()) > 1000 * 60 * 60 * 24 * 45 : true;
+    const { confidence, stale, stalePenalty } = computeEvidenceConfidence({ evidenceCount, verifiedCount, estimateCount: estCount, latestObservedAt: latestObserved });
     const clamp = (v: number) => Math.max(0, Math.min(100, v));
     const demand = clamp(45 + evidenceCount * 8);
     const monetization = clamp(35 + estCount * 15);
@@ -59,17 +59,16 @@ export async function handleEvaluateOpportunity(input: { workspaceId: string; op
     const execution = 70;
     const fit = 65;
     const total = +(0.20*demand + 0.20*monetization + 0.15*competition + 0.15*intent + 0.15*execution + 0.15*fit).toFixed(2);
-    const confidence = clamp(30 + evidenceCount * 8 + verifiedCount * 6 + estCount * 5 - (stale ? 10 : 0));
     const scoreId = randomUUID();
     const modelVersion = input.modelVersion ?? 'worker-v1';
     await m.query(
       `INSERT INTO opportunity_scores (id,workspace_id,opportunity_id,model_version,total_score,demand_score,monetization_score,competition_score,intent_score,execution_score,fit_score,confidence_score,factors,scoring_version,risk_level,explanations,inputs)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::jsonb,$14,$15,$16::jsonb,$17::jsonb)`,
       [scoreId, input.workspaceId, input.opportunityId, modelVersion, total, demand, monetization, competition, intent, execution, fit, confidence,
-        JSON.stringify({ evidenceCount, verifiedCount, compCount, estCount, stale, latestObserved, idempotencyKey: input.idempotencyKey ?? null }),
+        JSON.stringify({ evidenceCount, verifiedCount, compCount, estCount, stale, stalePenalty, expiredEvidenceExcluded: true, latestObserved, idempotencyKey: input.idempotencyKey ?? null }),
         modelVersion, total >= 70 ? 'low' : total >= 50 ? 'medium' : 'high',
-        JSON.stringify({ formula: '0.20D+0.20M+0.15C+0.15I+0.15E+0.15F', note: 'deterministic proxy from stored evidence', freshnessPenalty: stale }),
-        JSON.stringify({ evidenceCount, verifiedCount, compCount, estCount, stale })]
+        JSON.stringify({ formula: '0.20D+0.20M+0.15C+0.15I+0.15E+0.15F', note: 'deterministic proxy from non-expired stored evidence', freshnessPenalty: stale ? EVIDENCE_STALE_PENALTY : 0 }),
+        JSON.stringify({ evidenceCount, verifiedCount, compCount, estCount, stale, stalePenalty, expiredEvidenceExcluded: true })]
     );
     await m.query(`UPDATE opportunities SET current_score=$1, confidence_score=$2, status='evaluated', updated_at=now() WHERE id=$3 AND workspace_id=$4`, [total, confidence, input.opportunityId, input.workspaceId]);
     await m.query(`INSERT INTO outbox_events (workspace_id,event_type,aggregate_type,aggregate_id,payload) VALUES ($1,'opportunity.scored','opportunity',$2,$3::jsonb)`, [input.workspaceId, input.opportunityId, JSON.stringify({ opportunityId: input.opportunityId, scoreId, totalScore: total, confidenceScore: confidence, modelVersion, source:'worker', stale })]);
