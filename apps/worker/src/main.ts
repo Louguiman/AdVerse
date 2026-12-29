@@ -50,7 +50,13 @@ async function main() {
       const p = (data.payload ?? {}) as any;
       const ws = p.workspaceId ?? workspaceId;
       if (!ws) throw new Error('workspaceId required');
-      if (p.jobId) await markJob(ws, p.jobId, 'running');
+      if (p.jobId) {
+        if (await isJobCancelled(ws, p.jobId)) {
+          console.log(`[dispatch:${eventType}] skipped cancelled job ${p.jobId}`);
+          return;
+        }
+        await markJob(ws, p.jobId, 'running');
+      }
       try {
         const res = await handleCollectSignals({
           workspaceId: ws,
@@ -76,7 +82,13 @@ async function main() {
       const p = (data.payload ?? {}) as any;
       const ws = p.workspaceId ?? workspaceId;
       if (!ws) throw new Error('workspaceId required');
-      if (p.jobId) await markJob(ws, p.jobId, 'running');
+      if (p.jobId) {
+        if (await isJobCancelled(ws, p.jobId)) {
+          console.log(`[dispatch:${eventType}] skipped cancelled job ${p.jobId}`);
+          return;
+        }
+        await markJob(ws, p.jobId, 'running');
+      }
       try {
         const res = await handleEvaluateOpportunity({ workspaceId: ws, opportunityId: p.opportunityId ?? aggregateId, modelVersion: p.modelVersion, scoringVersion: p.scoringVersion ?? undefined, idempotencyKey: p.idempotencyKey });
         if (p.jobId) await markJob(ws, p.jobId, 'succeeded', res as any);
@@ -90,21 +102,39 @@ async function main() {
 
     if (eventType === 'keyword.enrich_requested') {
       const p = (data.payload ?? {}) as any; const ws = p.workspaceId ?? workspaceId; if (!ws) throw new Error('workspaceId required');
-      if (p.jobId) await markJob(ws, p.jobId, 'running');
+      if (p.jobId) {
+        if (await isJobCancelled(ws, p.jobId)) {
+          console.log(`[dispatch:${eventType}] skipped cancelled job ${p.jobId}`);
+          return;
+        }
+        await markJob(ws, p.jobId, 'running');
+      }
       try { const res = await handleKeywordEnrichment({ workspaceId: ws, keywordId: p.keywordId ?? aggregateId, idempotencyKey: p.idempotencyKey }); if (p.jobId) await markJob(ws, p.jobId, 'succeeded', res as any); console.log('[enrich]', res); return res; }
       catch (e: any) { if (p.jobId) await markJob(ws, p.jobId, 'failed', undefined, e?.message ?? String(e)); throw e; }
     }
 
     if (eventType === 'competitor.analyze_requested') {
       const p = (data.payload ?? {}) as any; const ws = p.workspaceId ?? workspaceId; if (!ws) throw new Error('workspaceId required');
-      if (p.jobId) await markJob(ws, p.jobId, 'running');
+      if (p.jobId) {
+        if (await isJobCancelled(ws, p.jobId)) {
+          console.log(`[dispatch:${eventType}] skipped cancelled job ${p.jobId}`);
+          return;
+        }
+        await markJob(ws, p.jobId, 'running');
+      }
       try { const res = await handleCompetitorAnalysis({ workspaceId: ws, opportunityId: p.opportunityId ?? aggregateId, idempotencyKey: p.idempotencyKey }); if (p.jobId) await markJob(ws, p.jobId, 'succeeded', res as any); console.log('[competitors]', res); return res; }
       catch (e: any) { if (p.jobId) await markJob(ws, p.jobId, 'failed', undefined, e?.message ?? String(e)); throw e; }
     }
 
     if (eventType === 'market.estimate_requested') {
       const p = (data.payload ?? {}) as any; const ws = p.workspaceId ?? workspaceId; if (!ws) throw new Error('workspaceId required');
-      if (p.jobId) await markJob(ws, p.jobId, 'running');
+      if (p.jobId) {
+        if (await isJobCancelled(ws, p.jobId)) {
+          console.log(`[dispatch:${eventType}] skipped cancelled job ${p.jobId}`);
+          return;
+        }
+        await markJob(ws, p.jobId, 'running');
+      }
       try { const res = await handleMarketEstimation({ workspaceId: ws, opportunityId: p.opportunityId ?? aggregateId, idempotencyKey: p.idempotencyKey }); if (p.jobId) await markJob(ws, p.jobId, 'succeeded', res as any); console.log('[estimate]', res); return res; }
       catch (e: any) { if (p.jobId) await markJob(ws, p.jobId, 'failed', undefined, e?.message ?? String(e)); throw e; }
     }
@@ -255,6 +285,14 @@ async function main() {
   } finally {
     await shutdown();
   }
+}
+
+async function isJobCancelled(workspaceId: string, jobId: string): Promise<boolean> {
+  const rows: Array<Record<string, unknown>> = await AppDataSource.query(
+    `SELECT status FROM intelligence_jobs WHERE workspace_id=$1 AND id=$2 LIMIT 1`,
+    [workspaceId, jobId],
+  );
+  return rows[0]?.status === 'cancelled';
 }
 
 async function markJob(workspaceId: string, jobId: string, status: 'running'|'succeeded'|'failed', result?: Record<string, unknown>, error?: string) {

@@ -22,11 +22,12 @@ export async function reconcileStuckEvents(
   const rows = await AppDataSource.query(
     `SELECT id, workspace_id, event_type, aggregate_type, aggregate_id, payload, attempts
      FROM outbox_events
-     WHERE published_at IS NOT NULL
-       AND published_at < $1
-       AND processed_at IS NULL
-       AND dead_lettered_at IS NULL
-     ORDER BY published_at ASC
+     WHERE (
+       (published_at IS NOT NULL AND published_at < $1 AND processed_at IS NULL AND dead_lettered_at IS NULL)
+       OR
+       (published_at IS NULL AND processed_at IS NULL AND dead_lettered_at IS NULL AND created_at < $1)
+     )
+     ORDER BY COALESCE(published_at, created_at) ASC
      LIMIT $2
      FOR UPDATE SKIP LOCKED`,
     [cutoff, limit],

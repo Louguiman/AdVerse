@@ -28,6 +28,14 @@ async function readEvent(id: string) {
   ))[0];
 }
 
+async function insertStaleQueuedEvent(id: string, workspaceId: string, eventType: string) {
+  await AppDataSource.query(
+    `INSERT INTO outbox_events (id,workspace_id,event_type,aggregate_type,aggregate_id,payload,published_at,attempts,created_at)
+     VALUES ($1,$2,$3,'test',$1,'{}'::jsonb,NULL,1, now() - interval '2 minutes')`,
+    [id, workspaceId, eventType],
+  );
+}
+
 async function insertStuckEvent(id: string, workspaceId: string, eventType: string) {
   await AppDataSource.query(
     `INSERT INTO outbox_events (id,workspace_id,event_type,aggregate_type,aggregate_id,payload,published_at,attempts)
@@ -48,6 +56,7 @@ async function main() {
   const typeA2 = `test.replay.a2.${e2.slice(0, 8)}`;
   const typeActive = `test.replay.active.${e3.slice(0, 8)}`;
   try {
+    await AppDataSource.query('DELETE FROM outbox_events');
     await insertWorkspace(wsA, `replay-a-${e1.slice(0, 8)}`);
     await insertWorkspace(wsB, `replay-b-${eB.slice(0, 8)}`);
     await insertEvent(e1, wsA, typeA1, true);
@@ -120,6 +129,28 @@ async function main() {
     const secondPass = await reconcileStuckEvents(queues, { staleAfterMs: 60_000, limit: 50 });
     assert.ok(secondPass.completed >= 1);
     assert.ok((await readEvent(eStuck)).processed_at);
+
+    // stale queued (unpublished) events are also recovered by the reconciler
+    const eQueued = randomUUID();
+    const typeQueued = `test.reconcile.queued.${eQueued.slice(0, 8)}`;
+    await insertStaleQueuedEvent(eQueued, wsA, typeQueued);
+    const queuedAdded: string[] = [];
+    const queuedQueue = {
+      getJob: async () => null,
+      add: async (_name: string, _data: unknown, opts: { jobId: string }) => {
+        queuedAdded.push(opts.jobId);
+        return {};
+      },
+    } as unknown as Queue;
+    const queuedQueues: Record<string, Queue> = {};
+    for (const queueName of Object.values(QUEUES)) {
+      queuedQueues[queueName] = queuedQueue;
+    }
+    const queuedPass = await reconcileStuckEvents(queuedQueues, { staleAfterMs: 60_000, limit: 50 });
+    assert.ok(queuedPass.requeued >= 1);
+    assert.ok(queuedAdded.includes(eQueued));
+    const queuedRow = (await AppDataSource.query('SELECT published_at FROM outbox_events WHERE id=$1', [eQueued]))[0];
+    assert.ok(queuedRow.published_at, 'stale queued event must be published by the reconciler');
 
     console.log('outbox failure spec: OK');
   } finally {
