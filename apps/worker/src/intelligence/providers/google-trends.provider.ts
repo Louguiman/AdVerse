@@ -1,5 +1,5 @@
 import type { CollectedSignal, IntelligenceProvider, ProviderCollectInput, SignalCollectionResult, SignalType } from './types';
-import { assertProviderCircuit, assertProviderQuota, recordProviderFailure, recordProviderSuccess } from './provider-guards';
+import { assertProviderCircuit, assertProviderQuota, getProviderQuotaEnforcer, recordProviderFailure, recordProviderSuccess } from './provider-guards';
 
 type FetchLike = typeof fetch;
 
@@ -20,6 +20,8 @@ export class GoogleTrendsProvider implements IntelligenceProvider {
     const limit = Math.min(Math.max(input.limit ?? 5, 1), 25);
     assertProviderCircuit(this.providerId);
     assertProviderQuota(this.providerId);
+    const quotaEnforcer = input.quota ? getProviderQuotaEnforcer(input.quota) : null;
+    if (quotaEnforcer) quotaEnforcer.check();
     const req = {
       comparisonItem: keywords.map((k) => ({ keyword: k, geo: input.marketCode ?? 'US', time: 'today 12-m' })),
       category: 0,

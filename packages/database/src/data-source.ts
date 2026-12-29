@@ -42,6 +42,7 @@ import { OpportunitySignal } from './entities/opportunity/opportunity-signal.ent
 import { MarketEstimate } from './entities/opportunity/market-estimate.entity';
 import { LaunchProposal } from './entities/opportunity/launch-proposal.entity';
 import { OpportunityScoringConfig } from './entities/opportunity/opportunity-scoring-config.entity';
+import { ProviderQuotaConfig } from './entities/provider/provider-quota-config.entity';
 import { IntelligenceJob } from './entities/opportunity/intelligence-job.entity';
 import { AgentDefinition } from './entities/agent/agent-definition.entity';
 import { AgentVersion } from './entities/agent/agent-version.entity';
@@ -184,6 +185,7 @@ export const AppDataSource = new DataSource({
     MarketEstimate,
     LaunchProposal,
     OpportunityScoringConfig,
+    ProviderQuotaConfig,
     IntelligenceJob,
     AgentDefinition,
     AgentVersion,

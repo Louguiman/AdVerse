@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { AppDataSource, DEFAULT_SCORING_CONFIG, DEFAULT_SCORING_CONFIG_KEY, EVIDENCE_STALE_PENALTY, canonicalScoringConfigHash, computeEvidenceConfidence, computeOpportunityScore, withWorkspaceContext } from '@adverse/database';
 import type { EntityManager } from 'typeorm';
+import type { ProviderQuotaInput } from './providers/types';
 import type { OpportunityScoringConfigShape } from '@adverse/database';
 import { getProvider, validateSignalCollection } from './providers/provider';
 
@@ -8,10 +9,20 @@ type CollectInput = { workspaceId: string; sourceId?: string; provider: string; 
 
 const MAX_SIGNALS_PER_JOB = 25;
 
+async function resolveProviderQuota(workspaceId: string, providerId: string): Promise<ProviderQuotaInput | undefined> {
+  return withWorkspaceContext(AppDataSource, { workspaceId }, async (m) => {
+    const rows: Array<Record<string, unknown>> = await m.query(`SELECT max_requests, max_cost FROM provider_quota_configs WHERE workspace_id=$1 AND provider_id=$2 AND is_active=true LIMIT 1`, [workspaceId, providerId]);
+    const row = rows[0];
+    if (!row) return undefined;
+    return { providerId, maxRequests: Number(row.max_requests), maxCost: Number(row.max_cost) };
+  });
+}
+
 export async function handleCollectSignals(input: CollectInput) {
   const provider = getProvider(input.provider);
   const limit = Math.min(Math.max(input.limit ?? 5, 1), MAX_SIGNALS_PER_JOB);
-  const result = validateSignalCollection(await provider.collectSignals({ ...input, limit }));
+  const quota = await resolveProviderQuota(input.workspaceId, input.provider);
+  const result = validateSignalCollection(await provider.collectSignals({ ...input, limit, quota }));
   return withWorkspaceContext(AppDataSource, { workspaceId: input.workspaceId }, async (m) => {
     // source-aware config hook (for future real providers)
     const _cfg = input.sourceConfig ?? {};

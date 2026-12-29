@@ -17,6 +17,12 @@ export interface SignalCollectionResult {
   signals: CollectedSignal[];
 }
 
+export interface ProviderQuotaInput {
+  providerId: string;
+  maxRequests: number;
+  maxCost: number;
+}
+
 export interface ProviderCollectInput {
   workspaceId: string;
   marketCode?: string;
@@ -24,6 +30,7 @@ export interface ProviderCollectInput {
   query?: string;
   limit?: number;
   sourceConfig?: Record<string, unknown>;
+  quota?: ProviderQuotaInput;
 }
 
 export interface IntelligenceProvider {

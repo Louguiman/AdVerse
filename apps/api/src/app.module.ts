@@ -7,6 +7,7 @@ import { MetricsModule } from './modules/metrics/metrics.module';
 import { PortfolioModule } from './modules/portfolio/portfolio.module';
 import { AssetModule } from './modules/asset/asset.module';
 import { OpportunityModule } from './modules/opportunity/opportunity.module';
+import { ProviderQuotaConfigModule } from './modules/provider-quota/provider-quota.module';
 import { SignalModule } from './modules/signal/signal.module';
 import { TopicModule } from './modules/topic/topic.module';
 import { KeywordModule } from './modules/keyword/keyword.module';
@@ -51,6 +52,7 @@ import { getApiEnv } from './config/env';
     PortfolioModule,
     AssetModule,
     OpportunityModule,
+    ProviderQuotaConfigModule,
     SignalModule,
     TopicModule,
     KeywordModule,

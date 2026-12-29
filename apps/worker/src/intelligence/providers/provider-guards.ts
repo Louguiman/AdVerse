@@ -1,3 +1,5 @@
+import type { ProviderQuotaInput } from './types';
+
 export interface ProviderGuardState {
   requestTimestamps: number[];
   failures: number;
@@ -68,4 +70,43 @@ export function recordProviderFailure(providerId: string, now = Date.now()): voi
     const cooldownMs = envInt(envName('_CIRCUIT_COOLDOWN_MS', providerId), 60_000);
     state.openedUntil = now + cooldownMs;
   }
+}
+
+export interface ProviderQuotaEnforcer {
+  check(now?: number): void;
+}
+
+export function createProviderQuotaEnforcer(quota: ProviderQuotaInput): ProviderQuotaEnforcer {
+  const timestamps: number[] = [];
+  let cost = 0;
+  return {
+    check(now: number = Date.now()): void {
+      while (timestamps.length > 0 && now - timestamps[0] > 60_000) {
+        timestamps.shift();
+      }
+      if (timestamps.length >= quota.maxRequests) {
+        throw new Error(`${quota.providerId} quota exceeded`);
+      }
+      if (cost + 1 > quota.maxCost) {
+        throw new Error(`${quota.providerId} cost cap exceeded`);
+      }
+      timestamps.push(now);
+      cost += 1;
+    },
+  };
+}
+
+const quotaEnforcers = new Map<string, ProviderQuotaEnforcer>();
+
+export function getProviderQuotaEnforcer(quota: ProviderQuotaInput): ProviderQuotaEnforcer {
+  let enforcer = quotaEnforcers.get(quota.providerId);
+  if (!enforcer) {
+    enforcer = createProviderQuotaEnforcer(quota);
+    quotaEnforcers.set(quota.providerId, enforcer);
+  }
+  return enforcer;
+}
+
+export function resetProviderQuotaEnforcersForTests(): void {
+  quotaEnforcers.clear();
 }

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { getProvider, listProviders, registerProvider, validateSignalCollection } from './provider';
 import { GoogleTrendsProvider } from './google-trends.provider';
 import { NewsApiProvider } from './newsapi.provider';
-import { resetProviderGuardsForTests } from './provider-guards';
+import { resetProviderGuardsForTests, resetProviderQuotaEnforcersForTests } from './provider-guards';
 import { SerpApiSearchProvider } from './serpapi-search.provider';
 import type { IntelligenceProvider } from './provider';
 
@@ -147,6 +147,24 @@ async function main() {
   await quotaGt.collectSignals({ workspaceId: 'ws-test', query: 'one' });
   await assert.rejects(() => quotaGt.collectSignals({ workspaceId: 'ws-test', query: 'two' }), /google-trends quota exceeded/);
   process.env.GOOGLE_TRENDS_MAX_REQUESTS_PER_MINUTE = '30';
+
+  resetProviderQuotaEnforcersForTests();
+  const quotaGt1 = new GoogleTrendsProvider(async () => ({ ok: true, json: async () => ({}) }) as unknown as Response);
+  await quotaGt1.collectSignals({ workspaceId: 'ws-test', query: 'one', quota: { providerId: 'google-trends', maxRequests: 1, maxCost: 1 } });
+  await assert.rejects(() => quotaGt1.collectSignals({ workspaceId: 'ws-test', query: 'two', quota: { providerId: 'google-trends', maxRequests: 1, maxCost: 1 } }), /google-trends quota exceeded/);
+  resetProviderQuotaEnforcersForTests();
+  const quotaGt2 = new GoogleTrendsProvider(async () => ({ ok: true, json: async () => ({}) }) as unknown as Response);
+  await quotaGt2.collectSignals({ workspaceId: 'ws-test', query: 'one', quota: { providerId: 'google-trends', maxRequests: 5, maxCost: 1 } });
+  await assert.rejects(() => quotaGt2.collectSignals({ workspaceId: 'ws-test', query: 'two', quota: { providerId: 'google-trends', maxRequests: 5, maxCost: 1 } }), /google-trends cost cap exceeded/);
+
+  const prevNewsKey2 = process.env.NEWSDUMMY_NEWSAPI_KEY;
+  process.env.NEWSDUMMY_NEWSAPI_KEY = 'news-key';
+  const newsQuotaFetch = async () => ({ ok: true, json: async () => ({ status: 'ok', articles: [] }) }) as unknown as Response;
+  resetProviderQuotaEnforcersForTests();
+  const newsQuotaProvider = new NewsApiProvider(newsQuotaFetch, 'env:NEWSDUMMY_NEWSAPI_KEY');
+  await newsQuotaProvider.collectSignals({ workspaceId: 'ws-test', quota: { providerId: 'newsapi', maxRequests: 1, maxCost: 1 } });
+  await assert.rejects(() => newsQuotaProvider.collectSignals({ workspaceId: 'ws-test', quota: { providerId: 'newsapi', maxRequests: 1, maxCost: 1 } }), /newsapi quota exceeded/);
+  if (prevNewsKey2 === undefined) delete process.env.NEWSDUMMY_NEWSAPI_KEY; else process.env.NEWSDUMMY_NEWSAPI_KEY = prevNewsKey2;
 
   console.log('provider spec: OK');
 }

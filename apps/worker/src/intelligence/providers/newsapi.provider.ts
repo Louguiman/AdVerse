@@ -1,6 +1,6 @@
 import type { CollectedSignal, IntelligenceProvider, ProviderCollectInput, SignalCollectionResult, SignalType } from './types';
 import { resolveSecretRef } from '@adverse/secrets';
-import { assertProviderCircuit, assertProviderQuota, recordProviderFailure, recordProviderSuccess } from './provider-guards';
+import { assertProviderCircuit, assertProviderQuota, getProviderQuotaEnforcer, recordProviderFailure, recordProviderSuccess } from './provider-guards';
 
 type FetchLike = typeof fetch;
 
@@ -32,6 +32,8 @@ export class NewsApiProvider implements IntelligenceProvider {
     const limit = Math.min(Math.max(input.limit ?? 5, 1), 25);
     assertProviderCircuit(this.providerId);
     assertProviderQuota(this.providerId);
+    const quotaEnforcer = input.quota ? getProviderQuotaEnforcer(input.quota) : null;
+    if (quotaEnforcer) quotaEnforcer.check();
     const category = normalizeText(input.sourceConfig?.category, 32) ?? 'business';
     const country = normalizeText(input.marketCode, 8) ?? 'us';
     const url = new URL('https://newsapi.org/v2/top-headlines');
