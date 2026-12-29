@@ -197,6 +197,27 @@ async function main() {
     const src = await req(base, '/api/v1/signal-sources', { method:'POST', headers: authz, body: JSON.stringify({ key:`manual-${Date.now()}`, name:'Manual', type:'manual' }) });
     assert.equal(src.status, 201);
     const srcBody = src.body as { id: string };
+    const badTypeSrc = await req(base, '/api/v1/signal-sources', { method:'POST', headers: authz, body: JSON.stringify({ key:`bad-type-${Date.now()}`, name:'Bad', type:'unknown-source' }) });
+    assert.equal(badTypeSrc.status, 400);
+    const badEngineSrc = await req(base, '/api/v1/signal-sources', { method:'POST', headers: authz, body: JSON.stringify({ key:`bad-engine-${Date.now()}`, name:'Bad', type:'serpapi-search', config:{ engine:'bing' } }) });
+    assert.equal(badEngineSrc.status, 400);
+    const secretInConfigSrc = await req(base, '/api/v1/signal-sources', { method:'POST', headers: authz, body: JSON.stringify({ key:`secret-cfg-${Date.now()}`, name:'Bad', type:'serpapi-search', config:{ apiKey:'raw-secret' } }) });
+    assert.equal(secretInConfigSrc.status, 400);
+    const unknownKeySrc = await req(base, '/api/v1/signal-sources', { method:'POST', headers: authz, body: JSON.stringify({ key:`unknown-key-${Date.now()}`, name:'Bad', type:'manual', config:{ engine:'google' } }) });
+    assert.equal(unknownKeySrc.status, 400);
+    const serpSrc = await req(base, '/api/v1/signal-sources', { method:'POST', headers: authz, body: JSON.stringify({ key:`serp-news-${Date.now()}`, name:'Serp News', type:'serpapi-search', config:{ engine:'google_news' } }) });
+    assert.equal(serpSrc.status, 201);
+    const serpSrcBody = serpSrc.body as { id: string; config: { engine?: string } };
+    assert.equal(serpSrcBody.config.engine, 'google_news');
+    const badCollectProvider = await req(base, '/api/v1/signals/collect', { method:'POST', headers: authz, body: JSON.stringify({ provider:'unknown-source', query:'ai tools' }) });
+    assert.equal(badCollectProvider.status, 400);
+    const missingSerpQuery = await req(base, '/api/v1/signals/collect', { method:'POST', headers: authz, body: JSON.stringify({ provider:'serpapi-search' }) });
+    assert.equal(missingSerpQuery.status, 400);
+    const sourceCollect = await req(base, `/api/v1/signal-sources/${serpSrcBody.id}/collect`, { method:'POST', headers: authz, body: JSON.stringify({ query:'ai tools' }) });
+    assert.equal(sourceCollect.status, 201);
+    const mismatchedOverrideCollect = await req(base, '/api/v1/signals/collect', { method:'POST', headers: authz, body: JSON.stringify({ sourceId:serpSrcBody.id, provider:'mock-search', query:'ai tools' }) });
+    assert.equal(mismatchedOverrideCollect.status, 400);
+
     const signal = await req(base, '/api/v1/signals', { method:'POST', headers: authz, body: JSON.stringify({ sourceId: srcBody.id, signalType:'search_trend', title:'AI website builders', observedAt:new Date().toISOString() }) });
     assert.equal(signal.status, 201);
     const signalBody = signal.body as { id: string };

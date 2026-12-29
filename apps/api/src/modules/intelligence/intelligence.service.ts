@@ -4,6 +4,7 @@ import { AuditLog, IntelligenceJob, Opportunity, OutboxEvent, SignalSource, with
 import type { ResolvedPagination } from '../../common/pagination/pagination';
 import { CollectSignalsDto } from './dto/collect-signals.dto';
 import { EvaluateOpportunityDto } from './dto/evaluate-opportunity.dto';
+import { validateSignalSourceConfig } from './source-config';
 
 @Injectable()
 export class IntelligenceService {
@@ -20,6 +21,10 @@ export class IntelligenceService {
         if (!source.isEnabled) throw new BadRequestException('Signal source is disabled');
         provider = dto.provider ?? source.type ?? provider;
         sourceConfig = (source.config ?? {}) as Record<string, unknown>;
+      }
+      sourceConfig = validateSignalSourceConfig(provider, sourceConfig);
+      if (provider === 'serpapi-search' && !(dto.query ?? '').trim()) {
+        throw new BadRequestException('query is required for serpapi-search collection');
       }
       const limit = Math.min(Math.max(dto.limit ?? 5, 1), 25);
       const idempotencyKey = dto.idempotencyKey ?? `collect:${dto.sourceId ?? 'adhoc'}:${provider}:${dto.query ?? ''}:${dto.marketCode ?? ''}:${dto.locale ?? ''}:${new Date().toISOString().slice(0, 13)}`;

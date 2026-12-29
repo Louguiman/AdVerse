@@ -4,6 +4,7 @@ import { Opportunity, OpportunitySignal, OutboxEvent, Signal, SignalSource, with
 import { CreateSignalSourceDto } from './dto/create-signal-source.dto';
 import { CreateSignalDto } from './dto/create-signal.dto';
 import { ConvertSignalDto } from './dto/convert-signal.dto';
+import { validateSignalSourceConfig } from '../intelligence/source-config';
 
 @Injectable()
 export class SignalService {
@@ -14,8 +15,9 @@ export class SignalService {
   }
 
   createSource(workspaceId: string, dto: CreateSignalSourceDto) {
+    const config = validateSignalSourceConfig(dto.type, dto.config);
     return withWorkspaceContext(this.dataSource, { workspaceId }, async (m) => {
-      return m.getRepository(SignalSource).save({ workspaceId, key: dto.key, name: dto.name, type: dto.type, config: dto.config ?? {}, isEnabled: dto.isEnabled ?? true });
+      return m.getRepository(SignalSource).save({ workspaceId, key: dto.key, name: dto.name, type: dto.type, config, isEnabled: dto.isEnabled ?? true });
     });
   }
 
