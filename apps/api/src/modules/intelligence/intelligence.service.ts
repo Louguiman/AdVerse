@@ -23,8 +23,8 @@ export class IntelligenceService {
         sourceConfig = (source.config ?? {}) as Record<string, unknown>;
       }
       sourceConfig = validateSignalSourceConfig(provider, sourceConfig);
-      if (provider === 'serpapi-search' && !(dto.query ?? '').trim()) {
-        throw new BadRequestException('query is required for serpapi-search collection');
+      if ((provider === 'serpapi-search' || provider === 'google-trends') && !(dto.query ?? '').trim()) {
+        throw new BadRequestException(`query is required for ${provider} collection`);
       }
       const limit = Math.min(Math.max(dto.limit ?? 5, 1), 25);
       const idempotencyKey = dto.idempotencyKey ?? `collect:${dto.sourceId ?? 'adhoc'}:${provider}:${dto.query ?? ''}:${dto.marketCode ?? ''}:${dto.locale ?? ''}:${new Date().toISOString().slice(0, 13)}`;

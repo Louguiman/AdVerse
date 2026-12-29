@@ -20,6 +20,8 @@ function run() {
   assert.deepEqual(validateSignalSourceConfig('manual', {}), {});
   assert.deepEqual(validateSignalSourceConfig('mock-search', {}), {});
   assert.deepEqual(validateSignalSourceConfig('serpapi-search', {}), {});
+  assert.deepEqual(validateSignalSourceConfig('google-trends', {}), {});
+  expectBadRequest(() => validateSignalSourceConfig('google-trends', { geo: 'US' }), /unsupported config key/);
   assert.deepEqual(validateSignalSourceConfig('serpapi-search', { engine: 'google' }), { engine: 'google' });
   assert.deepEqual(validateSignalSourceConfig('serpapi-search', { engine: 'google_news' }), { engine: 'google_news' });
 
@@ -40,6 +42,10 @@ function run() {
   expectBadRequest(() => validateSignalSourceConfig('manual', { engine: 'google' }), /unsupported config key/);
   expectBadRequest(() => validateSignalSourceConfig('mock-search', { query: 'x' }), /unsupported config key/);
   expectBadRequest(() => validateSignalSourceConfig('serpapi-search', { num: 10 }), /unsupported config key/);
+  assert.deepEqual(validateSignalSourceConfig('newsapi', {}), {});
+  assert.deepEqual(validateSignalSourceConfig('newsapi', { category: 'business' }), { category: 'business' });
+  expectBadRequest(() => validateSignalSourceConfig('newsapi', { category: 'nope' }), /unsupported newsapi category/);
+  expectBadRequest(() => validateSignalSourceConfig('google-trends', { engine: 'google' }), /unsupported config key/);
   expectBadRequest(() => validateSignalSourceConfig('serpapi-search', JSON.parse('{"__proto__":{"polluted":true}}') as Record<string, unknown>), /unsupported config key/);
   assert.equal(({} as Record<string, unknown>).polluted, undefined);
 

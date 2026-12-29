@@ -1,14 +1,17 @@
 import { BadRequestException } from '@nestjs/common';
 
-export const SIGNAL_SOURCE_TYPES = ['manual', 'mock-search', 'serpapi-search'] as const;
+export const SIGNAL_SOURCE_TYPES = ['manual', 'mock-search', 'serpapi-search', 'google-trends', 'newsapi'] as const;
 export type SignalSourceType = (typeof SIGNAL_SOURCE_TYPES)[number];
 
 export const SERPAPI_ENGINES = ['google', 'google_news'] as const;
+export const NEWSAPI_CATEGORIES = ['business', 'entertainment', 'general', 'science', 'sports'] as const;
 
 const ALLOWED_CONFIG_KEYS: Record<SignalSourceType, readonly string[]> = {
   manual: [],
   'mock-search': [],
   'serpapi-search': ['engine'],
+  'google-trends': [],
+  newsapi: ['category'],
 };
 
 const CREDENTIAL_KEY_PATTERN = /api[_-]?key|secret|token|password|credential|authorization/i;
@@ -40,6 +43,11 @@ export function validateSignalSourceConfig(provider: string, config?: Record<str
   if (type === 'serpapi-search' && config.engine !== undefined) {
     if (typeof config.engine !== 'string' || !(SERPAPI_ENGINES as readonly string[]).includes(config.engine)) {
       throw new BadRequestException(`unsupported serpapi engine: ${String(config.engine)}`);
+    }
+  }
+  if (type === 'newsapi' && config.category !== undefined) {
+    if (typeof config.category !== 'string' || !(NEWSAPI_CATEGORIES as readonly string[]).includes(config.category)) {
+      throw new BadRequestException(`unsupported newsapi category: ${String(config.category)}`);
     }
   }
 

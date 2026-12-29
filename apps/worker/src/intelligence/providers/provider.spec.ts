@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
 import { getProvider, listProviders, registerProvider, validateSignalCollection } from './provider';
+import { GoogleTrendsProvider } from './google-trends.provider';
+import { NewsApiProvider } from './newsapi.provider';
+import { resetProviderGuardsForTests } from './provider-guards';
 import { SerpApiSearchProvider } from './serpapi-search.provider';
 import type { IntelligenceProvider } from './provider';
 
@@ -116,6 +119,35 @@ async function main() {
   SerpApiSearchProvider.resetStateForTests();
   await assert.rejects(() => serpProvider.collectSignals({ workspaceId: 'ws-test', query: 'x' }), /SERPAPI_API_KEY is required/);
   if (prevKey === undefined) delete process.env.SERPAPI_API_KEY; else process.env.SERPAPI_API_KEY = prevKey;
+  // google-trends provider
+  assert.ok(listProviders().includes('google-trends'));
+  assert.ok(listProviders().includes('newsapi'));
+  const gtMissing = getProvider('google-trends');
+  await assert.rejects(() => gtMissing.collectSignals({ workspaceId: 'ws-test', limit: 1 }), /query is required for google-trends/);
+  const gtFetch = async () => ({ ok: true, json: async () => ({}) }) as unknown as Response;
+  const gtProviderMock = new GoogleTrendsProvider(gtFetch);
+  const gtResult = validateSignalCollection(await gtProviderMock.collectSignals({ workspaceId: 'ws-test', query: 'ai, cloud', limit: 5 }));
+  assert.equal(gtResult.signals.length, 2);
+  assert.ok(gtResult.signals.every((s) => s.signalType === 'search_trend'));
+  const newsNoKey = getProvider('newsapi');
+  await assert.rejects(() => newsNoKey.collectSignals({ workspaceId: 'ws-test' }), /NEWSAPI_API_KEY is required/);
+  const prevNewsKey = process.env.NEWSDUMMY_NEWSAPI_KEY;
+  process.env.NEWSDUMMY_NEWSAPI_KEY = 'news-key';
+  const newsFetch = async () => ({ ok: true, json: async () => ({ status: 'ok', articles: [{ title: 'Headline', url: 'https://example.com/h', description: 'desc', publishedAt: '2026-01-01T00:00:00Z', source: { name: 'Example' } }] }) }) as unknown as Response;
+  const newsProvider = new NewsApiProvider(newsFetch, 'env:NEWSDUMMY_NEWSAPI_KEY');
+  const newsResult = validateSignalCollection(await newsProvider.collectSignals({ workspaceId: 'ws-test', limit: 5 }));
+  assert.equal(newsResult.signals.length, 1);
+  assert.equal(newsResult.signals[0].signalType, 'news');
+  assert.equal(newsResult.signals[0].sourceUrl, 'https://example.com/h');
+  if (prevNewsKey === undefined) delete process.env.NEWSDUMMY_NEWSAPI_KEY; else process.env.NEWSDUMMY_NEWSAPI_KEY = prevNewsKey;
+
+  resetProviderGuardsForTests();
+  process.env.GOOGLE_TRENDS_MAX_REQUESTS_PER_MINUTE = '1';
+  const quotaGt = new GoogleTrendsProvider(async () => ({ ok: true, json: async () => ({}) }) as unknown as Response);
+  await quotaGt.collectSignals({ workspaceId: 'ws-test', query: 'one' });
+  await assert.rejects(() => quotaGt.collectSignals({ workspaceId: 'ws-test', query: 'two' }), /google-trends quota exceeded/);
+  process.env.GOOGLE_TRENDS_MAX_REQUESTS_PER_MINUTE = '30';
+
   console.log('provider spec: OK');
 }
 

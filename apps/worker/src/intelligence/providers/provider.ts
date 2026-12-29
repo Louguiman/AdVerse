@@ -1,6 +1,8 @@
 import { ManualProvider } from './manual.provider';
 import { MockSearchProvider } from './mock-search.provider';
 import { SerpApiSearchProvider } from './serpapi-search.provider';
+import { GoogleTrendsProvider } from './google-trends.provider';
+import { NewsApiProvider } from './newsapi.provider';
 import type { CollectedSignal, IntelligenceProvider, ProviderCollectInput, SignalCollectionResult, SignalType } from './types';
 
 export type { CollectedSignal, IntelligenceProvider, ProviderCollectInput, SignalCollectionResult, SignalType };
@@ -9,6 +11,8 @@ const registry = new Map<string, () => IntelligenceProvider>([
   ['manual', () => new ManualProvider()],
   ['mock-search', () => new MockSearchProvider()],
   ['serpapi-search', () => new SerpApiSearchProvider(undefined, process.env.SERPAPI_API_KEY_REF)],
+  ['google-trends', () => new GoogleTrendsProvider()],
+  ['newsapi', () => new NewsApiProvider(undefined, process.env.NEWSAPI_API_KEY_REF)],
 ]);
 
 export function registerProvider(providerId: string, factory: () => IntelligenceProvider): void {
