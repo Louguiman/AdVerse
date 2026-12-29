@@ -465,6 +465,35 @@ async function main() {
     });
     assert.equal(concAssetCount, 1);
 
+    // Provider quota config API
+    assert.equal((await req(base, '/api/v1/provider-quota-configs', { headers: ownerA.authz })).status, 200);
+    assert.equal((await req(base, '/api/v1/provider-quota-configs', { headers: analyst.authz })).status, 403);
+    assert.equal((await req(base, '/api/v1/provider-quota-configs', {
+      method: 'POST', headers: analyst.authz, body: JSON.stringify({ providerId: 'google-trends', maxRequests: 5 }),
+    })).status, 403);
+    const quotaBad = await req(base, '/api/v1/provider-quota-configs', {
+      method: 'POST', headers: ownerA.authz, body: JSON.stringify({ providerId: 'BAD', maxRequests: 5 }),
+    });
+    assert.equal(quotaBad.status, 400);
+    const quotaCreate = await req(base, '/api/v1/provider-quota-configs', {
+      method: 'POST', headers: ownerA.authz, body: JSON.stringify({ providerId: 'google-trends', maxRequests: 2, maxCost: 10 }),
+    });
+    assert.equal(quotaCreate.status, 201);
+    const quotaList = await req(base, '/api/v1/provider-quota-configs', { headers: ownerA.authz });
+    const quotaRows = (quotaList.body as Array<Record<string, unknown>>);
+    assert.ok(quotaRows.some((r) => r.providerId === 'google-trends' && r.maxRequests === 2 && r.maxCost === '10.0000'));
+    const quotaDuplicate = await req(base, '/api/v1/provider-quota-configs', {
+      method: 'POST', headers: ownerA.authz, body: JSON.stringify({ providerId: 'google-trends', maxRequests: 9 }),
+    });
+    assert.equal(quotaDuplicate.status, 409);
+    const quotaRowId = (quotaRows.find((r) => r.providerId === 'google-trends') as { id: string }).id;
+    const quotaActivate = await req(base, `/api/v1/provider-quota-configs/${quotaRowId}/activate`, { method: 'POST', headers: ownerA.authz });
+    assert.equal(quotaActivate.status, 201);
+    const quotaAfterActivate = await req(base, '/api/v1/provider-quota-configs?providerId=google-trends', { headers: ownerA.authz });
+    assert.equal(((quotaAfterActivate.body as Array<Record<string, unknown>>)[0] as { isActive: boolean }).isActive, true);
+    const wsBQuotaList = await req(base, '/api/v1/provider-quota-configs', { headers: authzB });
+    assert.equal((wsBQuotaList.body as unknown[]).length, 0);
+
     console.log('opportunity lifecycle and scoring integration suite: OK');
   } finally {
     await close();
