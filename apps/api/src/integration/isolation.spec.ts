@@ -172,6 +172,79 @@ async function main() {
       await new Promise<void>((resolve) => webhookServer.close(() => resolve()));
     }
 
+    const minimalImport = { format: 'adverse.evidence-export', version: 1, evidence: [{ evidenceType: 'search_demand', claim: 'cross-workspace import', sourceUrl: null }] };
+    assert.equal((await req(base, `/api/v1/opportunities/${opportunityId}/evidence/export`, { headers: ownerA.authz })).status, 404);
+    assert.equal((await req(base, `/api/v1/opportunities/${opportunityId}/evidence/import`, {
+      method: 'POST', headers: ownerA.authz, body: JSON.stringify(minimalImport),
+    })).status, 404);
+    assert.equal((await req(base, `/api/v1/opportunities/${opportunityId}/evidence/import`, {
+      method: 'POST', headers: ownerA.authz, body: JSON.stringify({ ...minimalImport, workspaceId: ownerA.workspaceId, opportunityId }),
+    })).status, 404);
+
+    const srcA = await req(base, '/api/v1/signal-sources', {
+      method: 'POST', headers: ownerA.authz, body: JSON.stringify({ key: `iso-manual-${suffix}`, name: 'Iso Manual', type: 'manual' }),
+    });
+    assert.equal(srcA.status, 201);
+    const sigA = await req(base, '/api/v1/signals', {
+      method: 'POST',
+      headers: ownerA.authz,
+      body: JSON.stringify({
+        sourceId: (srcA.body as { id: string }).id,
+        signalType: 'search_trend',
+        title: 'Workspace A signal',
+        observedAt: new Date().toISOString(),
+        payload: { sourceUrl: 'https://example.com/workspace-a' },
+      }),
+    });
+    assert.equal(sigA.status, 201);
+    const sigAId = (sigA.body as { id: string }).id;
+    const oppA = await req(base, '/api/v1/opportunities', {
+      method: 'POST', headers: ownerA.authz, body: JSON.stringify({ title: 'Evidence A opp', slug: `iso-ev-a-${suffix}` }),
+    });
+    assert.equal(oppA.status, 201);
+    const oppAId = (oppA.body as { id: string }).id;
+    const evA = await req(base, `/api/v1/opportunities/${oppAId}/evidence`, {
+      method: 'POST', headers: ownerA.authz, body: JSON.stringify({ evidenceType: 'search_trend', claim: 'Cross-workspace claim', signalId: sigAId, verificationStatus: 'verified' }),
+    });
+    assert.equal(evA.status, 201);
+
+    const exportA = await req(base, `/api/v1/opportunities/${oppAId}/evidence/export`, { headers: ownerA.authz });
+    assert.equal(exportA.status, 200);
+    const exportABody = exportA.body as { workspaceId: string; evidence: Array<{ contentHash: string; signalId: string | null }> };
+    assert.equal(exportABody.workspaceId, ownerA.workspaceId);
+    assert.equal(exportABody.evidence[0]?.signalId, sigAId);
+
+    const importToB = await req(base, `/api/v1/opportunities/${opportunityId}/evidence/import`, {
+      method: 'POST', headers: authzB, body: JSON.stringify(exportABody),
+    });
+    assert.equal(importToB.status, 201, JSON.stringify(importToB.body));
+    const importToBBody = importToB.body as { imported: number; deduped: number; skipped: number };
+    assert.deepEqual({ imported: importToBBody.imported, deduped: importToBBody.deduped, skipped: importToBBody.skipped }, { imported: 1, deduped: 0, skipped: 0 });
+
+    const listB = await req(base, `/api/v1/opportunities/${opportunityId}/evidence`, { headers: authzB });
+    assert.equal(listB.status, 200);
+    const listBRows = listB.body as Array<{ workspaceId: string; opportunityId: string; contentHash: string | null; signalId: string | null; payload: { provenance: { origin: string; sourceSignalId: string | null; sourceWorkspaceId: string | null } } }>;
+    const importedIntoB = listBRows.find((row) => row.contentHash === exportABody.evidence[0]?.contentHash);
+    assert.ok(importedIntoB);
+    assert.equal(importedIntoB.workspaceId, workspaceB);
+    assert.equal(importedIntoB.opportunityId, opportunityId);
+    assert.equal(importedIntoB.signalId, null);
+    assert.equal(importedIntoB.payload.provenance.origin, 'import');
+    assert.equal(importedIntoB.payload.provenance.sourceSignalId, sigAId);
+    assert.equal(importedIntoB.payload.provenance.sourceWorkspaceId, ownerA.workspaceId);
+    assert.equal((await req(base, `/api/v1/opportunities/${oppAId}/evidence`, { headers: authzB })).status, 404);
+
+    const auditA = await AppDataSource.transaction(async (m) => {
+      await m.query(`SELECT set_config('app.workspace_id',$1,true)`, [ownerA.workspaceId]);
+      return m.query(`SELECT action FROM audit_logs WHERE workspace_id=$1 AND resource_id=$2`, [ownerA.workspaceId, oppAId]);
+    }) as Array<{ action: string }>;
+    assert.ok(auditA.some((row) => row.action === 'opportunity.evidence_exported'));
+    const auditB = await AppDataSource.transaction(async (m) => {
+      await m.query(`SELECT set_config('app.workspace_id',$1,true)`, [workspaceB]);
+      return m.query(`SELECT action FROM audit_logs WHERE workspace_id=$1 AND resource_id=$2`, [workspaceB, opportunityId]);
+    }) as Array<{ action: string }>;
+    assert.ok(auditB.some((row) => row.action === 'opportunity.evidence_imported'));
+
     console.log('integration isolation suite: OK');
   } finally {
     await close();

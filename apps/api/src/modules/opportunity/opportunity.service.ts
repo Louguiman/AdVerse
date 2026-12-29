@@ -1,16 +1,18 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import { DataSource } from 'typeorm';
+import { DataSource, EntityManager } from 'typeorm';
 import { Asset, AssetType, AuditLog, CompetitorObservation, LaunchProposal, MarketEstimate, Opportunity, OpportunityEvidence, OpportunityReview, OpportunityScore, OpportunityStatus, OutboxEvent, Signal, assessEvidenceFreshness, computeEvidenceConfidence, computeEvidenceContentHash, withWorkspaceContext } from '@adverse/database';
 import { CreateMarketEstimateDto } from './dto/create-market-estimate.dto';
 import { CreateCompetitorObservationDto } from './dto/create-competitor-observation.dto';
 import { CreateLaunchProposalDto } from './dto/create-launch-proposal.dto';
 import { CreateEvidenceDto } from './dto/create-evidence.dto';
+import { ImportEvidenceDto } from './dto/import-evidence.dto';
 import { CreateReviewDto } from './dto/create-review.dto';
 import { findOptionsForPagination, type ResolvedPagination } from '../../common/pagination/pagination';
 import { CreateOpportunityDto } from './dto/create-opportunity.dto';
 import { ScoreOpportunityDto } from './dto/score-opportunity.dto';
 import { LaunchOpportunityDto } from './dto/launch-opportunity.dto';
 import { assertValidEvidenceExpiry, validateEvidenceDraft } from './evidence-policy';
+import { EVIDENCE_EXPORT_FORMAT, EVIDENCE_EXPORT_MAX_ITEMS, EVIDENCE_EXPORT_VERSION, buildEvidenceExportItem, toImportEvidenceDraft } from './evidence-export';
 
 function n(v: number): string {
   return v.toFixed(2);
@@ -57,7 +59,7 @@ export class OpportunityService {
   }
 
   async addEvidence(workspaceId: string, opportunityId: string, dto: CreateEvidenceDto) {
-    const draft = validateEvidenceDraft(dto);
+    validateEvidenceDraft(dto);
     return withWorkspaceContext(this.dataSource, { workspaceId }, async (manager) => {
       await this.requireOpportunity(manager, workspaceId, opportunityId);
       let signal: Signal | null = null;
@@ -65,49 +67,137 @@ export class OpportunityService {
         signal = await manager.getRepository(Signal).findOne({ where: { id: dto.signalId, workspaceId } });
         if (!signal) throw new NotFoundException('Signal not found');
       }
-      const signalPayload: Record<string, unknown> = signal?.payload ?? {};
-      const signalSourceUrl = typeof signalPayload.sourceUrl === 'string' && signalPayload.sourceUrl.trim() ? signalPayload.sourceUrl : null;
-      const signalProvider = typeof signalPayload.provider === 'string' && signalPayload.provider.trim() ? signalPayload.provider : null;
-      const sourceUrl = draft.sourceUrl ?? signalSourceUrl;
-      const sourceName = dto.sourceName ?? signalProvider;
-      const observedAt = dto.observedAt || !signal ? draft.observedAt : new Date(signal.observedAt);
-      assertValidEvidenceExpiry(draft.expiresAt, observedAt);
-      const contentHash = draft.contentHash ?? computeEvidenceContentHash({ evidenceType: dto.evidenceType, claim: dto.claim, sourceUrl, sourceName });
-
-      await manager.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [`evidence:${workspaceId}:${opportunityId}:${contentHash}`]);
-      const existingRows = (await manager.query(
-        `SELECT id FROM opportunity_evidence WHERE workspace_id=$1 AND opportunity_id=$2 AND content_hash=$3 AND (expires_at IS NULL OR expires_at > now()) ORDER BY created_at DESC LIMIT 1`,
-        [workspaceId, opportunityId, contentHash],
-      )) as Array<{ id: string }>;
-      if (existingRows[0]) {
-        const existing = await manager.getRepository(OpportunityEvidence).findOne({ where: { id: existingRows[0].id, workspaceId, opportunityId } });
-        if (existing) return { ...existing, deduped: true };
-      }
-
-      const row = await manager.getRepository(OpportunityEvidence).save({
-        workspaceId, opportunityId,
-        signalId: dto.signalId ?? null,
-        evidenceType: dto.evidenceType,
-        title: dto.title ?? dto.claim.slice(0, 255),
-        sourceUrl,
-        sourceName,
-        excerpt: dto.excerpt ?? dto.claim,
-        contentHash,
-        verificationStatus: draft.verificationStatus,
-        observedAt,
-        expiresAt: draft.expiresAt,
-        payload: {
-          ...(dto.payload ?? {}),
-          claim: dto.claim,
-          provenance: { origin: signal ? 'signal' : 'manual', signalId: signal?.id ?? null, sourceId: signal?.sourceId ?? null, provider: signalProvider },
-        },
-      });
-      await manager.getRepository(OutboxEvent).insert({
-        workspaceId, eventType: 'opportunity.evidence_added', aggregateType: 'opportunity', aggregateId: opportunityId,
-        payload: { opportunityId, evidenceId: row.id, evidenceType: row.evidenceType, contentHash, ...(row.signalId ? { signalId: row.signalId } : {}) },
-      });
-      return { ...row, deduped: false };
+      return this.insertEvidence(manager, workspaceId, opportunityId, { dto, signal, origin: signal ? 'signal' : 'manual' });
     });
+  }
+
+  async exportEvidence(workspaceId: string, opportunityId: string, actorId: string) {
+    return withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (manager) => {
+      await this.requireOpportunity(manager, workspaceId, opportunityId);
+      const [rows, total] = await manager.getRepository(OpportunityEvidence).findAndCount({
+        where: { opportunityId, workspaceId },
+        order: { createdAt: 'ASC', id: 'ASC' },
+        take: EVIDENCE_EXPORT_MAX_ITEMS,
+      });
+      const metadata: Record<string, unknown> = { count: rows.length, total };
+      await manager.getRepository(AuditLog).insert({ workspaceId, actorId, action: 'opportunity.evidence_exported', resourceType: 'opportunity', resourceId: opportunityId, metadata: metadata as any });
+      return {
+        format: EVIDENCE_EXPORT_FORMAT,
+        version: EVIDENCE_EXPORT_VERSION,
+        exportedAt: new Date().toISOString(),
+        workspaceId,
+        opportunityId,
+        count: rows.length,
+        total,
+        truncated: total > rows.length,
+        evidence: rows.map(buildEvidenceExportItem),
+      };
+    });
+  }
+
+  async importEvidence(workspaceId: string, opportunityId: string, actorId: string, dto: ImportEvidenceDto) {
+    return withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (manager) => {
+      await this.requireOpportunity(manager, workspaceId, opportunityId);
+      const results: Array<{ index: number; status: 'imported' | 'deduped' | 'skipped'; evidenceId: string | null; contentHash: string | null; reason: string | null }> = [];
+      let imported = 0;
+      let deduped = 0;
+      let skipped = 0;
+      for (let index = 0; index < dto.evidence.length; index++) {
+        const item = dto.evidence[index];
+        const draft = toImportEvidenceDraft(item);
+        try {
+          validateEvidenceDraft(draft);
+        } catch (err) {
+          skipped++;
+          results.push({ index, status: 'skipped', evidenceId: null, contentHash: null, reason: err instanceof Error ? err.message : 'invalid evidence' });
+          continue;
+        }
+        let signal: Signal | null = null;
+        if (item.signalId) {
+          signal = await manager.getRepository(Signal).findOne({ where: { id: item.signalId, workspaceId } });
+        }
+        const sourcePayload = item.payload ?? {};
+        const saved = await this.insertEvidence(manager, workspaceId, opportunityId, {
+          dto: draft,
+          signal,
+          origin: 'import',
+          provenanceExtra: {
+            sourceWorkspaceId: dto.workspaceId ?? null,
+            sourceOpportunityId: dto.opportunityId ?? null,
+            sourceSignalId: item.signalId ?? null,
+            sourceProvenance: sourcePayload.provenance ?? null,
+            importedBy: actorId,
+          },
+        });
+        if (saved.deduped) deduped++; else imported++;
+        results.push({ index, status: saved.deduped ? 'deduped' : 'imported', evidenceId: saved.id, contentHash: saved.contentHash, reason: null });
+      }
+      const metadata: Record<string, unknown> = { imported, deduped, skipped, batchSize: dto.evidence.length };
+      await manager.getRepository(AuditLog).insert({ workspaceId, actorId, action: 'opportunity.evidence_imported', resourceType: 'opportunity', resourceId: opportunityId, metadata: metadata as any });
+      return { imported, deduped, skipped, batchSize: dto.evidence.length, results };
+    });
+  }
+
+  private async insertEvidence(
+    manager: EntityManager,
+    workspaceId: string,
+    opportunityId: string,
+    input: {
+      dto: CreateEvidenceDto;
+      signal: Signal | null;
+      origin: 'signal' | 'manual' | 'import';
+      provenanceExtra?: Record<string, unknown>;
+    },
+  ): Promise<OpportunityEvidence & { deduped: boolean }> {
+    const { dto, signal, origin } = input;
+    const draft = validateEvidenceDraft(dto);
+    const signalPayload: Record<string, unknown> = signal?.payload ?? {};
+    const signalSourceUrl = typeof signalPayload.sourceUrl === 'string' && signalPayload.sourceUrl.trim() ? signalPayload.sourceUrl : null;
+    const signalProvider = typeof signalPayload.provider === 'string' && signalPayload.provider.trim() ? signalPayload.provider : null;
+    const sourceUrl = draft.sourceUrl ?? signalSourceUrl;
+    const sourceName = dto.sourceName ?? signalProvider;
+    const observedAt = dto.observedAt || !signal ? draft.observedAt : new Date(signal.observedAt);
+    assertValidEvidenceExpiry(draft.expiresAt, observedAt);
+    const contentHash = draft.contentHash ?? computeEvidenceContentHash({ evidenceType: dto.evidenceType, claim: dto.claim, sourceUrl, sourceName });
+
+    await manager.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [`evidence:${workspaceId}:${opportunityId}:${contentHash}`]);
+    const existingRows = (await manager.query(
+      `SELECT id FROM opportunity_evidence WHERE workspace_id=$1 AND opportunity_id=$2 AND content_hash=$3 AND (expires_at IS NULL OR expires_at > now()) ORDER BY created_at DESC LIMIT 1`,
+      [workspaceId, opportunityId, contentHash],
+    )) as Array<{ id: string }>;
+    if (existingRows[0]) {
+      const existing = await manager.getRepository(OpportunityEvidence).findOne({ where: { id: existingRows[0].id, workspaceId, opportunityId } });
+      if (existing) return { ...existing, deduped: true };
+    }
+
+    const provenance: Record<string, unknown> = {
+      origin,
+      signalId: signal?.id ?? null,
+      sourceId: signal?.sourceId ?? null,
+      provider: signalProvider,
+      ...(input.provenanceExtra ?? {}),
+    };
+    const evidencePayload: Record<string, unknown> = { ...(dto.payload ?? {}), claim: dto.claim, provenance };
+    const row = await manager.getRepository(OpportunityEvidence).save({
+      workspaceId, opportunityId,
+      signalId: signal?.id ?? null,
+      evidenceType: dto.evidenceType,
+      title: dto.title ?? dto.claim.trim().slice(0, 255),
+      sourceUrl,
+      sourceName,
+      excerpt: dto.excerpt ?? dto.claim,
+      contentHash,
+      verificationStatus: draft.verificationStatus,
+      observedAt,
+      expiresAt: draft.expiresAt,
+      payload: evidencePayload as any,
+    });
+    const eventPayload: Record<string, unknown> = { opportunityId, evidenceId: row.id, evidenceType: row.evidenceType, contentHash, ...(row.signalId ? { signalId: row.signalId } : {}) };
+    await manager.getRepository(OutboxEvent).insert({
+      workspaceId, eventType: 'opportunity.evidence_added', aggregateType: 'opportunity', aggregateId: opportunityId,
+      payload: eventPayload as any,
+    });
+    return { ...row, deduped: false };
   }
 
   async listEvidence(workspaceId: string, opportunityId: string) {

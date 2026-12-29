@@ -160,6 +160,8 @@ jobs:
         run: pnpm --filter @adverse/api test:source-config
       - name: API evidence policy tests
         run: pnpm --filter @adverse/api test:evidence-policy
+      - name: API evidence export/import tests
+        run: pnpm --filter @adverse/api test:evidence-export
       - name: Monitoring alert metric verification
         run: node infrastructure/monitoring/verify-alerts.mjs
       - name: API OTLP trace exporter tests

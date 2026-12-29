@@ -286,6 +286,75 @@ async function main() {
     const evListBody = evList.body as Array<{ id: string; freshness: { expired: boolean } }>;
     assert.equal(evListBody.find((e) => e.id === signalEvidenceBody.id)?.freshness.expired, true);
     assert.ok(evListBody.every((e) => typeof e.freshness?.expired === 'boolean'));
+
+    const evExport = await req(base, `/api/v1/opportunities/${evOppId}/evidence/export`, { headers: authz });
+    assert.equal(evExport.status, 200);
+    const evExportBody = evExport.body as { format: string; version: number; workspaceId: string; opportunityId: string; count: number; total: number; truncated: boolean; evidence: Array<{ contentHash: string; claim: string; observedAt: string }> };
+    assert.equal(evExportBody.format, 'adverse.evidence-export');
+    assert.equal(evExportBody.version, 1);
+    assert.equal(evExportBody.workspaceId, workspaceId);
+    assert.equal(evExportBody.opportunityId, evOppId);
+    assert.equal(evExportBody.count, 2);
+    assert.equal(evExportBody.truncated, false);
+    assert.ok(evExportBody.evidence.every((item) => /^[0-9a-f]{64}$/.test(item.contentHash) && typeof item.claim === 'string'));
+
+    const reImportSame = await req(base, `/api/v1/opportunities/${evOppId}/evidence/import`, { method:'POST', headers: authz, body: JSON.stringify(evExportBody) });
+    assert.equal(reImportSame.status, 201);
+    const reImportSameBody = reImportSame.body as { imported: number; deduped: number; skipped: number };
+    assert.deepEqual({ imported: reImportSameBody.imported, deduped: reImportSameBody.deduped, skipped: reImportSameBody.skipped }, { imported: 0, deduped: 1, skipped: 1 });
+
+    const importTargetOpp = await req(base, '/api/v1/opportunities', { method:'POST', headers: authz, body: JSON.stringify({ title: `Evidence Import Target ${Date.now()}`, slug: `ev-import-${Date.now()}`, market: 'US', language: 'en' }) });
+    assert.equal(importTargetOpp.status, 201);
+    const importTargetId = (importTargetOpp.body as { id: string }).id;
+    const activeExportedItem = evExportBody.evidence.find((item) => item.contentHash === (expiringEv.body as { contentHash: string }).contentHash);
+    assert.ok(activeExportedItem);
+    const signalImportItem = {
+      evidenceType: 'search_trend',
+      claim: `Imported signal evidence ${Date.now()}`,
+      signalId: signalBody.id,
+      verificationStatus: 'verified',
+      sourceUrl: null,
+      observedAt: new Date().toISOString(),
+      expiresAt: null,
+      payload: { provenance: { origin: 'spoofed' } },
+    };
+    const expiredImportItem = {
+      evidenceType: 'search_demand',
+      claim: 'Expired imported claim',
+      observedAt: new Date(Date.now() - 2 * 86400_000).toISOString(),
+      expiresAt: new Date(Date.now() - 86400_000).toISOString(),
+    };
+    const mixedBody = { format: 'adverse.evidence-export', version: 1, exportedAt: new Date().toISOString(), workspaceId, opportunityId: evOppId, evidence: [activeExportedItem, signalImportItem, expiredImportItem] };
+    const mixedImport = await req(base, `/api/v1/opportunities/${importTargetId}/evidence/import`, { method:'POST', headers: authz, body: JSON.stringify(mixedBody) });
+    assert.equal(mixedImport.status, 201, JSON.stringify(mixedImport.body));
+    const mixedImportBody = mixedImport.body as { imported: number; deduped: number; skipped: number; results: Array<{ status: string; reason: string | null }> };
+    assert.deepEqual({ imported: mixedImportBody.imported, deduped: mixedImportBody.deduped, skipped: mixedImportBody.skipped }, { imported: 2, deduped: 0, skipped: 1 });
+    assert.match(mixedImportBody.results[2].reason ?? '', /future/);
+
+    const replayImport = await req(base, `/api/v1/opportunities/${importTargetId}/evidence/import`, { method:'POST', headers: authz, body: JSON.stringify(mixedBody) });
+    assert.equal(replayImport.status, 201);
+    const replayImportBody = replayImport.body as { imported: number; deduped: number; skipped: number };
+    assert.deepEqual({ imported: replayImportBody.imported, deduped: replayImportBody.deduped, skipped: replayImportBody.skipped }, { imported: 0, deduped: 2, skipped: 1 });
+
+    const importedList = await req(base, `/api/v1/opportunities/${importTargetId}/evidence`, { headers: authz });
+    const importedRows = importedList.body as Array<{ signalId: string | null; payload: { provenance: { origin: string } } }>;
+    assert.equal(importedRows.length, 2);
+    const importedSignalRow = importedRows.find((r) => r.signalId === signalBody.id);
+    assert.ok(importedSignalRow);
+    assert.equal(importedSignalRow.payload.provenance.origin, 'import');
+
+    const badImportFormat = await req(base, `/api/v1/opportunities/${importTargetId}/evidence/import`, { method:'POST', headers: authz, body: JSON.stringify({ ...mixedBody, format: 'other' }) });
+    assert.equal(badImportFormat.status, 400);
+    const badImportVersion = await req(base, `/api/v1/opportunities/${importTargetId}/evidence/import`, { method:'POST', headers: authz, body: JSON.stringify({ ...mixedBody, version: 2 }) });
+    assert.equal(badImportVersion.status, 400);
+    const emptyImport = await req(base, `/api/v1/opportunities/${importTargetId}/evidence/import`, { method:'POST', headers: authz, body: JSON.stringify({ ...mixedBody, evidence: [] }) });
+    assert.equal(emptyImport.status, 400);
+    const oversizedImport = await req(base, `/api/v1/opportunities/${importTargetId}/evidence/import`, { method:'POST', headers: authz, body: JSON.stringify({ ...mixedBody, evidence: Array.from({ length: 201 }, () => activeExportedItem) }) });
+    assert.equal(oversizedImport.status, 400);
+    const nestedBadStatusImport = await req(base, `/api/v1/opportunities/${importTargetId}/evidence/import`, { method:'POST', headers: authz, body: JSON.stringify({ ...mixedBody, evidence: [{ evidenceType: 'search_demand', claim: 'x', verificationStatus: 'bogus' }] }) });
+    assert.equal(nestedBadStatusImport.status, 400);
+    assert.equal((await req(base, `/api/v1/opportunities/${randomUUID()}/evidence/export`, { headers: authz })).status, 404);
+    assert.equal((await req(base, `/api/v1/opportunities/${randomUUID()}/evidence/import`, { method:'POST', headers: authz, body: JSON.stringify(mixedBody) })).status, 404);
     const review = await req(base, `/api/v1/opportunities/${oppBody.id}/reviews`, { method:'POST', headers: authz, body: JSON.stringify({ decision:'approved', rationale:'Strong signal' }) });
     assert.equal(review.status, 201);
     const estimate = await req(base, `/api/v1/opportunities/${oppBody.id}/estimates`, { method:'POST', headers: authz, body: JSON.stringify({ metricKey:'monthly_revenue', value:'1200.0000', unit:'USD', currencyCode:'USD', scenario:'base', assumptions:{ source:'test' } }) });
@@ -426,6 +495,12 @@ async function main() {
     assert.ok(assetAuditActions.includes('asset.config_versioned'));
     assert.ok(assetAuditActions.includes('asset.published'));
     assert.ok(assetAuditActions.includes('asset.rollback'));
+    const evAudit = await appDs.transaction(async (m) => {
+      await m.query(`SELECT set_config('app.workspace_id',$1,true)`, [workspaceId]);
+      return m.query(`SELECT action FROM audit_logs WHERE workspace_id=$1 AND resource_id=$2`, [workspaceId, importTargetId]);
+    });
+    const evAuditActions = (evAudit as Array<{ action: string }>).map((r) => r.action);
+    assert.ok(evAuditActions.includes('opportunity.evidence_imported'));
     const email2 = `it2-${Date.now()}@example.com`;
     const password2 = 'ChangeMe123!';
     const ws2Id = randomUUID();

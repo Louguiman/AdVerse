@@ -8,6 +8,7 @@ import { CreateOpportunityDto } from './dto/create-opportunity.dto';
 import { ScoreOpportunityDto } from './dto/score-opportunity.dto';
 import { LaunchOpportunityDto } from './dto/launch-opportunity.dto';
 import { CreateEvidenceDto } from './dto/create-evidence.dto';
+import { ImportEvidenceDto } from './dto/import-evidence.dto';
 import { CreateReviewDto } from './dto/create-review.dto';
 import { CreateMarketEstimateDto } from './dto/create-market-estimate.dto';
 import { CreateCompetitorObservationDto } from './dto/create-competitor-observation.dto';
@@ -74,6 +75,18 @@ export class OpportunityController {
   @RequirePermissions(PERMISSIONS.OPPORTUNITIES_MANAGE)
   addEvidence(@WorkspaceId() workspaceId: string, @Param('id') id: string, @Body() dto: CreateEvidenceDto) {
     return this.opportunities.addEvidence(workspaceId, id, dto);
+  }
+
+  @Get(':id/evidence/export')
+  @RequirePermissions(PERMISSIONS.WORKSPACE_READ)
+  exportEvidence(@WorkspaceId() workspaceId: string, @CurrentUser() user: AuthUser, @Param('id') id: string) {
+    return this.opportunities.exportEvidence(workspaceId, id, user.userId);
+  }
+
+  @Post(':id/evidence/import')
+  @RequirePermissions(PERMISSIONS.OPPORTUNITIES_MANAGE)
+  importEvidence(@WorkspaceId() workspaceId: string, @CurrentUser() user: AuthUser, @Param('id') id: string, @Body() dto: ImportEvidenceDto) {
+    return this.opportunities.importEvidence(workspaceId, id, user.userId, dto);
   }
 
   @Get(':id/reviews')
