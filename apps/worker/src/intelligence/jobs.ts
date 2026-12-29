@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { AppDataSource, EVIDENCE_STALE_PENALTY, computeEvidenceConfidence, withWorkspaceContext } from '@adverse/database';
+import { AppDataSource, DEFAULT_SCORING_CONFIG, DEFAULT_SCORING_CONFIG_KEY, EVIDENCE_STALE_PENALTY, canonicalScoringConfigHash, computeEvidenceConfidence, computeOpportunityScore, withWorkspaceContext } from '@adverse/database';
+import type { EntityManager } from 'typeorm';
+import type { OpportunityScoringConfigShape } from '@adverse/database';
 import { getProvider, validateSignalCollection } from './providers/provider';
 
 type CollectInput = { workspaceId: string; sourceId?: string; provider: string; query?: string; marketCode?: string; locale?: string; limit?: number; idempotencyKey?: string; sourceConfig?: Record<string, unknown> };
@@ -37,20 +39,49 @@ export async function handleCollectSignals(input: CollectInput) {
   });
 }
 
-export async function handleEvaluateOpportunity(input: { workspaceId: string; opportunityId: string; modelVersion?: string; idempotencyKey?: string }) {
+async function resolveWorkerScoringConfig(m: EntityManager, workspaceId: string, scoringVersion?: string): Promise<OpportunityScoringConfigShape> {
+  let rows: Array<Record<string, unknown>>;
+  if (scoringVersion) {
+    rows = await m.query(`SELECT * FROM opportunity_scoring_configs WHERE workspace_id=$1 AND version=$2 ORDER BY (key = $3) DESC, is_active DESC LIMIT 1`, [workspaceId, scoringVersion, DEFAULT_SCORING_CONFIG_KEY]);
+  } else {
+    rows = await m.query(`SELECT * FROM opportunity_scoring_configs WHERE workspace_id=$1 AND key=$2 AND is_active=true LIMIT 1`, [workspaceId, DEFAULT_SCORING_CONFIG_KEY]);
+  }
+  if (scoringVersion && !rows[0]) {
+    throw new Error(`Scoring config version not found for workspace: ${scoringVersion}`);
+  }
+  const row = rows[0];
+  if (!row) {
+    return {
+      ...DEFAULT_SCORING_CONFIG,
+      weights: { ...DEFAULT_SCORING_CONFIG.weights },
+      riskThresholds: { ...DEFAULT_SCORING_CONFIG.riskThresholds },
+    };
+  }
+  return {
+    key: String(row.key),
+    version: String(row.version),
+    weights: row.weights as OpportunityScoringConfigShape['weights'],
+    staleTotalPenaltyPoints: Number(row.stale_total_penalty_points),
+    staleAfterDays: Number(row.stale_after_days),
+    riskThresholds: { low: Number(row.risk_low_threshold), medium: Number(row.risk_medium_threshold) },
+  };
+}
+
+export async function handleEvaluateOpportunity(input: { workspaceId: string; opportunityId: string; modelVersion?: string; scoringVersion?: string; idempotencyKey?: string }) {
   return withWorkspaceContext(AppDataSource, { workspaceId: input.workspaceId }, async (m) => {
     const opp = (await m.query(`SELECT id, status FROM opportunities WHERE id=$1 AND workspace_id=$2 LIMIT 1`, [input.opportunityId, input.workspaceId]))[0];
     if (!opp) throw new Error('Opportunity not found');
     if (input.idempotencyKey) {
-      const existing = await m.query(`SELECT id, total_score, confidence_score, model_version FROM opportunity_scores WHERE workspace_id=$1 AND opportunity_id=$2 AND factors ->> 'idempotencyKey' = $3 ORDER BY created_at DESC LIMIT 1`, [input.workspaceId, input.opportunityId, input.idempotencyKey]);
-      if (existing[0]) return { scoreId: existing[0].id, totalScore: Number(existing[0].total_score), confidenceScore: Number(existing[0].confidence_score), deduped: true };
+      const existing = await m.query(`SELECT id, total_score, confidence_score, model_version, scoring_version FROM opportunity_scores WHERE workspace_id=$1 AND opportunity_id=$2 AND factors ->> 'idempotencyKey' = $3 ORDER BY created_at DESC LIMIT 1`, [input.workspaceId, input.opportunityId, input.idempotencyKey]);
+      if (existing[0]) return { scoreId: existing[0].id, totalScore: Number(existing[0].total_score), confidenceScore: Number(existing[0].confidence_score), scoringVersion: existing[0].scoring_version, deduped: true };
     }
+    const config = await resolveWorkerScoringConfig(m, input.workspaceId, input.scoringVersion);
     const [ev] = await m.query(`SELECT count(*)::int as n, count(*) FILTER (WHERE verification_status in ('verified','provider'))::int as verified, max(observed_at) as latest_observed FROM opportunity_evidence WHERE opportunity_id=$1 AND workspace_id=$2 AND (expires_at IS NULL OR expires_at > now()) AND observed_at <= now()`, [input.opportunityId, input.workspaceId]);
     const [co] = await m.query(`SELECT count(*)::int as n FROM competitor_observations WHERE opportunity_id=$1 AND workspace_id=$2`, [input.opportunityId, input.workspaceId]);
     const [me] = await m.query(`SELECT count(*)::int as n FROM market_estimates WHERE opportunity_id=$1 AND workspace_id=$2`, [input.opportunityId, input.workspaceId]);
-    const evidenceCount = ev?.n ?? 0; const verifiedCount = ev?.verified ?? 0; const compCount = co?.n ?? 0; const estCount = me?.n ?? 0;
+    const evidenceCount = Number(ev?.n ?? 0); const verifiedCount = Number(ev?.verified ?? 0); const compCount = Number(co?.n ?? 0); const estCount = Number(me?.n ?? 0);
     const latestObserved = ev?.latest_observed ? new Date(ev.latest_observed).toISOString() : null;
-    const { confidence, stale, stalePenalty } = computeEvidenceConfidence({ evidenceCount, verifiedCount, estimateCount: estCount, latestObservedAt: latestObserved });
+    const { confidence, stale, stalePenalty } = computeEvidenceConfidence({ evidenceCount, verifiedCount, estimateCount: estCount, latestObservedAt: latestObserved, staleAfterDays: config.staleAfterDays });
     const clamp = (v: number) => Math.max(0, Math.min(100, v));
     const demand = clamp(45 + evidenceCount * 8);
     const monetization = clamp(35 + estCount * 15);
@@ -58,21 +89,23 @@ export async function handleEvaluateOpportunity(input: { workspaceId: string; op
     const intent = clamp(50 + evidenceCount * 5);
     const execution = 70;
     const fit = 65;
-    const total = +(0.20*demand + 0.20*monetization + 0.15*competition + 0.15*intent + 0.15*execution + 0.15*fit).toFixed(2);
+    const scored = computeOpportunityScore({ dimensions: { demand, monetization, competition, intent, execution, fit }, config, stale });
+    const total = scored.totalScore;
     const scoreId = randomUUID();
     const modelVersion = input.modelVersion ?? 'worker-v1';
+    const scoringConfigHash = canonicalScoringConfigHash(config);
     await m.query(
       `INSERT INTO opportunity_scores (id,workspace_id,opportunity_id,model_version,total_score,demand_score,monetization_score,competition_score,intent_score,execution_score,fit_score,confidence_score,factors,scoring_version,risk_level,explanations,inputs)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::jsonb,$14,$15,$16::jsonb,$17::jsonb)`,
       [scoreId, input.workspaceId, input.opportunityId, modelVersion, total, demand, monetization, competition, intent, execution, fit, confidence,
-        JSON.stringify({ evidenceCount, verifiedCount, compCount, estCount, stale, stalePenalty, expiredEvidenceExcluded: true, latestObserved, idempotencyKey: input.idempotencyKey ?? null }),
-        modelVersion, total >= 70 ? 'low' : total >= 50 ? 'medium' : 'high',
-        JSON.stringify({ formula: '0.20D+0.20M+0.15C+0.15I+0.15E+0.15F', note: 'deterministic proxy from non-expired stored evidence', freshnessPenalty: stale ? EVIDENCE_STALE_PENALTY : 0 }),
+        JSON.stringify({ weights: scored.weights, scoringConfigHash, evidenceCount, verifiedCount, compCount, estCount, stale, stalePenalty, staleTotalPenalty: scored.staleTotalPenalty, weightedBase: scored.weightedBase, staleAfterDays: config.staleAfterDays, expiredEvidenceExcluded: true, latestObserved, idempotencyKey: input.idempotencyKey ?? null }),
+        config.version, scored.riskLevel,
+        JSON.stringify({ formula: scored.formula, note: 'deterministic proxy from non-expired stored evidence', freshnessPenalty: stale ? EVIDENCE_STALE_PENALTY : 0, staleTotalPenalty: scored.staleTotalPenalty, staleAfterDays: config.staleAfterDays }),
         JSON.stringify({ evidenceCount, verifiedCount, compCount, estCount, stale, stalePenalty, expiredEvidenceExcluded: true })]
     );
-    await m.query(`UPDATE opportunities SET current_score=$1, confidence_score=$2, status='evaluated', updated_at=now() WHERE id=$3 AND workspace_id=$4`, [total, confidence, input.opportunityId, input.workspaceId]);
-    await m.query(`INSERT INTO outbox_events (workspace_id,event_type,aggregate_type,aggregate_id,payload) VALUES ($1,'opportunity.scored','opportunity',$2,$3::jsonb)`, [input.workspaceId, input.opportunityId, JSON.stringify({ opportunityId: input.opportunityId, scoreId, totalScore: total, confidenceScore: confidence, modelVersion, source:'worker', stale })]);
-    return { scoreId, totalScore: total, confidenceScore: confidence, stale };
+    await m.query(`UPDATE opportunities SET current_score=$1, confidence_score=$2, status=CASE WHEN status IN ('discovered','enriching','enriched') THEN 'evaluated' ELSE status END, updated_at=now() WHERE id=$3 AND workspace_id=$4`, [total, confidence, input.opportunityId, input.workspaceId]);
+    await m.query(`INSERT INTO outbox_events (workspace_id,event_type,aggregate_type,aggregate_id,payload) VALUES ($1,'opportunity.scored','opportunity',$2,$3::jsonb)`, [input.workspaceId, input.opportunityId, JSON.stringify({ opportunityId: input.opportunityId, scoreId, totalScore: total, confidenceScore: confidence, modelVersion, scoringVersion: config.version, source:'worker', stale, staleTotalPenalty: scored.staleTotalPenalty })]);
+    return { scoreId, totalScore: total, confidenceScore: confidence, scoringVersion: config.version, stale, staleTotalPenalty: scored.staleTotalPenalty };
   });
 }
 

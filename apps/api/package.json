@@ -25,10 +25,12 @@
     "test:source-config": "ts-node --transpile-only src/modules/intelligence/source-config.spec.ts",
     "test:evidence-policy": "ts-node --transpile-only src/modules/opportunity/evidence-policy.spec.ts",
     "test:evidence-export": "ts-node --transpile-only src/modules/opportunity/evidence-export.spec.ts",
+    "test:opportunity-scoring": "ts-node --transpile-only src/modules/opportunity/opportunity-scoring.spec.ts",
     "test:otel": "ts-node --transpile-only src/common/tracing/otlp-exporter.spec.ts",
     "test:integration": "ts-node --transpile-only src/integration.spec.ts",
     "test:integration:isolation": "ts-node --transpile-only src/integration/isolation.spec.ts",
     "test:integration:asset-factory": "ts-node --transpile-only src/integration/asset-factory.spec.ts",
+    "test:integration:lifecycle-scoring": "ts-node --transpile-only src/integration/lifecycle-scoring.spec.ts",
     "test:integration:tenant-ops": "ts-node --transpile-only src/integration/tenant-ops.spec.ts",
     "test:integration:agent-workflow": "ts-node --transpile-only src/integration/agent-workflow.spec.ts",
     "test:integration:monetization-analytics": "ts-node --transpile-only src/integration/monetization-analytics.spec.ts"

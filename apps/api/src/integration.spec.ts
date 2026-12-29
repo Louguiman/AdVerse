@@ -189,9 +189,10 @@ async function main() {
     const scored = await req(base, `/api/v1/opportunities/${oppBody.id}/score`, {
       method: 'POST',
       headers: authz,
-      body: JSON.stringify({ demandScore: 80, monetizationScore: 70, competitionScore: 60, intentScore: 75, executionScore: 85, fitScore: 90, confidenceScore: 80 }),
+      body: JSON.stringify({ demandScore: 80, monetizationScore: 70, competitionScore: 60, intentScore: 75, executionScore: 85, fitScore: 90, confidenceScore: 80, overrideReason: 'Analyst calibrated confidence in integration test' }),
     });
     assert.equal(scored.status, 201);
+    assert.equal((scored.body as { scoringVersion: string }).scoringVersion, '1.0.0');
 
     // signal -> convert
     const src = await req(base, '/api/v1/signal-sources', { method:'POST', headers: authz, body: JSON.stringify({ key:`manual-${Date.now()}`, name:'Manual', type:'manual' }) });
@@ -364,15 +365,49 @@ async function main() {
     const proposal = await req(base, `/api/v1/opportunities/${oppBody.id}/launch-proposal`, { method:'POST', headers: authz, body: JSON.stringify({ portfolioId: portfolioBody.id, name:'AI Tools Site', slug:`ai-tools-site-prop-${Date.now()}`, plan:{ channel:'seo' } }) });
     if (proposal.status !== 201) console.error('PROPOSAL_FAIL', proposal);
     assert.equal(proposal.status, 201);
+    const proposalBody = proposal.body as { proposal: { id: string; status: string } };
 
-    const launched = await req(base, `/api/v1/opportunities/${oppBody.id}/launch`, {
+    const prematureLaunch = await req(base, `/api/v1/opportunities/${oppBody.id}/launch`, {
       method: 'POST',
       headers: authz,
-      body: JSON.stringify({ portfolioId: portfolioBody.id, name: 'AI Tools Site', slug: `ai-tools-site-${Date.now()}` }),
+      body: JSON.stringify({ portfolioId: portfolioBody.id, name: 'AI Tools Site', slug: `ai-tools-site-premature-${Date.now()}`, proposalId: proposalBody.proposal.id }),
+    });
+    assert.equal(prematureLaunch.status, 400);
+
+    const approvedProposal = await req(base, `/api/v1/opportunities/${oppBody.id}/launch-proposals/${proposalBody.proposal.id}/approve`, { method: 'POST', headers: authz });
+    assert.equal(approvedProposal.status, 201);
+    assert.equal((approvedProposal.body as { proposal: { status: string } }).proposal.status, 'approved');
+
+    const launchKey = `launch-it-${Date.now()}`;
+    const launchPayload = { portfolioId: portfolioBody.id, name: 'AI Tools Site', slug: `ai-tools-site-${Date.now()}`, proposalId: proposalBody.proposal.id };
+    const launched = await req(base, `/api/v1/opportunities/${oppBody.id}/launch`, {
+      method: 'POST',
+      headers: { ...authz, 'idempotency-key': launchKey },
+      body: JSON.stringify(launchPayload),
     });
     assert.equal(launched.status, 201);
-    const launchedBody = launched.body as { asset: { id: string; portfolioId: string } };
+    const launchedBody = launched.body as { asset: { id: string; portfolioId: string }; launchProposalId: string; alreadyLaunched: boolean };
     assert.equal(launchedBody.asset.portfolioId, portfolioBody.id);
+    assert.equal(launchedBody.alreadyLaunched, false);
+    assert.equal(launchedBody.launchProposalId, proposalBody.proposal.id);
+
+    const headerReplay = await req(base, `/api/v1/opportunities/${oppBody.id}/launch`, {
+      method: 'POST',
+      headers: { ...authz, 'idempotency-key': launchKey },
+      body: JSON.stringify(launchPayload),
+    });
+    assert.equal(headerReplay.headers.get('x-idempotent-replay'), 'true');
+    assert.equal((headerReplay.body as { asset: { id: string } }).asset.id, launchedBody.asset.id);
+
+    const domainReplay = await req(base, `/api/v1/opportunities/${oppBody.id}/launch`, {
+      method: 'POST',
+      headers: authz,
+      body: JSON.stringify(launchPayload),
+    });
+    assert.equal(domainReplay.status, 201);
+    const domainReplayBody = domainReplay.body as { asset: { id: string }; alreadyLaunched: boolean };
+    assert.equal(domainReplayBody.asset.id, launchedBody.asset.id);
+    assert.equal(domainReplayBody.alreadyLaunched, true);
     const collectReq = await req(base, '/api/v1/signals/collect', { method:'POST', headers: authz, body: JSON.stringify({ provider:'mock-search', query:'ai website builder', marketCode:'US', locale:'en', limit:2, idempotencyKey:`it-${Date.now()}` }) });
     assert.equal(collectReq.status, 201);
     const evalReq = await req(base, `/api/v1/opportunities/${oppBody.id}/evaluate`, { method:'POST', headers: authz, body: JSON.stringify({ modelVersion:'worker-v1' }) });

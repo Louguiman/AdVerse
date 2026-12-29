@@ -1,6 +1,6 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
-import { Asset, AssetType, AuditLog, CompetitorObservation, LaunchProposal, MarketEstimate, Opportunity, OpportunityEvidence, OpportunityReview, OpportunityScore, OpportunityStatus, OutboxEvent, Signal, assessEvidenceFreshness, computeEvidenceConfidence, computeEvidenceContentHash, withWorkspaceContext } from '@adverse/database';
+import { Asset, AssetType, AuditLog, CompetitorObservation, LAUNCHABLE_OPPORTUNITY_STATUSES, LaunchProposal, MarketEstimate, Opportunity, OpportunityEvidence, OpportunityReview, OpportunityScore, OpportunityStatus, OutboxEvent, Portfolio, Signal, assessEvidenceFreshness, canTransitionOpportunity, canonicalScoringConfigHash, computeEvidenceConfidence, computeEvidenceContentHash, computeOpportunityScore, statusAfterScoring, validateManualTransition, withWorkspaceContext } from '@adverse/database';
 import { CreateMarketEstimateDto } from './dto/create-market-estimate.dto';
 import { CreateCompetitorObservationDto } from './dto/create-competitor-observation.dto';
 import { CreateLaunchProposalDto } from './dto/create-launch-proposal.dto';
@@ -13,6 +13,7 @@ import { ScoreOpportunityDto } from './dto/score-opportunity.dto';
 import { LaunchOpportunityDto } from './dto/launch-opportunity.dto';
 import { assertValidEvidenceExpiry, validateEvidenceDraft } from './evidence-policy';
 import { EVIDENCE_EXPORT_FORMAT, EVIDENCE_EXPORT_MAX_ITEMS, EVIDENCE_EXPORT_VERSION, buildEvidenceExportItem, toImportEvidenceDraft } from './evidence-export';
+import { loadOpportunityScoringConfig } from './opportunity-scoring.service';
 
 function n(v: number): string {
   return v.toFixed(2);
@@ -273,31 +274,17 @@ export class OpportunityService {
     });
   }
   private assertTransition(from: OpportunityStatus, to: OpportunityStatus) {
-    const allowed: Record<string, OpportunityStatus[]> = {
-      [OpportunityStatus.DISCOVERED]: [OpportunityStatus.ENRICHING, OpportunityStatus.ENRICHED, OpportunityStatus.EVALUATED, OpportunityStatus.ARCHIVED],
-      [OpportunityStatus.ENRICHING]: [OpportunityStatus.ENRICHED, OpportunityStatus.DISCOVERED, OpportunityStatus.ARCHIVED],
-      [OpportunityStatus.ENRICHED]: [OpportunityStatus.EVALUATED, OpportunityStatus.ENRICHING, OpportunityStatus.ARCHIVED],
-      [OpportunityStatus.EVALUATED]: [OpportunityStatus.UNDER_REVIEW, OpportunityStatus.APPROVED, OpportunityStatus.REJECTED, OpportunityStatus.ENRICHED, OpportunityStatus.LAUNCH_PROPOSED, OpportunityStatus.ARCHIVED],
-      [OpportunityStatus.UNDER_REVIEW]: [OpportunityStatus.APPROVED, OpportunityStatus.REJECTED, OpportunityStatus.ENRICHED, OpportunityStatus.EVALUATED],
-      [OpportunityStatus.APPROVED]: [OpportunityStatus.LAUNCH_PROPOSED, OpportunityStatus.PLANNED, OpportunityStatus.ARCHIVED],
-      [OpportunityStatus.REJECTED]: [OpportunityStatus.ENRICHED, OpportunityStatus.ARCHIVED],
-      [OpportunityStatus.LAUNCH_PROPOSED]: [OpportunityStatus.PLANNED, OpportunityStatus.LAUNCHED, OpportunityStatus.APPROVED, OpportunityStatus.ARCHIVED],
-      [OpportunityStatus.PLANNED]: [OpportunityStatus.LAUNCHED, OpportunityStatus.ARCHIVED],
-      [OpportunityStatus.LAUNCHED]: [OpportunityStatus.MONITORING, OpportunityStatus.ARCHIVED],
-      [OpportunityStatus.DEPLOYED]: [OpportunityStatus.MONITORING, OpportunityStatus.ARCHIVED],
-      [OpportunityStatus.MONITORING]: [OpportunityStatus.ARCHIVED],
-      [OpportunityStatus.MONITORED]: [OpportunityStatus.ARCHIVED],
-      [OpportunityStatus.ARCHIVED]: [OpportunityStatus.DISCOVERED],
-    };
-    const ok = (allowed[from] ?? []).includes(to);
-    if (!ok && from !== to) throw new BadRequestException(`Invalid opportunity transition: ${from} -> ${to}`);
+    if (from !== to && !canTransitionOpportunity(from, to)) {
+      throw new BadRequestException(`Invalid opportunity transition: ${from} -> ${to}`);
+    }
   }
 
   async transition(workspaceId: string, opportunityId: string, status: OpportunityStatus, actorId?: string) {
     return withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (m) => {
       const opp = await this.requireOpportunity(m, workspaceId, opportunityId);
-      this.assertTransition(opp.status, status);
-      await m.getRepository(Opportunity).update({ id: opportunityId, workspaceId }, { status, approvedBy: status === OpportunityStatus.APPROVED ? (actorId ?? opp.approvedBy ?? null) : opp.approvedBy, approvedAt: status === OpportunityStatus.APPROVED ? new Date() : opp.approvedAt });
+      const check = validateManualTransition(opp.status, status);
+      if (!check.ok) throw new BadRequestException(check.reason);
+      await m.getRepository(Opportunity).update({ id: opportunityId, workspaceId }, { status });
       await m.getRepository(AuditLog).insert({ workspaceId, actorId: actorId ?? null, action: 'opportunity.status_changed', resourceType: 'opportunity', resourceId: opportunityId, metadata: { from: opp.status, to: status } as any });
       await m.getRepository(OutboxEvent).insert({ workspaceId, eventType:'opportunity.status_changed', aggregateType:'opportunity', aggregateId: opportunityId, payload:{ opportunityId, from: opp.status, to: status } });
       return { ...opp, status };
@@ -308,6 +295,9 @@ export class OpportunityService {
       const opp = await this.requireOpportunity(m, workspaceId, opportunityId);
       const allowed: OpportunityStatus[] = [OpportunityStatus.EVALUATED, OpportunityStatus.UNDER_REVIEW, OpportunityStatus.APPROVED, OpportunityStatus.LAUNCH_PROPOSED];
       if (!allowed.includes(opp.status)) throw new BadRequestException(`Opportunity cannot be proposed from status '${opp.status}'`);
+      const portfolio = await m.getRepository(Portfolio).findOne({ where: { id: dto.portfolioId, workspaceId } });
+      if (!portfolio) throw new BadRequestException('Portfolio not found in this workspace');
+      this.assertTransition(opp.status, OpportunityStatus.LAUNCH_PROPOSED);
       const proposal = await m.getRepository(LaunchProposal).save({ workspaceId, opportunityId, portfolioId: dto.portfolioId, proposedBy: actorId ?? null, name: dto.name, slug: dto.slug, status: 'proposed', plan: dto.plan ?? {} });
       await m.getRepository(Opportunity).update({ id: opportunityId, workspaceId }, { status: OpportunityStatus.LAUNCH_PROPOSED });
       await m.getRepository(AuditLog).insert({ workspaceId, actorId: actorId ?? null, action: 'opportunity.launch_proposed', resourceType: 'opportunity', resourceId: opportunityId, metadata: { launchProposalId: proposal.id, portfolioId: dto.portfolioId } as any });
@@ -318,6 +308,55 @@ export class OpportunityService {
 
   async listLaunchProposals(workspaceId: string, opportunityId: string) {
     return withWorkspaceContext(this.dataSource, { workspaceId }, async (m) => { await this.requireOpportunity(m, workspaceId, opportunityId); return m.getRepository(LaunchProposal).find({ where: { opportunityId, workspaceId }, order: { createdAt: 'DESC' } }); });
+  }
+
+  async reviewLaunchProposal(workspaceId: string, opportunityId: string, proposalId: string, decision: 'approved' | 'rejected', actorId: string) {
+    return withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (m) => {
+      const opp = await this.requireOpportunity(m, workspaceId, opportunityId);
+      const proposalRepo = m.getRepository(LaunchProposal);
+      const proposal = await proposalRepo.findOne({ where: { id: proposalId, workspaceId, opportunityId } });
+      if (!proposal) throw new NotFoundException('Launch proposal not found');
+
+      if (proposal.status === decision) {
+        return { opportunityId, status: opp.status, proposal, deduped: true };
+      }
+      if (proposal.status !== 'proposed') {
+        throw new BadRequestException(`Launch proposal cannot transition from '${proposal.status}' to '${decision}'`);
+      }
+
+      let nextOppStatus = opp.status;
+      let saved: LaunchProposal;
+      if (decision === 'approved') {
+        if ([OpportunityStatus.LAUNCHED, OpportunityStatus.ARCHIVED, OpportunityStatus.REJECTED].includes(opp.status)) {
+          throw new BadRequestException(`Launch proposals cannot be approved for opportunity in status '${opp.status}'`);
+        }
+        saved = await proposalRepo.save({ ...proposal, status: 'approved', approvedBy: actorId, approvedAt: new Date() });
+        if ([OpportunityStatus.EVALUATED, OpportunityStatus.UNDER_REVIEW, OpportunityStatus.APPROVED].includes(opp.status)) {
+          this.assertTransition(opp.status, OpportunityStatus.LAUNCH_PROPOSED);
+          nextOppStatus = OpportunityStatus.LAUNCH_PROPOSED;
+          await m.getRepository(Opportunity).update({ id: opportunityId, workspaceId }, { status: nextOppStatus });
+        }
+      } else {
+        saved = await proposalRepo.save({ ...proposal, status: 'rejected' });
+      }
+
+      await m.getRepository(AuditLog).insert({
+        workspaceId,
+        actorId,
+        action: decision === 'approved' ? 'opportunity.launch_proposal_approved' : 'opportunity.launch_proposal_rejected',
+        resourceType: 'launch_proposal',
+        resourceId: proposal.id,
+        metadata: { opportunityId, launchProposalId: proposal.id, portfolioId: proposal.portfolioId, status: decision } as any,
+      });
+      await m.getRepository(OutboxEvent).insert({
+        workspaceId,
+        eventType: 'opportunity.launch_proposal_reviewed',
+        aggregateType: 'launch_proposal',
+        aggregateId: proposal.id,
+        payload: { opportunityId, launchProposalId: proposal.id, portfolioId: proposal.portfolioId, decision },
+      });
+      return { opportunityId, status: nextOppStatus, proposal: saved, deduped: false };
+    });
   }
   private async requireOpportunity(manager: any, workspaceId: string, opportunityId: string) {
     const opp = await manager.getRepository(Opportunity).findOne({ where: { id: opportunityId, workspaceId } });
@@ -352,9 +391,14 @@ export class OpportunityService {
     });
   }
 
-  async score(workspaceId: string, opportunityId: string, dto: ScoreOpportunityDto) {
+  async score(workspaceId: string, opportunityId: string, dto: ScoreOpportunityDto, actorId?: string) {
     if (!workspaceId) throw new BadRequestException('x-workspace-id is required');
-    return withWorkspaceContext(this.dataSource, { workspaceId }, async (manager) => {
+    const hasManualConfidence = dto.confidenceScore != null;
+    const overrideReason = dto.overrideReason?.trim() ?? '';
+    if (hasManualConfidence && overrideReason.length < 3) {
+      throw new BadRequestException('overrideReason (at least 3 characters) is required when providing confidenceScore');
+    }
+    return withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (manager) => {
       const oppRepo = manager.getRepository(Opportunity);
       const opp = await oppRepo.findOne({ where: { id: opportunityId, workspaceId } });
       if (!opp) throw new NotFoundException('Opportunity not found');
@@ -362,14 +406,7 @@ export class OpportunityService {
         throw new BadRequestException(`Opportunity cannot be scored from status '${opp.status}'`);
       }
 
-      const total = (
-        0.20 * dto.demandScore +
-        0.20 * dto.monetizationScore +
-        0.15 * dto.competitionScore +
-        0.15 * dto.intentScore +
-        0.15 * dto.executionScore +
-        0.15 * dto.fitScore
-      );
+      const config = await loadOpportunityScoringConfig(manager, workspaceId, dto.scoringVersion);
 
       const [ev, comp, est] = await Promise.all([
         manager.query(`SELECT count(*)::int as n, count(*) FILTER (WHERE verification_status in ('verified','provider'))::int as verified, max(observed_at) as "latestObserved" FROM opportunity_evidence WHERE workspace_id=$1 AND opportunity_id=$2 AND (expires_at IS NULL OR expires_at > now()) AND observed_at <= now()`, [workspaceId, opportunityId]).then((r: Array<{ n: number; verified: number; latestObserved: string | Date | null }>) => r[0] ?? { n: 0, verified: 0, latestObserved: null }),
@@ -378,16 +415,25 @@ export class OpportunityService {
       ]);
       const evidenceCount = Number(ev.n ?? 0); const verifiedCount = Number(ev.verified ?? 0);
       const compCount = Number(comp.n ?? 0); const estCount = Number(est.n ?? 0);
-      const quality = computeEvidenceConfidence({ evidenceCount, verifiedCount, estimateCount: estCount, latestObservedAt: ev.latestObserved ?? null });
+      const quality = computeEvidenceConfidence({ evidenceCount, verifiedCount, estimateCount: estCount, latestObservedAt: ev.latestObserved ?? null, staleAfterDays: config.staleAfterDays });
+      const scored = computeOpportunityScore({
+        dimensions: { demand: dto.demandScore, monetization: dto.monetizationScore, competition: dto.competitionScore, intent: dto.intentScore, execution: dto.executionScore, fit: dto.fitScore },
+        config,
+        stale: quality.stale,
+      });
+      const total = scored.totalScore;
       const computedConfidence = quality.confidence;
-      const confidence = dto.confidenceScore == null ? computedConfidence : dto.confidenceScore;
+      const confidence = hasManualConfidence ? dto.confidenceScore! : computedConfidence;
+      const modelVersion = dto.modelVersion ?? 'v1-weighted';
+      const configHash = canonicalScoringConfigHash(config);
 
       const scoreRepo = manager.getRepository(OpportunityScore);
       const score = await scoreRepo.save(scoreRepo.create({
         workspaceId,
         opportunityId,
-        modelVersion: dto.modelVersion ?? 'v1-weighted',
-        scoringVersion: dto.modelVersion ?? '1.0.0',
+        modelVersion,
+        scoringVersion: config.version,
+        createdBy: actorId ?? null,
         totalScore: n(total),
         demandScore: n(dto.demandScore),
         monetizationScore: n(dto.monetizationScore),
@@ -396,25 +442,66 @@ export class OpportunityService {
         executionScore: n(dto.executionScore),
         fitScore: n(dto.fitScore),
         confidenceScore: n(confidence),
-        riskLevel: total >= 70 ? 'low' : total >= 50 ? 'medium' : 'high',
-        factors: { weights: { demand: 0.2, monetization: 0.2, competition: 0.15, intent: 0.15, execution: 0.15, fit: 0.15 }, evidenceCount, verifiedEvidenceCount: verifiedCount, competitorCount: compCount, estimateCount: estCount, stale: quality.stale, stalePenalty: quality.stalePenalty, expiredEvidenceExcluded: true, confidenceSource: dto.confidenceScore == null ? 'computed' : 'manual' },
-        explanations: { formula: '0.20D+0.20M+0.15C+0.15I+0.15E+0.15F', confidence: '30 + 8*activeEvidence + 6*verifiedActiveEvidence + 5*estimates - stalePenalty (clamped)', stale: quality.stale, evidenceAgeDays: quality.ageDays },
-        inputs: dto as unknown as Record<string, unknown>,
+        riskLevel: scored.riskLevel,
+        factors: {
+          weights: scored.weights,
+          scoringConfigHash: configHash,
+          configKey: config.key,
+          evidenceCount,
+          verifiedEvidenceCount: verifiedCount,
+          competitorCount: compCount,
+          estimateCount: estCount,
+          stale: quality.stale,
+          staleAfterDays: config.staleAfterDays,
+          stalePenalty: quality.stalePenalty,
+          staleTotalPenalty: scored.staleTotalPenalty,
+          weightedBase: scored.weightedBase,
+          expiredEvidenceExcluded: true,
+          confidenceSource: hasManualConfidence ? 'manual' : 'computed',
+          ...(hasManualConfidence ? { overrideReason } : {}),
+        },
+        explanations: {
+          formula: scored.formula,
+          confidence: '30 + 8*activeEvidence + 6*verifiedActiveEvidence + 5*estimates - stalePenalty (clamped)',
+          stale: quality.stale,
+          evidenceAgeDays: quality.ageDays,
+          staleTotalPenalty: scored.staleTotalPenalty,
+          staleAfterDays: config.staleAfterDays,
+        },
+        inputs: { ...dto } as unknown as Record<string, unknown>,
       }));
 
       await oppRepo.update({ id: opportunityId, workspaceId }, {
         currentScore: n(total),
         confidenceScore: n(confidence),
-        status: OpportunityStatus.EVALUATED,
+        status: statusAfterScoring(opp.status),
       });
-      await manager.getRepository(AuditLog).insert({ workspaceId, actorId: null, action: 'opportunity.scored', resourceType: 'opportunity', resourceId: opportunityId, metadata: { scoreId: score.id, totalScore: n(total), confidenceScore: n(confidence), modelVersion: dto.modelVersion ?? 'v1-weighted' } as any });
+      await manager.getRepository(AuditLog).insert({ workspaceId, actorId: actorId ?? null, action: 'opportunity.scored', resourceType: 'opportunity', resourceId: opportunityId, metadata: { scoreId: score.id, totalScore: n(total), confidenceScore: n(confidence), modelVersion, scoringVersion: config.version, scoringConfigHash: configHash, staleTotalPenalty: scored.staleTotalPenalty } as any });
+      if (hasManualConfidence) {
+        await manager.getRepository(AuditLog).insert({
+          workspaceId,
+          actorId: actorId ?? null,
+          action: 'opportunity.score_overridden',
+          resourceType: 'opportunity',
+          resourceId: opportunityId,
+          metadata: {
+            scoreId: score.id,
+            field: 'confidenceScore',
+            reason: overrideReason,
+            computedConfidence: n(computedConfidence),
+            overriddenConfidence: n(confidence),
+            modelVersion,
+            scoringVersion: config.version,
+          } as any,
+        });
+      }
 
       await manager.getRepository(OutboxEvent).insert({
         workspaceId,
         eventType: 'opportunity.scored',
         aggregateType: 'opportunity',
         aggregateId: opportunityId,
-        payload: { opportunityId, totalScore: n(total), confidenceScore: n(confidence), scoreId: score.id, stale: quality.stale },
+        payload: { opportunityId, totalScore: n(total), confidenceScore: n(confidence), scoreId: score.id, scoringVersion: config.version, stale: quality.stale, staleTotalPenalty: scored.staleTotalPenalty },
       });
 
       return score;
@@ -423,16 +510,52 @@ export class OpportunityService {
 
   async launch(workspaceId: string, opportunityId: string, dto: LaunchOpportunityDto, actorId?: string) {
     if (!workspaceId) throw new BadRequestException('x-workspace-id is required');
+    if (!actorId) throw new ForbiddenException('Authenticated user is required to launch an opportunity');
     return withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (manager) => {
       const oppRepo = manager.getRepository(Opportunity);
       const opp = await oppRepo.findOne({ where: { id: opportunityId, workspaceId } });
       if (!opp) throw new NotFoundException('Opportunity not found');
 
-      const allowed: OpportunityStatus[] = [OpportunityStatus.EVALUATED, OpportunityStatus.APPROVED, OpportunityStatus.LAUNCH_PROPOSED, OpportunityStatus.PLANNED, OpportunityStatus.LAUNCHED];
-      if (!allowed.includes(opp.status)) {
+      const proposalRepo = manager.getRepository(LaunchProposal);
+      let proposal = dto.proposalId
+        ? await proposalRepo.findOne({ where: { id: dto.proposalId, workspaceId, opportunityId } })
+        : await proposalRepo.findOne({ where: { workspaceId, opportunityId, status: 'approved' }, order: { createdAt: 'DESC' } });
+
+      if (!proposal && !dto.proposalId) {
+        proposal = await proposalRepo.findOne({ where: { workspaceId, opportunityId, status: 'launched', portfolioId: dto.portfolioId }, order: { createdAt: 'DESC' } });
+      }
+      if (!proposal) {
+        if (dto.proposalId) throw new NotFoundException('Launch proposal not found');
+        throw new BadRequestException('Launch requires an approved launch proposal');
+      }
+
+      await manager.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`launch-proposal:${workspaceId}:${proposal.id}`]);
+      proposal = await proposalRepo.findOne({ where: { id: proposal.id, workspaceId, opportunityId } });
+      if (!proposal) throw new NotFoundException('Launch proposal not found');
+
+      if (proposal.portfolioId !== dto.portfolioId) {
+        throw new BadRequestException('Launch portfolioId must match the launch proposal portfolioId');
+      }
+
+      if (proposal.status === 'launched') {
+        if (!proposal.launchedAssetId) throw new BadRequestException('Launched proposal is missing launchedAssetId');
+        const existingAsset = await manager.getRepository(Asset).findOne({ where: { id: proposal.launchedAssetId, workspaceId } });
+        if (!existingAsset) throw new BadRequestException('Launched asset no longer exists');
+        return { opportunityId, asset: existingAsset, launchProposalId: proposal.id, alreadyLaunched: true };
+      }
+
+      if (proposal.status !== 'approved') {
+        throw new BadRequestException('Launch requires an approved launch proposal');
+      }
+
+      if (!LAUNCHABLE_OPPORTUNITY_STATUSES.includes(opp.status)) {
         throw new BadRequestException(`Opportunity cannot be launched from status '${opp.status}'`);
       }
 
+      const portfolio = await manager.getRepository(Portfolio).findOne({ where: { id: dto.portfolioId, workspaceId } });
+      if (!portfolio) throw new BadRequestException('Portfolio not found in this workspace');
+
+      this.assertTransition(opp.status, OpportunityStatus.LAUNCHED);
       const type = (opp.recommendedAssetType as AssetType) ?? AssetType.BLOG;
       const validType = Object.values(AssetType).includes(type) ? type : AssetType.BLOG;
 
@@ -450,25 +573,25 @@ export class OpportunityService {
         status: OpportunityStatus.LAUNCHED,
         approvedAt: opp.approvedAt ?? new Date(),
       } as Partial<Opportunity>);
-      await manager.getRepository(LaunchProposal).update({ workspaceId, opportunityId, status: 'proposed' }, { status: 'launched' });
-      await manager.getRepository(AuditLog).insert({ workspaceId, actorId: actorId ?? null, action: 'opportunity.launched', resourceType: 'opportunity', resourceId: opportunityId, metadata: { assetId: asset.id, portfolioId: dto.portfolioId } as any });
+      await proposalRepo.update({ id: proposal.id, workspaceId }, { status: 'launched', launchedAssetId: asset.id });
+      await manager.getRepository(AuditLog).insert({ workspaceId, actorId, action: 'opportunity.launched', resourceType: 'opportunity', resourceId: opportunityId, metadata: { assetId: asset.id, portfolioId: dto.portfolioId, launchProposalId: proposal.id, proposalApprovedBy: proposal.approvedBy } as any });
 
       await manager.getRepository(OutboxEvent).insert({
         workspaceId,
         eventType: 'opportunity.launched',
         aggregateType: 'opportunity',
         aggregateId: opportunityId,
-        payload: { opportunityId, assetId: asset.id, portfolioId: dto.portfolioId },
+        payload: { opportunityId, assetId: asset.id, portfolioId: dto.portfolioId, launchProposalId: proposal.id },
       });
       await manager.getRepository(OutboxEvent).insert({
         workspaceId,
         eventType: 'asset.created',
         aggregateType: 'asset',
         aggregateId: asset.id,
-        payload: { assetId: asset.id, portfolioId: dto.portfolioId, source: 'opportunity', opportunityId },
+        payload: { assetId: asset.id, portfolioId: dto.portfolioId, source: 'opportunity', opportunityId, launchProposalId: proposal.id },
       });
 
-      return { opportunityId, asset };
+      return { opportunityId, asset, launchProposalId: proposal.id, alreadyLaunched: false };
     });
   }
 }

@@ -1,6 +1,6 @@
 # ADVERSE — Progress Tracker
 
-**Last updated:** 2026-12-27
+**Last updated:** 2026-12-29
 **Source of truth:** `docs/IMPLEMENTATION_PLAN.md` (follow in order).
 
 ## Status Legend
@@ -13,7 +13,8 @@
 - **Current phase:** Phase 2 — Publisher Runtime complete locally (100%); Phase 8 external/cloud hardening remains in progress
 - **Overall completion (rough):** 90% (foundation + OI MVP + Asset Factory + Publisher MVP + Agent Runtime foundations + monetization ingestion/webhook/placement/policy/attribution/posting/reconciliation + advertising eligibility/consent/reporting + affiliate programs/links/conversions/commissions/payouts + immutable finance ledger/recognition/cost allocation/profitability + analytics registries/canonical events/ingestion jobs/consent-aware SDK/Postgres aggregates/dashboard feeds/intelligence/experiments and human-approved recommendation decision loop + tenant productization + SaaS billing + developer platform (API keys/webhooks/OpenAPI/SDK/MCP) + compliance retention/audit-export/RLS-verification/data-export/deletion + SLO/on-call/DR drill)
 
-## Latest Update (2026-12-27)
+## Latest Update (2026-12-29)
+- [x] P3.3 Lifecycle/scoring: versioned workspace scoring configs (`opportunity_scoring_configs` with RLS, active-per-key uniqueness, weight/bound validation, activation, audit) pinnable via `scoringVersion` on API scoring and worker evaluation jobs (version resolution across `key` namespaces, preferring the `default` key); shared `computeOpportunityScore` applies dimension weights and explicit `staleTotalPenaltyPoints` (plus config `staleAfterDays`) to `totalScore` only when evidence is stale; manual confidence overrides require `overrideReason` and record `opportunity.score_overridden` + `createdBy`; strict status machine blocks manual transitions to `approved`/`launch_proposed`/`launched` and archived exits while scoring preserves post-evaluation statuses; proposal review (`approve`/`reject` with `approvedBy`/`approvedAt`, idempotent repeat) gates launch on an approved same-portfolio proposal in a launchable status with `OPPORTUNITIES_MANAGE` permission, per-proposal advisory-lock serialization, single-proposal `launched`/`launchedAssetId` update, `Idempotency-Key` replay/conflict and domain replay (`alreadyLaunched: true`, 3-way concurrent launch creates one asset). Migration `1730000032000` (run/revert/run), `test:opportunity-scoring`, `test:integration:lifecycle-scoring`, all six other CI API integration suites, `verify-db-security.sh` (with full role provisioning), and strict `adverse_app` RLS check all pass locally and are wired into CI.
 - [x] P2.3/P2.4 Publisher template blocks + SEO/runtime: config-driven block rendering for blog/magazine/directory/tool/portal/marketplace/knowledge-base, safe text escaping for untrusted block HTML, canonical/JSON-LD/schema.org, noindex-aware sitemap/robots, theme tokens/locale, Core Web Vitals budget (system fonts, lazy media, immutable static cache, security headers), expanded e2e coverage.
 - [x] P3.1 `serpapi-search` secret-ref integration: the provider now accepts an API key ref (for example `env:SERPAPI_SECRET_REF_KEY`) and resolves it through `@adverse/secrets`; registry wiring and provider spec updated.
 - [x] P3.2 signal source config validation: added per-type config allowlists (`manual`, `mock-search`, `serpapi-search` `engine` `google`/`google_news`) and credential-field rejection at `POST /signal-sources` and collection enqueue, allowlisted collection providers, required `query` for `serpapi-search` collection, unit spec (`test:source-config`), and integration coverage.
@@ -119,7 +120,7 @@
 | P0 | Foundation Hardening | P0 | [~] | 96% local (P0.3-P0.6 complete locally: standards, RLS audit, DB/auth/queue-lag alerts, six integration suites; external branch protection/secret manager/PITR/CI runner pending) |
 | P1 | Asset Factory | P0 | [x] | 100% local (schema+API+verify+rollback+isolation+dedicated phase 1 suite; real S3/R2/DNS/SSL external) |
 | P2 | Publisher Runtime | P0 | [~] | 100% local (resolver + Next templates + config-driven blocks for all seven template types + SEO/schema.org + sitemap/robots + Core Web Vitals budget + CDN cache headers; real DNS/SSL/CDN cutover external) |
-| P3 | OI Hardening | P1 | [~] | 78% (MVP + provider boundary + DLQ/replay + stuck-outbox reconciler) |
+| P3 | OI Hardening | P1 | [~] | 85% (MVP + provider boundary + source config validation + evidence provenance/export/import + versioned scoring/stale penalty/override audit/strict lifecycle/proposal-gated idempotent launch + DLQ/replay + stuck-outbox reconciler; more provider types, persisted cost quotas, cross-workspace provider tests pending) |
 | P4 | Agent Runtime & Orchestration | P1 | [~] | 66% (registry/gateway/runs/tools/approvals/workflows/memory/budget-kill-switches + LangGraph/Postgres checkpointer, persisted discovery outcomes, and polling Control Center; interrupt workflows and richer eval datasets pending) |
 | P5 | Monetization & Revenue Engine | P1 | [~] | in progress (foundation + ingestion/webhooks/placements/eligibility/attribution/posting/reconciliation/affiliates/finance + ledger/profitability; sponsorships/leads + real provider integrations pending) |
 | P6 | Analytics & Portfolio Intelligence | P2 | [x] | 100% |
@@ -184,10 +185,12 @@
 11. [x] P7.3 Developer platform complete: scoped hashed API keys, signed webhooks, OpenAPI/versioned API metadata, SDK client, MCP auth forwarding; OAuth/OIDC deferred until an external IdP requirement is defined.
 12. [x] P7.4 Isolation/compliance complete: retention controls/enforcement, audit export, RLS catalog verification, workspace data export/deletion, SLO contract, on-call/DR runbooks, and restore drill.
 13. [~] P8 Infra/Security/Reliability: container images, env topology, Cloudflare/K8s baseline, deploy/rollback/scan workflow skeletons, runbooks, SLO/alert baseline, PDBs, non-root workload hardening, and DB security verification added; real managed services/provisioning, GitHub-runner validation, blue-green/canary automation, secret-manager/IaC apply, metrics/alert wiring, and compliance finalization remain.
-14. [ ] P3.3 Lifecycle/scoring: versioned scoring config; stale-data penalty; manual override w/ audit; strict status machine; launch only from approved proposal + permission + idempotency.
+14. [x] P3.3 Lifecycle/scoring complete locally: versioned scoring configs (API + worker pinning), config-driven stale-data penalty on total score, manual override reason + audit, strict status machine with scoring status preservation, and permission-checked proposal-gated idempotent launch (header replay + domain replay + concurrent serialization).
+15. [ ] P3.1/P3.4 Remaining local OI hardening: additional real provider adapter types, persisted per-provider quota/cost caps, cross-workspace provider tests, and richer async job progress/DLQ business-key idempotency.
 
 ## Decision Log
 
+- 2026-12-29: Launch gating binds each opportunity launch to an `approved` launch proposal (advisory lock per proposal + status flip to `launched` + `launchedAssetId`) so domain replays are idempotent even without `Idempotency-Key`, while `Idempotency-Key` provides header-level response replay and 409 payload-mismatch protection.
 - 2026-12-12: Keep `workspace` as tenant/security/billing boundary; org is optional grouping.
 - 2026-12-12: API remains policy/authz authority; agents/workers execute authorized actions only.
 - 2026-12-12: AI Gateway is provider-neutral package-first; extract to service when scale requires.

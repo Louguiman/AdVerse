@@ -3,7 +3,8 @@ import { createHash } from 'node:crypto';
 export const EVIDENCE_VERIFICATION_STATUSES = ['unverified', 'estimated', 'provider', 'verified', 'rejected'] as const;
 export type EvidenceVerificationStatus = (typeof EVIDENCE_VERIFICATION_STATUSES)[number];
 
-export const EVIDENCE_STALE_AFTER_MS = 45 * 24 * 60 * 60 * 1000;
+export const EVIDENCE_STALE_AFTER_DAYS = 45;
+export const EVIDENCE_STALE_AFTER_MS = EVIDENCE_STALE_AFTER_DAYS * 24 * 60 * 60 * 1000;
 export const EVIDENCE_STALE_PENALTY = 10;
 export const EVIDENCE_FUTURE_TOLERANCE_MS = 5 * 60 * 1000;
 
@@ -33,12 +34,14 @@ export function computeEvidenceConfidence(input: {
   verifiedCount: number;
   estimateCount: number;
   latestObservedAt: Date | string | null;
+  staleAfterDays?: number;
   now?: Date;
 }): { confidence: number; stale: boolean; ageDays: number | null; stalePenalty: number } {
   const now = input.now ?? new Date();
   const latestTime = input.latestObservedAt ? new Date(input.latestObservedAt).getTime() : NaN;
   const ageMs = Number.isFinite(latestTime) ? now.getTime() - latestTime : null;
-  const stale = ageMs === null || ageMs > EVIDENCE_STALE_AFTER_MS;
+  const staleAfterMs = (input.staleAfterDays ?? EVIDENCE_STALE_AFTER_DAYS) * DAY_MS;
+  const stale = ageMs === null || ageMs > staleAfterMs;
   const stalePenalty = stale ? EVIDENCE_STALE_PENALTY : 0;
   const base = 30 + input.evidenceCount * 8 + input.verifiedCount * 6 + input.estimateCount * 5;
   return {

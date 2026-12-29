@@ -78,7 +78,7 @@ async function main() {
       if (!ws) throw new Error('workspaceId required');
       if (p.jobId) await markJob(ws, p.jobId, 'running');
       try {
-        const res = await handleEvaluateOpportunity({ workspaceId: ws, opportunityId: p.opportunityId ?? aggregateId, modelVersion: p.modelVersion, idempotencyKey: p.idempotencyKey });
+        const res = await handleEvaluateOpportunity({ workspaceId: ws, opportunityId: p.opportunityId ?? aggregateId, modelVersion: p.modelVersion, scoringVersion: p.scoringVersion ?? undefined, idempotencyKey: p.idempotencyKey });
         if (p.jobId) await markJob(ws, p.jobId, 'succeeded', res as any);
         console.log('[evaluate]', res);
         return res;

@@ -49,8 +49,8 @@ export class OpportunityController {
 
   @Post(':id/score')
   @RequirePermissions(PERMISSIONS.OPPORTUNITIES_MANAGE)
-  score(@WorkspaceId() workspaceId: string, @Param('id') id: string, @Body() dto: ScoreOpportunityDto) {
-    return this.opportunities.score(workspaceId, id, dto);
+  score(@WorkspaceId() workspaceId: string, @CurrentUser() user: AuthUser, @Param('id') id: string, @Body() dto: ScoreOpportunityDto) {
+    return this.opportunities.score(workspaceId, id, dto, user.userId);
   }
 
   @Get(':id')
@@ -147,6 +147,18 @@ export class OpportunityController {
   @Get(':id/launch-proposals')
   @RequirePermissions(PERMISSIONS.WORKSPACE_READ)
   launchProposals(@WorkspaceId() ws: string, @Param('id') id: string) { return this.opportunities.listLaunchProposals(ws, id); }
+
+  @Post(':id/launch-proposals/:proposalId/approve')
+  @RequirePermissions(PERMISSIONS.OPPORTUNITIES_MANAGE)
+  approveLaunchProposal(@WorkspaceId() ws: string, @CurrentUser() user: AuthUser, @Param('id') id: string, @Param('proposalId') proposalId: string) {
+    return this.opportunities.reviewLaunchProposal(ws, id, proposalId, 'approved', user.userId);
+  }
+
+  @Post(':id/launch-proposals/:proposalId/reject')
+  @RequirePermissions(PERMISSIONS.OPPORTUNITIES_MANAGE)
+  rejectLaunchProposal(@WorkspaceId() ws: string, @CurrentUser() user: AuthUser, @Param('id') id: string, @Param('proposalId') proposalId: string) {
+    return this.opportunities.reviewLaunchProposal(ws, id, proposalId, 'rejected', user.userId);
+  }
 
   @Post(':id/launch')
   @RequirePermissions(PERMISSIONS.OPPORTUNITIES_MANAGE, PERMISSIONS.ASSETS_MANAGE)

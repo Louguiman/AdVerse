@@ -162,6 +162,8 @@ jobs:
         run: pnpm --filter @adverse/api test:evidence-policy
       - name: API evidence export/import tests
         run: pnpm --filter @adverse/api test:evidence-export
+      - name: API opportunity scoring and lifecycle tests
+        run: pnpm --filter @adverse/api test:opportunity-scoring
       - name: Monitoring alert metric verification
         run: node infrastructure/monitoring/verify-alerts.mjs
       - name: API OTLP trace exporter tests
@@ -172,6 +174,8 @@ jobs:
         run: pnpm --filter @adverse/api test:integration:isolation
       - name: Asset Factory phase 1 suite
         run: pnpm --filter @adverse/api test:integration:asset-factory
+      - name: Opportunity lifecycle and scoring suite
+        run: pnpm --filter @adverse/api test:integration:lifecycle-scoring
       - name: Tenant operations suite
         run: pnpm --filter @adverse/api test:integration:tenant-ops
       - name: Agent registry and workflow suite

@@ -71,7 +71,7 @@ async function main() {
     const score = await req(base, `/api/v1/opportunities/${opportunityId}/score`, {
       method: 'POST',
       headers: ownerA.authz,
-      body: JSON.stringify({ demandScore: 80, monetizationScore: 70, competitionScore: 60, intentScore: 75, executionScore: 85, fitScore: 90, confidenceScore: 80 }),
+      body: JSON.stringify({ demandScore: 80, monetizationScore: 70, competitionScore: 60, intentScore: 75, executionScore: 85, fitScore: 90, confidenceScore: 80, overrideReason: 'P1 spec calibrated confidence' }),
     });
     assert.equal(score.status, 201);
     const evidence = await req(base, `/api/v1/opportunities/${opportunityId}/evidence`, {
@@ -86,10 +86,22 @@ async function main() {
       body: JSON.stringify({ decision: 'approved', rationale: 'Verified demand' }),
     });
     assert.equal(review.status, 201);
+    const proposal = await req(base, `/api/v1/opportunities/${opportunityId}/launch-proposal`, {
+      method: 'POST',
+      headers: ownerA.authz,
+      body: JSON.stringify({ portfolioId, name: `P1 Site ${suffix}`, slug: `p1-site-prop-${suffix}`, plan: { channel: 'seo' } }),
+    });
+    assert.equal(proposal.status, 201);
+    const proposalId = (proposal.body as { proposal: { id: string } }).proposal.id;
+    const proposalApprove = await req(base, `/api/v1/opportunities/${opportunityId}/launch-proposals/${proposalId}/approve`, {
+      method: 'POST',
+      headers: ownerA.authz,
+    });
+    assert.equal(proposalApprove.status, 201);
     const launched = await req(base, `/api/v1/opportunities/${opportunityId}/launch`, {
       method: 'POST',
       headers: ownerA.authz,
-      body: JSON.stringify({ portfolioId, name: `P1 Site ${suffix}`, slug: `p1-site-${suffix}` }),
+      body: JSON.stringify({ portfolioId, name: `P1 Site ${suffix}`, slug: `p1-site-${suffix}`, proposalId }),
     });
     assert.equal(launched.status, 201);
     const assetId = (launched.body as { asset: { id: string } }).asset.id;

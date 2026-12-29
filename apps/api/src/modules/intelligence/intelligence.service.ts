@@ -43,7 +43,7 @@ export class IntelligenceService {
       const idempotencyKey = dto.idempotencyKey ?? `evaluate:${opportunityId}:${new Date().toISOString().slice(0, 13)}`;
       const existing = await m.getRepository(IntelligenceJob).findOne({ where: { workspaceId, jobType: 'opportunity.evaluate', idempotencyKey } as any });
       if (existing) return { accepted: true, deduped: true, jobId: existing.id, eventId: null, status: existing.status };
-      const payload = { workspaceId, opportunityId, modelVersion: dto.modelVersion ?? 'worker-v1', idempotencyKey, requestedAt: new Date().toISOString() };
+      const payload = { workspaceId, opportunityId, modelVersion: dto.modelVersion ?? 'worker-v1', scoringVersion: dto.scoringVersion ?? null, idempotencyKey, requestedAt: new Date().toISOString() };
       const job = await m.getRepository(IntelligenceJob).save({ workspaceId, jobType: 'opportunity.evaluate', status: 'queued', idempotencyKey, sourceId: null, opportunityId, requestedBy: actorId ?? null, payload, maxAttempts: 3 });
       const evt = await m.getRepository(OutboxEvent).save({ workspaceId, eventType: 'opportunity.evaluate_requested', aggregateType: 'intelligence_job', aggregateId: job.id, payload: { ...payload, jobId: job.id } });
       return { accepted: true, jobId: job.id, eventId: evt.id, payload };

@@ -16,4 +16,8 @@ export class LaunchOpportunityDto {
   @IsString()
   @MaxLength(12)
   primaryLocale?: string;
+
+  @IsOptional()
+  @IsUUID()
+  proposalId?: string;
 }
