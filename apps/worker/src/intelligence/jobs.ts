@@ -105,7 +105,7 @@ export async function handleEvaluateOpportunity(input: { workspaceId: string; op
     );
     await m.query(`UPDATE opportunities SET current_score=$1, confidence_score=$2, status=CASE WHEN status IN ('discovered','enriching','enriched') THEN 'evaluated' ELSE status END, updated_at=now() WHERE id=$3 AND workspace_id=$4`, [total, confidence, input.opportunityId, input.workspaceId]);
     await m.query(`INSERT INTO outbox_events (workspace_id,event_type,aggregate_type,aggregate_id,payload) VALUES ($1,'opportunity.scored','opportunity',$2,$3::jsonb)`, [input.workspaceId, input.opportunityId, JSON.stringify({ opportunityId: input.opportunityId, scoreId, totalScore: total, confidenceScore: confidence, modelVersion, scoringVersion: config.version, source:'worker', stale, staleTotalPenalty: scored.staleTotalPenalty })]);
-    return { scoreId, totalScore: total, confidenceScore: confidence, scoringVersion: config.version, stale, staleTotalPenalty: scored.staleTotalPenalty };
+    return { scoreId, totalScore: total, confidenceScore: confidence, scoringVersion: config.version, stale, staleTotalPenalty: scored.staleTotalPenalty, deduped: false };
   });
 }
 

@@ -272,7 +272,7 @@ async function main() {
 
     const wkRes = await handleEvaluateOpportunity({ workspaceId: wsA, opportunityId: oppWorker, scoringVersion: '2.0.0', idempotencyKey: `wk-${suffix}-1` });
     assert.equal(wkRes.scoringVersion, '2.0.0');
-    assert.equal(wkRes.deduped, undefined);
+    assert.equal(wkRes.deduped, false);
     const wkDedup = await handleEvaluateOpportunity({ workspaceId: wsA, opportunityId: oppWorker, scoringVersion: '2.0.0', idempotencyKey: `wk-${suffix}-1` });
     assert.equal(wkDedup.deduped, true);
     assert.equal(wkDedup.scoreId, wkRes.scoreId);
