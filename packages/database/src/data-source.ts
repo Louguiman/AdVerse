@@ -1,3 +1,12 @@
+import { BillingCatalog } from './entities/billing-catalog/billing-catalog.entity';
+import { BillingPlan } from './entities/billing-catalog/billing-plan.entity';
+import { BillingPrice } from './entities/billing-catalog/billing-price.entity';
+import { BillingSubscription } from './entities/billing-catalog/billing-subscription.entity';
+import { BillingEntitlement } from './entities/billing-catalog/billing-entitlement.entity';
+import { BillingUsageRecord } from './entities/billing-catalog/billing-usage-record.entity';
+import { BillingRefund } from './entities/billing-catalog/billing-refund.entity';
+import { BillingEvent } from './entities/billing-catalog/billing-event.entity';
+import { BillingMarketplaceProviderFlow } from './entities/billing-catalog/billing-marketplace-provider-flow.entity';
 import { SponsorshipAdvertiser } from './entities/sponsorship/sponsorship-advertiser.entity';
 import { SponsorshipCampaign } from './entities/sponsorship/sponsorship-campaign.entity';
 import { SponsorshipPlacement } from './entities/sponsorship/sponsorship-placement.entity';
@@ -300,6 +309,16 @@ export const AppDataSource = new DataSource({
     LeadRecipient,
     LeadEvent,
     LeadDispute,
+
+    BillingCatalog,
+    BillingPlan,
+    BillingPrice,
+    BillingSubscription,
+    BillingEntitlement,
+    BillingUsageRecord,
+    BillingRefund,
+    BillingEvent,
+    BillingMarketplaceProviderFlow,
   ],
   migrations: ['src/migrations/*.ts'],
   migrationsTableName: 'typeorm_migrations',

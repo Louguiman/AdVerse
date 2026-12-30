@@ -185,6 +185,9 @@ jobs:
 
     - name: Sponsorships and leads integration suite
       run: pnpm --filter @adverse/api test:integration:sponsorship-leads
+
+    - name: Billing catalog and subscriptions integration suite
+      run: pnpm --filter @adverse/api test:integration:billing-catalog
       - name: Publisher build
         run: pnpm --filter @adverse/publisher build
       - name: Publisher e2e

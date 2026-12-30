@@ -67,3 +67,13 @@ export { SponsorshipInvoice } from './entities/sponsorship/sponsorship-invoice.e
 export { LeadRecipient } from './entities/leads/lead-recipient.entity';
 export { LeadEvent } from './entities/leads/lead-event.entity';
 export { LeadDispute } from './entities/leads/lead-dispute.entity';
+
+export { BillingCatalog } from './entities/billing-catalog/billing-catalog.entity';
+export { BillingPlan } from './entities/billing-catalog/billing-plan.entity';
+export { BillingPrice } from './entities/billing-catalog/billing-price.entity';
+export { BillingSubscription } from './entities/billing-catalog/billing-subscription.entity';
+export { BillingEntitlement } from './entities/billing-catalog/billing-entitlement.entity';
+export { BillingUsageRecord } from './entities/billing-catalog/billing-usage-record.entity';
+export { BillingRefund } from './entities/billing-catalog/billing-refund.entity';
+export { BillingEvent } from './entities/billing-catalog/billing-event.entity';
+export { BillingMarketplaceProviderFlow } from './entities/billing-catalog/billing-marketplace-provider-flow.entity';

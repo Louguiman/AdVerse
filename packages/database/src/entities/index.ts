@@ -150,3 +150,13 @@ export * from './sponsorship/sponsorship-invoice.entity';
 export * from './leads/lead-recipient.entity';
 export * from './leads/lead-event.entity';
 export * from './leads/lead-dispute.entity';
+
+export * from './billing-catalog/billing-catalog.entity';
+export * from './billing-catalog/billing-plan.entity';
+export * from './billing-catalog/billing-price.entity';
+export * from './billing-catalog/billing-subscription.entity';
+export * from './billing-catalog/billing-entitlement.entity';
+export * from './billing-catalog/billing-usage-record.entity';
+export * from './billing-catalog/billing-refund.entity';
+export * from './billing-catalog/billing-event.entity';
+export * from './billing-catalog/billing-marketplace-provider-flow.entity';

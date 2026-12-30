@@ -34,7 +34,8 @@
     "test:integration:tenant-ops": "ts-node --transpile-only src/integration/tenant-ops.spec.ts",
     "test:integration:agent-workflow": "ts-node --transpile-only src/integration/agent-workflow.spec.ts",
     "test:integration:monetization-analytics": "ts-node --transpile-only src/integration/monetization-analytics.spec.ts",
-    "test:integration:sponsorship-leads": "ts-node --transpile-only src/integration/sponsorship-leads.spec.ts"
+    "test:integration:sponsorship-leads": "ts-node --transpile-only src/integration/sponsorship-leads.spec.ts",
+    "test:integration:billing-catalog": "ts-node --transpile-only src/integration/billing-catalog.spec.ts"
   },
   "dependencies": {
     "@adverse/agent-contracts": "workspace:*",
