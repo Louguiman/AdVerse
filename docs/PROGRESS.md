@@ -189,7 +189,7 @@
 12. [x] P7.4 Isolation/compliance complete: retention controls/enforcement, audit export, RLS catalog verification, workspace data export/deletion, SLO contract, on-call/DR runbooks, and restore drill.
 13. [~] P8 Infra/Security/Reliability: container images, env topology, Cloudflare/K8s baseline, deploy/rollback/scan workflow skeletons, runbooks, SLO/alert baseline, PDBs, non-root workload hardening, and DB security verification added; real managed services/provisioning, GitHub-runner validation, blue-green/canary automation, secret-manager/IaC apply, metrics/alert wiring, and compliance finalization remain.
 14. [x] P3.3 Lifecycle/scoring complete locally: versioned scoring configs (API + worker pinning), config-driven stale-data penalty on total score, manual override reason + audit, strict status machine with scoring status preservation, and permission-checked proposal-gated idempotent launch (header replay + domain replay + concurrent serialization).
-15. [ ] P3.1/P3.4 Remaining local OI hardening: cross-workspace provider tests, richer async job progress/DLQ business-key idempotency; job cancel now also skips cancelled intelligence jobs in worker dispatch and the stuck-outbox reconciler recovers stale queued (unpublished) events.
+15. [ ] P3.1/P3.4 Remaining local OI hardening: cross-workspace provider tests and richer async job progress exposure; business-key idempotency layer delivered (`business_idempotency_keys` + `claimBusinessIdempotencyKey` wired into signal external_ref dedupe); job cancel now also skips cancelled intelligence jobs in worker dispatch and the stuck-outbox reconciler recovers stale queued (unpublished) events.
 
 ## Decision Log
 

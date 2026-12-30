@@ -2,7 +2,7 @@ import 'reflect-metadata';
 import 'dotenv/config';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { AppDataSource, AuditLog, seedWorkspaceRoles, withWorkspaceContext } from '@adverse/database';
+import { AppDataSource, AuditLog, claimBusinessIdempotencyKey, seedWorkspaceRoles, withWorkspaceContext } from '@adverse/database';
 import { handleEvaluateOpportunity } from '../../../worker/src/intelligence/jobs';
 import { hashPassword } from '../common/auth/password';
 import { bootstrapOwner, req, startIntegrationApp, switchWorkspace } from './harness';
@@ -493,6 +493,12 @@ async function main() {
     assert.equal(((quotaAfterActivate.body as Array<Record<string, unknown>>)[0] as { isActive: boolean }).isActive, true);
     const wsBQuotaList = await req(base, '/api/v1/provider-quota-configs', { headers: authzB });
     assert.equal((wsBQuotaList.body as unknown[]).length, 0);
+
+    const claimKey = `signal:claim-${suffix}`;
+    const claimFirst = await withWorkspaceContext(ds, { workspaceId: wsA }, async (m) => claimBusinessIdempotencyKey(m, wsA, claimKey));
+    assert.equal(claimFirst, true);
+    const claimSecond = await withWorkspaceContext(ds, { workspaceId: wsA }, async (m) => claimBusinessIdempotencyKey(m, wsA, claimKey));
+    assert.equal(claimSecond, false);
 
     console.log('opportunity lifecycle and scoring integration suite: OK');
   } finally {

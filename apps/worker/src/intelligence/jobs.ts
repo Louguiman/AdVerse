@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { AppDataSource, DEFAULT_SCORING_CONFIG, DEFAULT_SCORING_CONFIG_KEY, EVIDENCE_STALE_PENALTY, canonicalScoringConfigHash, computeEvidenceConfidence, computeOpportunityScore, withWorkspaceContext } from '@adverse/database';
+import { AppDataSource, DEFAULT_SCORING_CONFIG, DEFAULT_SCORING_CONFIG_KEY, EVIDENCE_STALE_PENALTY, canonicalScoringConfigHash, claimBusinessIdempotencyKey, computeEvidenceConfidence, computeOpportunityScore, withWorkspaceContext } from '@adverse/database';
 import type { EntityManager } from 'typeorm';
 import type { ProviderQuotaInput } from './providers/types';
 import type { OpportunityScoringConfigShape } from '@adverse/database';
@@ -33,6 +33,8 @@ export async function handleCollectSignals(input: CollectInput) {
       if (externalRef) {
         const existing = await m.query(`SELECT id FROM signals WHERE workspace_id=$1 AND external_ref=$2 LIMIT 1`, [input.workspaceId, externalRef]);
         if (existing[0]) continue;
+        const claimed = await claimBusinessIdempotencyKey(m, input.workspaceId, `signal:${externalRef}`);
+        if (!claimed) continue;
       }
       const id = randomUUID();
       await m.query(

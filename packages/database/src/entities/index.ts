@@ -40,6 +40,7 @@ export * from './opportunity/market-estimate.entity';
 export * from './opportunity/launch-proposal.entity';
 export * from './opportunity/opportunity-scoring-config.entity';
 export * from './provider/provider-quota-config.entity';
+export * from './idempotency/business-idempotency-key.entity';
 export * from './opportunity/intelligence-job.entity';
 export * from './agent/agent-definition.entity';
 export * from './agent/agent-version.entity';
