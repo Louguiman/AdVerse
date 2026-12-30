@@ -15,7 +15,7 @@ jobs:
     name: Trivy filesystem scan
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: aquasecurity/trivy-action@0.30.0
         with:
           scan-type: fs
@@ -30,7 +30,7 @@ jobs:
     name: Trivy API image scan
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Build API image
         run: docker build -f infrastructure/docker/Dockerfile.node-service --build-arg APP_NAME=api -t adverse-api:scan .
       - uses: aquasecurity/trivy-action@0.30.0

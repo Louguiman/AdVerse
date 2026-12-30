@@ -43,7 +43,7 @@ jobs:
       REDIS_URL: redis://127.0.0.1:6379
       NODE_ENV: test
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v4
         with:
           version: 10.0.0
