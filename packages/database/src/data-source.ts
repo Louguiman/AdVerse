@@ -44,6 +44,8 @@ import { LaunchProposal } from './entities/opportunity/launch-proposal.entity';
 import { OpportunityScoringConfig } from './entities/opportunity/opportunity-scoring-config.entity';
 import { ProviderQuotaConfig } from './entities/provider/provider-quota-config.entity';
 import { BusinessIdempotencyKey } from './entities/idempotency/business-idempotency-key.entity';
+import { MonetizationProvider } from './entities/monetization/monetization-provider.entity';
+import { MonetizationScoringConfig } from './entities/monetization/monetization-scoring-config.entity';
 import { IntelligenceJob } from './entities/opportunity/intelligence-job.entity';
 import { AgentDefinition } from './entities/agent/agent-definition.entity';
 import { AgentVersion } from './entities/agent/agent-version.entity';
@@ -188,6 +190,8 @@ export const AppDataSource = new DataSource({
     OpportunityScoringConfig,
     ProviderQuotaConfig,
     BusinessIdempotencyKey,
+    MonetizationProvider,
+    MonetizationScoringConfig,
     IntelligenceJob,
     AgentDefinition,
     AgentVersion,

@@ -1,9 +1,11 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { DataSource, IsNull } from 'typeorm';
-import { AffiliateAccount, AffiliateCampaign, AffiliateClick, AffiliateCommission, AffiliateConversion, AffiliateLink, AffiliatePayout, AffiliateProgram, AffiliateSettlementStatus, Asset, AuditLog, MonetizationAssessment, MonetizationAssessmentStatus, MonetizationAttribution, MonetizationAttributionStatus, MonetizationChannel, MonetizationChannelConfiguration, MonetizationChannelKind, MonetizationChannelStatus, MonetizationEvent, MonetizationEventStatus, MonetizationPlacement, MonetizationPlacementPolicyStatus, MonetizationPolicyDecision, MonetizationPolicyDecisionStatus, MonetizationProfile, MonetizationProviderAccount, MonetizationSyncRun, MonetizationSyncRunStatus, OutboxEvent, withWorkspaceContext } from '@adverse/database';
+import { MONETIZATION_SECRET_REF_PATTERN, canonicalMonetizationScoringHash, computeMonetizationAssessment, validateMonetizationScoringConfig, AffiliateAccount, AffiliateCampaign, AffiliateClick, AffiliateCommission, AffiliateConversion, AffiliateLink, AffiliatePayout, AffiliateProgram, AffiliateSettlementStatus, Asset, AuditLog, MonetizationAssessment, MonetizationAssessmentStatus, MonetizationAttribution, MonetizationAttributionStatus, MonetizationChannel, MonetizationChannelConfiguration, MonetizationChannelKind, MonetizationChannelStatus, MonetizationEvent, MonetizationEventStatus, MonetizationPlacement, MonetizationPlacementPolicyStatus, MonetizationPolicyDecision, MonetizationPolicyDecisionStatus, MonetizationProfile, MonetizationProvider, MonetizationProviderAccount, MonetizationScoringConfig, MonetizationSyncRun, MonetizationSyncRunStatus, OutboxEvent, withWorkspaceContext } from '@adverse/database';
 import { CreateAssessmentDto } from './dto/create-assessment.dto';
 import { CreateMonetizationChannelDto } from './dto/create-monetization-channel.dto';
 import { CreateMonetizationProfileDto } from './dto/create-monetization-profile.dto';
+import { CreateMonetizationProviderDto } from './dto/create-monetization-provider.dto';
+import { CreateMonetizationScoringConfigDto } from './dto/create-monetization-scoring-config.dto';
 import { CreateProviderAccountDto } from './dto/create-provider-account.dto';
 import { IngestMonetizationEventDto } from './dto/ingest-monetization-event.dto';
 import { IngestMonetizationWebhookDto } from './dto/ingest-monetization-webhook.dto';
@@ -45,9 +47,11 @@ export class MonetizationService {
   createProfile(workspaceId: string, dto: CreateMonetizationProfileDto, actorId?: string) {
     return withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (m) => {
       await this.requireAsset(m, workspaceId, dto.assetId);
+      const scoring = await this.resolveScoringConfig(m, workspaceId, dto.scoringVersion);
       const row = await m.getRepository(MonetizationProfile).save({
         workspaceId, assetId: dto.assetId ?? null, key: dto.key, name: dto.name,
-        status: dto.status ?? MonetizationChannelStatus.DRAFT, scoringVersion: dto.scoringVersion ?? 'v1',
+        status: dto.status ?? MonetizationChannelStatus.DRAFT,
+        scoringVersion: scoring?.version ?? dto.scoringVersion ?? 'v1',
         config: dto.config ?? {}, metadata: dto.metadata ?? {}, createdBy: actorId ?? null,
       });
       await m.getRepository(AuditLog).insert({ workspaceId, actorId: actorId ?? null, action: 'monetization.profile_created', resourceType: 'monetization_profile', resourceId: row.id, metadata: { key: row.key, assetId: row.assetId } as any });
@@ -88,6 +92,10 @@ export class MonetizationService {
         if (!assessment) throw new NotFoundException('Monetization assessment not found');
         if (assessment.status !== MonetizationAssessmentStatus.APPROVED) throw new BadRequestException('Assessment must be approved before channel activation');
         if ((assessment.assetId ?? null) !== (row.assetId ?? null)) throw new BadRequestException('Assessment asset scope must match channel asset scope');
+        if (assessment.scoringConfigId) {
+          const config = await m.getRepository(MonetizationScoringConfig).findOne({ where: { id: assessment.scoringConfigId, workspaceId } as any });
+          if (!config || !config.isActive) throw new BadRequestException('Assessment scoring version is not active');
+        }
       }
       const from = row.status;
       row.status = dto.status;
@@ -139,8 +147,14 @@ export class MonetizationService {
 
   createProviderAccount(workspaceId: string, dto: CreateProviderAccountDto, actorId?: string) {
     return withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (m) => {
+      if (dto.secretRef && !MONETIZATION_SECRET_REF_PATTERN.test(dto.secretRef)) {
+        throw new BadRequestException('secretRef must use env:, vault:, or secret: reference format');
+      }
+      const provider = await m.getRepository(MonetizationProvider).findOne({ where: { workspaceId, providerKey: dto.providerKey } as any });
+      if (provider && provider.status !== 'active') throw new BadRequestException('Monetization provider is disabled');
       const row = await m.getRepository(MonetizationProviderAccount).save({
         workspaceId, providerKey: dto.providerKey, name: dto.name, status: dto.status ?? undefined,
+        providerId: provider?.id ?? null,
         secretRef: dto.secretRef ?? null, config: dto.config ?? {}, metadata: dto.metadata ?? {}, createdBy: actorId ?? null,
       });
       await m.getRepository(AuditLog).insert({ workspaceId, actorId: actorId ?? null, action: 'monetization.provider_account_created', resourceType: 'monetization_provider_account', resourceId: row.id, metadata: { providerKey: row.providerKey, hasSecretRef: !!row.secretRef } as any });
@@ -553,12 +567,31 @@ export class MonetizationService {
         const profile = await m.getRepository(MonetizationProfile).findOne({ where: { id: dto.profileId, workspaceId, deletedAt: IsNull() } as any });
         if (!profile) throw new NotFoundException('Monetization profile not found');
       }
-      const recommendation = dto.recommendation ?? this.defaultRecommendation(asset, dto);
-      const score = dto.score == null ? null : dto.score.toFixed(4);
+      const profile = dto.profileId
+        ? await m.getRepository(MonetizationProfile).findOne({ where: { id: dto.profileId, workspaceId, deletedAt: IsNull() } as any })
+        : null;
+      const scoring = dto.inputs
+        ? await this.resolveScoringConfig(m, workspaceId, dto.scoringVersion ?? profile?.scoringVersion)
+        : await this.resolveScoringConfig(m, workspaceId, dto.scoringVersion);
+      const computed = dto.inputs
+        ? (() => {
+            if (!scoring) throw new BadRequestException('No active monetization scoring config for inputs');
+            try {
+              return computeMonetizationAssessment(scoring.weights, scoring.thresholds, dto.inputs!);
+            } catch (err) {
+              throw new BadRequestException(err instanceof Error ? err.message : 'Invalid scoring inputs');
+            }
+          })()
+        : null;
+      const recommendation = dto.recommendation ?? computed?.recommendation ?? this.defaultRecommendation(asset, dto);
+      const score = computed?.score ?? (dto.score == null ? null : dto.score.toFixed(4));
       const row = await m.getRepository(MonetizationAssessment).save({
         workspaceId, assetId: dto.assetId ?? null, profileId: dto.profileId ?? null,
-        status: dto.status ?? MonetizationAssessmentStatus.DRAFT, scoringVersion: dto.scoringVersion ?? 'v1',
-        score, recommendation, rationale: dto.rationale ?? {}, metadata: { ...(dto.metadata ?? {}), recommendationOnly: true }, createdBy: actorId ?? null,
+        status: dto.status ?? MonetizationAssessmentStatus.DRAFT,
+        scoringVersion: scoring?.version ?? dto.scoringVersion ?? 'v1',
+        scoringConfigId: scoring?.id ?? null,
+        score, recommendation, rationale: dto.rationale ?? computed?.rationale ?? {},
+        metadata: { ...(dto.metadata ?? {}), recommendationOnly: true }, createdBy: actorId ?? null,
       });
       await m.getRepository(AuditLog).insert({ workspaceId, actorId: actorId ?? null, action: 'monetization.assessment_created', resourceType: 'monetization_assessment', resourceId: row.id, metadata: { assetId: row.assetId, status: row.status, score: row.score } as any });
       await m.getRepository(OutboxEvent).insert({ workspaceId, eventType: 'monetization.assessment_created', aggregateType: 'monetization_assessment', aggregateId: row.id, payload: { workspaceId, assessmentId: row.id, assetId: row.assetId, status: row.status } } as any);
@@ -587,6 +620,79 @@ export class MonetizationService {
       await m.getRepository(OutboxEvent).insert({ workspaceId, eventType: 'monetization.assessment_reviewed', aggregateType: 'monetization_assessment', aggregateId: row.id, payload: { workspaceId, assessmentId: row.id, from, to: dto.status } } as any);
       return saved;
     });
+  }
+
+  listProviders(workspaceId: string) {
+    return withWorkspaceContext(this.dataSource, { workspaceId }, (m) => m.getRepository(MonetizationProvider).find({ where: { workspaceId } as any, order: { createdAt: 'DESC' } }));
+  }
+
+  async createProvider(workspaceId: string, dto: CreateMonetizationProviderDto, actorId?: string) {
+    return withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (m) => {
+      await m.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`monetization-provider:${workspaceId}:${dto.providerKey}`]);
+      const repo = m.getRepository(MonetizationProvider);
+      const existing = await repo.findOne({ where: { workspaceId, providerKey: dto.providerKey } as any });
+      if (existing) throw new ConflictException('Monetization provider already exists');
+      const row = await repo.save({
+        workspaceId, providerKey: dto.providerKey, name: dto.name,
+        capabilities: dto.capabilities ?? [], configSchema: dto.configSchema ?? {},
+        status: dto.status ?? 'active', metadata: dto.metadata ?? {}, createdBy: actorId ?? null,
+      });
+      await m.getRepository(AuditLog).insert({ workspaceId, actorId: actorId ?? null, action: 'monetization.provider_created', resourceType: 'monetization_provider', resourceId: row.id, metadata: { providerKey: row.providerKey, status: row.status } as any });
+      return row;
+    });
+  }
+
+  listScoringConfigs(workspaceId: string, key?: string) {
+    return withWorkspaceContext(this.dataSource, { workspaceId }, (m) => m.getRepository(MonetizationScoringConfig).find({ where: { workspaceId, ...(key ? { key } : {}) } as any, order: { createdAt: 'DESC' } }));
+  }
+
+  async createScoringConfig(workspaceId: string, dto: CreateMonetizationScoringConfigDto, actorId?: string) {
+    try {
+      validateMonetizationScoringConfig(dto.weights, dto.thresholds ?? {});
+    } catch (err) {
+      throw new BadRequestException(err instanceof Error ? err.message : 'Invalid scoring config');
+    }
+    const key = dto.key ?? 'default';
+    const configHash = canonicalMonetizationScoringHash(dto.weights as Record<string, number>, (dto.thresholds ?? {}) as Record<string, number>);
+    const row = await withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (m) => {
+      await m.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`monetization-scoring:${workspaceId}:${key}:${dto.version}`]);
+      const repo = m.getRepository(MonetizationScoringConfig);
+      const existing = await repo.findOne({ where: { workspaceId, key, version: dto.version } as any });
+      if (existing) throw new ConflictException('Scoring config version already exists');
+      const saved = await repo.save({
+        workspaceId, key, version: dto.version, weights: dto.weights as Record<string, number>,
+        thresholds: (dto.thresholds ?? {}) as Record<string, number>,
+        configHash, isActive: false, metadata: dto.metadata ?? {}, createdBy: actorId ?? null,
+      });
+      await m.getRepository(AuditLog).insert({ workspaceId, actorId: actorId ?? null, action: 'monetization.scoring_config_created', resourceType: 'monetization_scoring_config', resourceId: saved.id, metadata: { key, version: dto.version, configHash } as any });
+      return saved;
+    });
+    if (dto.isActive) return this.activateScoringConfig(workspaceId, row.id, actorId);
+    return row;
+  }
+
+  async activateScoringConfig(workspaceId: string, id: string, actorId?: string) {
+    return withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (m) => {
+      const repo = m.getRepository(MonetizationScoringConfig);
+      const row = await repo.findOne({ where: { id, workspaceId } as any });
+      if (!row) throw new NotFoundException('Monetization scoring config not found');
+      await m.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`monetization-scoring-active:${workspaceId}:${row.key}`]);
+      if (row.isActive) return row;
+      await repo.update({ workspaceId, key: row.key, isActive: true } as any, { isActive: false } as any);
+      await repo.update({ id: row.id, workspaceId } as any, { isActive: true } as any);
+      await m.getRepository(AuditLog).insert({ workspaceId, actorId: actorId ?? null, action: 'monetization.scoring_config_activated', resourceType: 'monetization_scoring_config', resourceId: row.id, metadata: { key: row.key, version: row.version } as any });
+      return repo.findOne({ where: { id, workspaceId } as any });
+    });
+  }
+
+  private async resolveScoringConfig(manager: any, workspaceId: string, version?: string | null) {
+    const repo = manager.getRepository(MonetizationScoringConfig);
+    if (version) {
+      const byVersion = await repo.find({ where: { workspaceId, version } as any, order: { createdAt: 'DESC' } });
+      return byVersion.find((r: MonetizationScoringConfig) => r.key === 'default') ?? byVersion[0] ?? null;
+    }
+    const active = await repo.find({ where: { workspaceId, isActive: true } as any, order: { createdAt: 'DESC' } });
+    return active.find((r: MonetizationScoringConfig) => r.key === 'default') ?? active[0] ?? null;
   }
 
   private normalizeCurrency(value?: string) {

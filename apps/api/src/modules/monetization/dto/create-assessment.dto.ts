@@ -8,6 +8,7 @@ export class CreateAssessmentDto {
   @IsOptional() @IsString() @MaxLength(40) scoringVersion?: string;
   @IsOptional() @IsNumber() @Min(0) @Max(100) score?: number;
   @IsOptional() @IsObject() recommendation?: Record<string, unknown>;
+  @IsOptional() @IsObject() inputs?: Record<string, unknown>;
   @IsOptional() @IsObject() rationale?: Record<string, unknown>;
   @IsOptional() @IsObject() metadata?: Record<string, unknown>;
 }

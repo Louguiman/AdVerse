@@ -10,6 +10,7 @@ export class MonetizationAssessment extends BaseEntity {
   @Column({ name: 'asset_id', type: 'uuid', nullable: true }) assetId!: string | null;
   @Column({ name: 'profile_id', type: 'uuid', nullable: true }) profileId!: string | null;
   @Column({ type: 'enum', enum: MonetizationAssessmentStatus, enumName: 'monetization_assessment_status_enum', default: MonetizationAssessmentStatus.DRAFT }) status!: MonetizationAssessmentStatus;
+  @Column({ name: 'scoring_config_id', type: 'uuid', nullable: true }) scoringConfigId!: string | null;
   @Column({ name: 'scoring_version', type: 'varchar', length: 40, default: 'v1' }) scoringVersion!: string;
   @Column({ type: 'numeric', precision: 8, scale: 4, nullable: true }) score!: string | null;
   @Column({ type: 'jsonb', default: () => "'{}'::jsonb" }) recommendation!: Record<string, unknown>;

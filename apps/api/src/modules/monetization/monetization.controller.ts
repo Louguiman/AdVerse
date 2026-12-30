@@ -17,6 +17,8 @@ import { UpdateMonetizationPlacementDto } from './dto/update-monetization-placem
 import { CreateChannelConfigurationDto } from './dto/create-channel-configuration.dto';
 import { CreateMonetizationChannelDto } from './dto/create-monetization-channel.dto';
 import { CreateMonetizationProfileDto } from './dto/create-monetization-profile.dto';
+import { CreateMonetizationProviderDto } from './dto/create-monetization-provider.dto';
+import { CreateMonetizationScoringConfigDto } from './dto/create-monetization-scoring-config.dto';
 import { CreateProviderAccountDto } from './dto/create-provider-account.dto';
 import { UpdateChannelStatusDto } from './dto/update-channel-status.dto';
 import { RequestMonetizationSyncDto } from './dto/request-monetization-sync.dto';
@@ -65,6 +67,26 @@ export class MonetizationController {
   @Post('channels/:channelId/status')
   @RequirePermissions(PERMISSIONS.MONETIZATION_MANAGE)
   updateChannelStatus(@WorkspaceId() ws: string, @CurrentUser() user: AuthUser, @Param('channelId') channelId: string, @Body() dto: UpdateChannelStatusDto) { return this.monetization.updateChannelStatus(ws, channelId, dto, user.userId); }
+
+  @Get('providers')
+  @RequirePermissions(PERMISSIONS.MONETIZATION_READ)
+  listProviders(@WorkspaceId() ws: string) { return this.monetization.listProviders(ws); }
+
+  @Post('providers')
+  @RequirePermissions(PERMISSIONS.MONETIZATION_MANAGE)
+  createProvider(@WorkspaceId() ws: string, @CurrentUser() user: AuthUser, @Body() dto: CreateMonetizationProviderDto) { return this.monetization.createProvider(ws, dto, user.userId); }
+
+  @Get('scoring-configs')
+  @RequirePermissions(PERMISSIONS.MONETIZATION_READ)
+  listScoringConfigs(@WorkspaceId() ws: string, @Query('key') key?: string) { return this.monetization.listScoringConfigs(ws, key); }
+
+  @Post('scoring-configs')
+  @RequirePermissions(PERMISSIONS.MONETIZATION_MANAGE)
+  createScoringConfig(@WorkspaceId() ws: string, @CurrentUser() user: AuthUser, @Body() dto: CreateMonetizationScoringConfigDto) { return this.monetization.createScoringConfig(ws, dto, user.userId); }
+
+  @Post('scoring-configs/:id/activate')
+  @RequirePermissions(PERMISSIONS.MONETIZATION_MANAGE)
+  activateScoringConfig(@WorkspaceId() ws: string, @CurrentUser() user: AuthUser, @Param('id') id: string) { return this.monetization.activateScoringConfig(ws, id, user.userId); }
 
   @Get('provider-accounts')
   @RequirePermissions(PERMISSIONS.MONETIZATION_READ)

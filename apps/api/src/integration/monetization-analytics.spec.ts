@@ -835,6 +835,93 @@ async function main() {
     }
     assert.equal((await req(base, '/api/v1/analytics/recommendations', { method:'POST', headers: analystAuthz, body: JSON.stringify({ actionType:'custom', title:'Forbidden', rationale:'x', confidence:'0.5' }) })).status, 403);
 
+    // P5.1 provider registry, versioned scoring configs, deterministic scoring, activation guard
+    const pfx = `p51-${randomUUID().slice(0, 8)}`;
+    assert.equal((await req(base, '/api/v1/monetization/providers', { headers: authz })).status, 200);
+    assert.equal((await req(base, '/api/v1/monetization/providers', {
+      method: 'POST', headers: analystAuthz, body: JSON.stringify({ providerKey: `${pfx}-bad`, name: 'Bad', capabilities: ['unknown'] }),
+    })).status, 403);
+    assert.equal((await req(base, '/api/v1/monetization/providers', {
+      method: 'POST', headers: authz, body: JSON.stringify({ providerKey: `${pfx}-bad`, name: 'Bad', capabilities: ['unknown'] }),
+    })).status, 400);
+    const providerCreate = await req(base, '/api/v1/monetization/providers', {
+      method: 'POST', headers: authz, body: JSON.stringify({ providerKey: pfx, name: 'Registry Provider', capabilities: ['ads', 'affiliate'] }),
+    });
+    assert.equal(providerCreate.status, 201);
+    const providerId = (providerCreate.body as { id: string }).id;
+    assert.equal((await req(base, '/api/v1/monetization/providers', {
+      method: 'POST', headers: authz, body: JSON.stringify({ providerKey: pfx, name: 'Dup', capabilities: ['ads'] }),
+    })).status, 409);
+    const providersList = await req(base, '/api/v1/monetization/providers', { headers: authz });
+    assert.ok((providersList.body as Array<{ id: string }>).some((p) => p.id === providerId));
+    assert.equal(((await req(base, '/api/v1/monetization/providers', { headers: authz2 })).body as unknown[]).length, 0);
+
+    assert.equal((await req(base, '/api/v1/monetization/scoring-configs', {
+      method: 'POST', headers: authz, body: JSON.stringify({ version: 'v2-bad', weights: { bad: -1 } }),
+    })).status, 400);
+    const weights = { audienceFit: 0.4, revenuePotential: 0.35, brandSafety: 0.25 };
+    const cfgV2 = await req(base, '/api/v1/monetization/scoring-configs', {
+      method: 'POST', headers: authz, body: JSON.stringify({ version: 'v2', weights, thresholds: { approve: 75, recommend: 55 }, isActive: true }),
+    });
+    assert.equal(cfgV2.status, 201);
+    assert.equal((cfgV2.body as { isActive: boolean }).isActive, true);
+    assert.equal((await req(base, '/api/v1/monetization/scoring-configs', {
+      method: 'POST', headers: authz, body: JSON.stringify({ version: 'v2', weights }),
+    })).status, 409);
+    const cfgV3 = await req(base, '/api/v1/monetization/scoring-configs', {
+      method: 'POST', headers: authz, body: JSON.stringify({ version: 'v3', weights, thresholds: { approve: 75, recommend: 55 }, isActive: true }),
+    });
+    assert.equal(cfgV3.status, 201);
+    const cfgV3Id = (cfgV3.body as { id: string }).id;
+    const cfgs = (await req(base, '/api/v1/monetization/scoring-configs', { headers: authz })).body as Array<{ id: string; isActive: boolean }>;
+    assert.equal(cfgs.find((c) => c.id === (cfgV2.body as { id: string }).id)?.isActive, false);
+    assert.equal(cfgs.find((c) => c.id === cfgV3Id)?.isActive, true);
+    assert.equal((await req(base, `/api/v1/monetization/scoring-configs/${cfgV3Id}/activate`, { method: 'POST', headers: authz2 })).status, 404);
+    assert.equal(((await req(base, '/api/v1/monetization/scoring-configs', { headers: authz2 })).body as unknown[]).length, 0);
+
+    assert.equal((await req(base, '/api/v1/monetization/provider-accounts', {
+      method: 'POST', headers: authz, body: JSON.stringify({ providerKey: pfx, name: 'Raw Secret', secretRef: 'sk-live-123' }),
+    })).status, 400);
+    const boundAccount = await req(base, '/api/v1/monetization/provider-accounts', {
+      method: 'POST', headers: authz, body: JSON.stringify({ providerKey: pfx, name: 'Bound Account', secretRef: `env:${pfx.toUpperCase()}_KEY` }),
+    });
+    assert.equal(boundAccount.status, 201);
+    assert.equal((boundAccount.body as { providerId: string }).providerId, providerId);
+
+    const scored = await req(base, '/api/v1/monetization/assessments', {
+      method: 'POST', headers: authz,
+      body: JSON.stringify({ assetId: monAssetBody.id, inputs: { audienceFit: 80, revenuePotential: 80, brandSafety: 80 } }),
+    });
+    assert.equal(scored.status, 201);
+    const scoredBody = scored.body as { score: string; scoringVersion: string; scoringConfigId: string; recommendation: { decision: string; activation: string }; metadata: { recommendationOnly: boolean } };
+    assert.equal(scoredBody.score, '80.0000');
+    assert.equal(scoredBody.scoringVersion, 'v3');
+    assert.equal(scoredBody.scoringConfigId, cfgV3Id);
+    assert.equal(scoredBody.recommendation.decision, 'approve');
+    assert.equal(scoredBody.recommendation.activation, 'manual_approval_required');
+    assert.equal(scoredBody.metadata.recommendationOnly, true);
+
+    const oldScored = await req(base, '/api/v1/monetization/assessments', {
+      method: 'POST', headers: authz,
+      body: JSON.stringify({ assetId: monAssetBody.id, scoringVersion: 'v2', inputs: { audienceFit: 90, revenuePotential: 90, brandSafety: 90 } }),
+    });
+    assert.equal(oldScored.status, 201);
+    assert.equal((oldScored.body as { scoringVersion: string }).scoringVersion, 'v2');
+    assert.equal((await req(base, `/api/v1/monetization/assessments/${(oldScored.body as { id: string }).id}/review`, {
+      method: 'POST', headers: authz, body: JSON.stringify({ status: 'recommended' }),
+    })).status, 201);
+    assert.equal((await req(base, `/api/v1/monetization/assessments/${(oldScored.body as { id: string }).id}/review`, {
+      method: 'POST', headers: authz, body: JSON.stringify({ status: 'approved' }),
+    })).status, 201);
+    const staleChannel = await req(base, '/api/v1/monetization/channels', {
+      method: 'POST', headers: authz, body: JSON.stringify({ key: `stale-${pfx}`, name: 'Stale Scoring Channel', kind: 'ads' }),
+    });
+    assert.equal(staleChannel.status, 201);
+    const staleActivation = await req(base, `/api/v1/monetization/channels/${(staleChannel.body as { id: string }).id}/status`, {
+      method: 'POST', headers: authz, body: JSON.stringify({ status: 'active', approvedAssessmentId: (oldScored.body as { id: string }).id }),
+    });
+    assert.equal(staleActivation.status, 400);
+
     console.log('integration monetization-analytics spec: OK');
   } finally {
     await close();

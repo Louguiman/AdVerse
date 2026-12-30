@@ -10,6 +10,7 @@ export class MonetizationProviderAccount extends BaseEntity {
   @Column({ name: 'provider_key', type: 'varchar', length: 80 }) providerKey!: string;
   @Column({ type: 'varchar', length: 160 }) name!: string;
   @Column({ type: 'enum', enum: MonetizationProviderAccountStatus, enumName: 'monetization_provider_account_status_enum', default: MonetizationProviderAccountStatus.PENDING }) status!: MonetizationProviderAccountStatus;
+  @Column({ name: 'provider_id', type: 'uuid', nullable: true }) providerId!: string | null;
   @Column({ name: 'secret_ref', type: 'varchar', length: 255, nullable: true }) secretRef!: string | null;
   @Column({ type: 'jsonb', default: () => "'{}'::jsonb" }) config!: Record<string, unknown>;
   @Column({ type: 'jsonb', default: () => "'{}'::jsonb" }) metadata!: Record<string, unknown>;
