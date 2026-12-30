@@ -93,19 +93,21 @@ jobs:
           mkdir -p "$HOME/.kube"
           echo "$KUBE_CONFIG_B64" | base64 -d > "$HOME/.kube/config"
           chmod 600 "$HOME/.kube/config"
-      - name: Apply baseline manifests
+      - name: Apply namespace and non-workload configuration
         run: |
           kubectl apply -f infrastructure/deploy/k8s/namespace.yaml
           kubectl apply -f infrastructure/deploy/k8s/configmap.yaml
           kubectl apply -f infrastructure/deploy/k8s/pdb.yaml
-          sed "s|ghcr.io/REPLACE_ORG/adverse-api:REPLACE_TAG|${IMAGE_PREFIX}-api:${{ steps.meta.outputs.tag }}|g" infrastructure/deploy/k8s/api.yaml | kubectl apply -f -
-          sed "s|ghcr.io/REPLACE_ORG/adverse-worker:REPLACE_TAG|${IMAGE_PREFIX}-worker:${{ steps.meta.outputs.tag }}|g" infrastructure/deploy/k8s/worker.yaml | kubectl apply -f -
       - name: Run migration gate
         run: |
           kubectl -n "$KUBE_NAMESPACE" delete job adverse-migrate --ignore-not-found
           sed "s|ghcr.io/REPLACE_ORG/adverse-api:REPLACE_TAG|${IMAGE_PREFIX}-api:${{ steps.meta.outputs.tag }}|g" infrastructure/deploy/k8s/migrate-job.yaml | kubectl apply -f -
           kubectl -n "$KUBE_NAMESPACE" wait --for=condition=complete job/adverse-migrate --timeout=300s
           kubectl -n "$KUBE_NAMESPACE" logs job/adverse-migrate
+      - name: Roll out workloads (maxUnavailable=0 rolling canary)
+        run: |
+          sed "s|ghcr.io/REPLACE_ORG/adverse-api:REPLACE_TAG|${IMAGE_PREFIX}-api:${{ steps.meta.outputs.tag }}|g" infrastructure/deploy/k8s/api.yaml | kubectl apply -f -
+          sed "s|ghcr.io/REPLACE_ORG/adverse-worker:REPLACE_TAG|${IMAGE_PREFIX}-worker:${{ steps.meta.outputs.tag }}|g" infrastructure/deploy/k8s/worker.yaml | kubectl apply -f -
       - name: Verify rollout
         run: |
           kubectl -n "$KUBE_NAMESPACE" rollout status deployment/adverse-api --timeout=300s

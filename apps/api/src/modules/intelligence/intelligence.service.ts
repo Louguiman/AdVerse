@@ -1,6 +1,9 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { DataSource } from 'typeorm';
-import { AuditLog, IntelligenceJob, Opportunity, OutboxEvent, SignalSource, withWorkspaceContext } from '@adverse/database';
+import { Queue } from 'bullmq';
+import IORedis from 'ioredis';
+import { AuditLog, IntelligenceJob, Opportunity, OutboxEvent, SignalSource, queueForEvent, withWorkspaceContext } from '@adverse/database';
+import { getApiEnv } from '../../config/env';
 import type { ResolvedPagination } from '../../common/pagination/pagination';
 import { CollectSignalsDto } from './dto/collect-signals.dto';
 import { EvaluateOpportunityDto } from './dto/evaluate-opportunity.dto';
@@ -124,17 +127,67 @@ export class IntelligenceService {
   }
 
   async cancelJob(workspaceId: string, id: string, actorId?: string) {
-    return withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (m) => {
+    const pending = await withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (m) => {
       const repo = m.getRepository(IntelligenceJob);
       const job = await repo.findOne({ where: { id, workspaceId } as any });
       if (!job) throw new NotFoundException('Intelligence job not found');
       const status = String((job as any).status);
       if (['succeeded', 'failed', 'cancelled'].includes(status)) {
-        return { cancelled: false, jobId: job.id, status };
+        return { cancelled: false, jobId: job.id, status, queued: [] as Array<{ eventId: string; eventType: string; published: boolean }> };
       }
+      const rows: Array<{ id: string; event_type: string; published_at: Date | null }> = await m.query(
+        `SELECT id, event_type, published_at FROM outbox_events
+          WHERE workspace_id = $1 AND aggregate_type = 'intelligence_job' AND aggregate_id = $2
+            AND processed_at IS NULL AND dead_lettered_at IS NULL`,
+        [workspaceId, id],
+      );
       await repo.update({ id: job.id, workspaceId } as any, { status: 'cancelled', finishedAt: new Date(), error: `cancelled by ${actorId ?? 'system'}` } as any);
-      return { cancelled: true, jobId: job.id, status: 'cancelled' };
+      await m.getRepository(OutboxEvent).update(
+        { workspaceId, aggregateType: 'intelligence_job', aggregateId: id, publishedAt: null } as any,
+        { processedAt: new Date() } as any,
+      );
+      await m.getRepository(AuditLog).insert({
+        workspaceId, actorId: actorId ?? null, action: 'intelligence.job_cancelled',
+        resourceType: 'intelligence_job', resourceId: id,
+        metadata: { from: status, to: 'cancelled', pendingOutboxEvents: rows.length },
+      } as any);
+      return {
+        cancelled: true, jobId: job.id, status: 'cancelled',
+        queued: rows.map((r) => ({ eventId: r.id, eventType: r.event_type, published: r.published_at !== null })),
+      };
     });
+    if (!pending.cancelled) return { cancelled: false, jobId: pending.jobId, status: pending.status };
+    const published = pending.queued.filter((r) => r.published);
+    const removedQueueJobs = await this.removeQueuedJobs(published);
+    return { cancelled: true, jobId: pending.jobId, status: 'cancelled', removedQueueJobs };
+  }
+
+  private async removeQueuedJobs(events: Array<{ eventId: string; eventType: string }>): Promise<number> {
+    if (events.length === 0) return 0;
+    const redisUrl = getApiEnv().redisUrl;
+    const connection = new IORedis(redisUrl, { maxRetriesPerRequest: 1 });
+    const queues = new Map<string, Queue>();
+    try {
+      let removed = 0;
+      for (const event of events) {
+        const name = queueForEvent(event.eventType);
+        if (!queues.has(name)) queues.set(name, new Queue(name, { connection }));
+        const queue = queues.get(name)!;
+        const bullJob = await queue.getJob(event.eventId);
+        if (!bullJob) continue;
+        try {
+          await bullJob.remove();
+          removed += 1;
+        } catch (err) {
+          const message = err instanceof Error ? err.message : String(err);
+          if (!/locked|active/i.test(message)) throw err;
+        }
+      }
+      return removed;
+    } finally {
+      await Promise.all([...queues.values()].map((q) => q.close()));
+      await connection.quit().catch(() => undefined);
+    }
   }
 
   private jobTypeToEventType(jobType: string): string {

@@ -8,7 +8,7 @@ Before apply:
 - set `DATABASE_URL` to a non-superuser role without `BYPASSRLS`
 - run migrations as a controlled release step before rolling workloads
 
-Deploy workflow: `.github/workflows/deploy.yml` builds/pushes `api`/`worker` images to GHCR, applies baseline manifests, runs `adverse-migrate`, then verifies rollout and in-cluster `/health/ready`.
+Deploy workflow: `.github/workflows/deploy.yml` builds/pushes `api`/`worker` images to GHCR, applies namespace/config, runs the `adverse-migrate` migration gate before workloads, then rolls out API/worker with `maxUnavailable=0` and verifies rollout and in-cluster `/health/ready`.
 
 Files:
 - `namespace.yaml` namespace

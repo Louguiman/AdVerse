@@ -2,7 +2,9 @@ import 'reflect-metadata';
 import 'dotenv/config';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { AppDataSource, AuditLog, claimBusinessIdempotencyKey, seedWorkspaceRoles, withWorkspaceContext } from '@adverse/database';
+import { Queue } from 'bullmq';
+import IORedis from 'ioredis';
+import { AppDataSource, AuditLog, claimBusinessIdempotencyKey, seedWorkspaceRoles, withWorkspaceContext, queueForEvent } from '@adverse/database';
 import { handleEvaluateOpportunity } from '../../../worker/src/intelligence/jobs';
 import { hashPassword } from '../common/auth/password';
 import { bootstrapOwner, req, startIntegrationApp, switchWorkspace } from './harness';
@@ -475,6 +477,8 @@ async function main() {
       method: 'POST', headers: ownerA.authz, body: JSON.stringify({ providerId: 'BAD', maxRequests: 5 }),
     });
     assert.equal(quotaBad.status, 400);
+    await withWorkspaceContext(ds, { workspaceId: wsA }, (m) =>
+      m.query('DELETE FROM provider_quota_configs WHERE workspace_id = $1 AND provider_id = $2', [wsA, 'google-trends']));
     const quotaCreate = await req(base, '/api/v1/provider-quota-configs', {
       method: 'POST', headers: ownerA.authz, body: JSON.stringify({ providerId: 'google-trends', maxRequests: 2, maxCost: 10 }),
     });
@@ -533,6 +537,41 @@ async function main() {
     assert.equal(wsBQuotaCreate.status, 201);
     const wsBQuotaListAfter = await req(base, '/api/v1/provider-quota-configs', { headers: authzB });
     assert.equal((wsBQuotaListAfter.body as unknown[]).length, 1);
+
+    const cancelCreate = await req(base, '/api/v1/signals/collect', {
+      method: 'POST', headers: ownerA.authz, body: JSON.stringify({ provider: 'google-trends', query: 'cancel-queue-check' }),
+    });
+    assert.equal(cancelCreate.status, 201);
+    const cancelJobId = (cancelCreate.body as { jobId: string }).jobId;
+    const outboxRow = await withWorkspaceContext(ds, { workspaceId: wsA }, async (m) => {
+      const rows = await m.query(
+        `UPDATE outbox_events SET published_at = now()
+          WHERE workspace_id = $1 AND aggregate_type = 'intelligence_job' AND aggregate_id = $2
+            AND published_at IS NULL
+          RETURNING id, event_type`,
+        [wsA, cancelJobId],
+      );
+      const normalized = Array.isArray(rows[0]) ? rows[0] : rows;
+      return normalized[0] as { id: string; event_type: string } | undefined;
+    });
+    assert.ok(outboxRow);
+    const cancelRedis = new IORedis(process.env.REDIS_URL || 'redis://127.0.0.1:6379');
+    const cancelQueue = new Queue(queueForEvent(outboxRow.event_type), { connection: cancelRedis });
+    try {
+      await cancelQueue.add(outboxRow.event_type, { eventId: outboxRow.id, aggregateId: cancelJobId }, { jobId: outboxRow.id });
+      assert.ok(await cancelQueue.getJob(outboxRow.id));
+      const cancelRes = await req(base, `/api/v1/intelligence/jobs/${cancelJobId}/cancel`, { method: 'POST', headers: ownerA.authz });
+      assert.equal(cancelRes.status, 201);
+      assert.deepEqual(cancelRes.body, { cancelled: true, jobId: cancelJobId, status: 'cancelled', removedQueueJobs: 1 });
+      assert.equal(await cancelQueue.getJob(outboxRow.id), undefined);
+      const cancelledProgress = await req(base, `/api/v1/intelligence/jobs/${cancelJobId}/progress`, { headers: ownerA.authz });
+      assert.equal((cancelledProgress.body as { status: string }).status, 'cancelled');
+      const secondCancel = await req(base, `/api/v1/intelligence/jobs/${cancelJobId}/cancel`, { method: 'POST', headers: ownerA.authz });
+      assert.equal((secondCancel.body as { cancelled: boolean }).cancelled, false);
+    } finally {
+      await cancelQueue.close();
+      await cancelRedis.quit();
+    }
 
     console.log('opportunity lifecycle and scoring integration suite: OK');
   } finally {
