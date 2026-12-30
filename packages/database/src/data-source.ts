@@ -1,3 +1,12 @@
+import { SponsorshipAdvertiser } from './entities/sponsorship/sponsorship-advertiser.entity';
+import { SponsorshipCampaign } from './entities/sponsorship/sponsorship-campaign.entity';
+import { SponsorshipPlacement } from './entities/sponsorship/sponsorship-placement.entity';
+import { SponsorshipCreative } from './entities/sponsorship/sponsorship-creative.entity';
+import { SponsorshipDelivery } from './entities/sponsorship/sponsorship-delivery.entity';
+import { SponsorshipInvoice } from './entities/sponsorship/sponsorship-invoice.entity';
+import { LeadRecipient } from './entities/leads/lead-recipient.entity';
+import { LeadEvent } from './entities/leads/lead-event.entity';
+import { LeadDispute } from './entities/leads/lead-dispute.entity';
 import 'reflect-metadata';
 import 'dotenv/config';
 import { DataSource } from 'typeorm';
@@ -282,6 +291,15 @@ export const AppDataSource = new DataSource({
     RetentionPolicy,
     DataExportRequest,
     DataDeletionRequest,
+    SponsorshipAdvertiser,
+    SponsorshipCampaign,
+    SponsorshipPlacement,
+    SponsorshipCreative,
+    SponsorshipDelivery,
+    SponsorshipInvoice,
+    LeadRecipient,
+    LeadEvent,
+    LeadDispute,
   ],
   migrations: ['src/migrations/*.ts'],
   migrationsTableName: 'typeorm_migrations',

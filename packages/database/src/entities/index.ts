@@ -140,3 +140,13 @@ export { WebhookDelivery } from './tenant/webhook-delivery.entity';
 export { RetentionPolicy } from './compliance/retention-policy.entity';
 export { DataExportRequest } from './compliance/data-export-request.entity';
 export { DataDeletionRequest } from './compliance/data-deletion-request.entity';
+
+export * from './sponsorship/sponsorship-advertiser.entity';
+export * from './sponsorship/sponsorship-campaign.entity';
+export * from './sponsorship/sponsorship-placement.entity';
+export * from './sponsorship/sponsorship-creative.entity';
+export * from './sponsorship/sponsorship-delivery.entity';
+export * from './sponsorship/sponsorship-invoice.entity';
+export * from './leads/lead-recipient.entity';
+export * from './leads/lead-event.entity';
+export * from './leads/lead-dispute.entity';

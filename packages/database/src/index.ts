@@ -57,3 +57,13 @@ export * from './lib/monetization-scoring';
 export * from './lib/evidence-quality';
 export * from './lib/opportunity-scoring';
 export * from './lib/opportunity-lifecycle';
+
+export { SponsorshipAdvertiser } from './entities/sponsorship/sponsorship-advertiser.entity';
+export { SponsorshipCampaign } from './entities/sponsorship/sponsorship-campaign.entity';
+export { SponsorshipPlacement } from './entities/sponsorship/sponsorship-placement.entity';
+export { SponsorshipCreative } from './entities/sponsorship/sponsorship-creative.entity';
+export { SponsorshipDelivery } from './entities/sponsorship/sponsorship-delivery.entity';
+export { SponsorshipInvoice } from './entities/sponsorship/sponsorship-invoice.entity';
+export { LeadRecipient } from './entities/leads/lead-recipient.entity';
+export { LeadEvent } from './entities/leads/lead-event.entity';
+export { LeadDispute } from './entities/leads/lead-dispute.entity';

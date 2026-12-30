@@ -23,6 +23,8 @@ import { WorkflowsModule } from './modules/workflows/workflows.module';
 import { AgentMemoryModule } from './modules/agent-memory/agent-memory.module';
 import { AgentOpsModule } from './modules/agent-ops/agent-ops.module';
 import { MonetizationModule } from './modules/monetization/monetization.module';
+import { SponsorshipModule } from './modules/sponsorship/sponsorship.module';
+import { LeadsModule } from './modules/leads/leads.module';
 import { FinanceModule } from './modules/finance/finance.module';
 import { AnalyticsModule } from './modules/analytics/analytics.module';
 import { TenantModule } from './modules/tenant/tenant.module';
@@ -66,6 +68,8 @@ import { getApiEnv } from './config/env';
     AgentMemoryModule,
     AgentOpsModule,
     MonetizationModule,
+    SponsorshipModule,
+    LeadsModule,
     FinanceModule,
     AnalyticsModule,
     TenantModule,
