@@ -21,16 +21,16 @@
 - [~] Asset Factory draft: `1730000007000-CreateAssetFactory.ts`, `asset_theme/page/publication` entities, asset config/seo/content_plan/opportunity/theme fields, `resolve_published_asset(hostname)`.
 - [~] Asset Factory API DTOs exist (`apps/api/src/modules/asset-factory/dto/*`); no module/service/controller yet.
 - [x] `apps/publisher` (public runtime) created.
-- [ ] `apps/control-center` not created.
+- [x] `apps/control-center` created (Next.js internal ops console).
 
-### Not started
-- [ ] Production CI/CD, env validation hardening, observability, secret manager wiring.
+### External / blocked work
+- [~] Production CI/CD, env validation hardening, observability, secret manager wiring: CI/deploy/rollback workflows, env schema, OTLP/Prometheus metrics, and `@adverse/secrets` baseline delivered; external secret manager adapter pending.
 - [ ] Real external provider integrations.
 - [ ] Agent Runtime (Module 04).
 - [ ] Monetization & Revenue Engine (Module 05).
 - [ ] Analytics & Portfolio Intelligence (Module 06).
 - [ ] External Publisher Platform / Multi-Tenant SaaS.
-- [ ] Infra/Security/Reliability production rollout (Module 07).
+- [~] Infra/Security/Reliability production rollout (Module 07): Docker/K8s/Terraform/runbooks baseline delivered; cloud account/managed services/pentest/legal sign-off pending.
 
 ## 1. Non-Negotiable Rules
 
@@ -139,11 +139,11 @@
 **Exit:** two isolated external tenants run end-to-end with billing/limits; no data crossover.
 
 ### Phase 8 — Infrastructure, Security & Reliability (P0 parallel, finalize before external beta)
-- [ ] P8.1 Infra: env topology (dev/staging/prod), Docker images, IaC, Cloudflare DNS/WAF/CDN/TLS, managed Postgres/Redis/object storage, autoscaling.
-- [ ] P8.2 CI/CD: build/test/scan/migrate/deploy pipeline; blue-green/canary; rollback; migration gate.
-- [ ] P8.3 Security: threat model, SAST/dep/secret scans, pentest, least-privilege IAM, key rotation, audit logs, backup encryption, incident response.
-- [ ] P8.4 Reliability: PITR backups + restore drills, DLQ/replay runbooks, health checks, SLOs, on-call alerts, capacity/load tests.
-- [ ] P8.5 Compliance: consent/retention/deletion, jurisdiction-configurable ad/affiliate/tax/payment rules; legal review before regulated payment/custody/marketplace.
+- [~] P8.1 Infra: `docs/environments.md`, `Dockerfile.node-service`, K8s deployments/HPA/PDB/migration job, Terraform Cloudflare DNS/TLS/WAF/rate-limit baseline delivered; managed Postgres/Redis/object storage provider selection and rollout pending external cloud credentials.
+- [~] P8.2 CI/CD: CI (typecheck/unit/integration/container build/smoke/Trivy/CodeQL/secret scan), manual staging/production Deploy with migration gate before `maxUnavailable=0` rolling rollout, and Rollback workflow delivered; automated canary analysis/blue-green traffic shifting pending.
+- [~] P8.3 Security: `docs/security/threat-model.md`, CodeQL, Trivy FS/image, pnpm audit, secret scan, DB role provisioning/RLS verification, audit logs, incident response runbook delivered; pentest, cloud IAM/key rotation, and backup encryption verification pending external environment.
+- [~] P8.4 Reliability: PITR restore drill script, DLQ/replay and async ops runbooks, `/health/live` `/health/ready`, SLO/alerts, on-call runbook, API smoke load check delivered; real restore drill against managed PITR and capacity/load testing pending staging environment.
+- [~] P8.5 Compliance: consent/lead retention/dispute flows and `custody_prohibited` licensed-provider constraint delivered; jurisdiction-specific tax/payment rules and legal review before regulated payments/custody/marketplace pending.
 
 ## 5. Key Decisions to Freeze
 
