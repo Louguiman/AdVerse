@@ -62,6 +62,51 @@ export class IntelligenceService {
     });
   }
 
+  async getJobProgress(workspaceId: string, id: string) {
+    return withWorkspaceContext(this.dataSource, { workspaceId }, async (m) => {
+      const job = await m.getRepository(IntelligenceJob).findOne({ where: { id, workspaceId } as any });
+      if (!job) throw new NotFoundException('Intelligence job not found');
+      const status = String((job as any).status);
+      const attempts = Number((job as any).attempts ?? 0);
+      const maxAttempts = Math.max(1, Number((job as any).maxAttempts ?? 3));
+      const percent = status === 'succeeded' ? 100
+        : status === 'running' ? Math.min(95, Math.max(10, Math.round((attempts / maxAttempts) * 100)))
+        : status === 'queued' ? 0 : 100;
+      const outbox = await m.query(
+        `SELECT id, event_type, attempts, published_at, processed_at, dead_lettered_at, last_error
+           FROM outbox_events
+          WHERE workspace_id = $1 AND aggregate_type = 'intelligence_job' AND aggregate_id = $2
+          ORDER BY created_at ASC`,
+        [workspaceId, id],
+      );
+      const terminal = ['succeeded', 'failed', 'cancelled'].includes(status);
+      return {
+        jobId: job.id,
+        jobType: (job as any).jobType,
+        status,
+        percent,
+        isTerminal: terminal,
+        canRetry: ['failed', 'cancelled'].includes(status),
+        canCancel: !terminal,
+        attempts,
+        maxAttempts,
+        startedAt: (job as any).startedAt ?? null,
+        finishedAt: (job as any).finishedAt ?? null,
+        result: (job as any).result ?? null,
+        error: (job as any).error ?? null,
+        events: outbox.map((e: Record<string, unknown>) => ({
+          id: e.id,
+          eventType: e.event_type,
+          state: e.dead_lettered_at ? 'dead_lettered' : e.processed_at ? 'processed' : e.published_at ? 'published' : 'queued',
+          attempts: e.attempts,
+          processedAt: e.processed_at,
+          deadLetteredAt: e.dead_lettered_at,
+          lastError: e.last_error,
+        })),
+      };
+    });
+  }
+
   async retryJob(workspaceId: string, id: string, actorId?: string) {
     return withWorkspaceContext(this.dataSource, { workspaceId, userId: actorId }, async (m) => {
       const repo = m.getRepository(IntelligenceJob);

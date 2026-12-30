@@ -36,6 +36,10 @@ export class IntelligenceController {
   @RequirePermissions(PERMISSIONS.WORKSPACE_READ)
   job(@WorkspaceId() ws: string, @Param('id') id: string) { return this.intelligence.getJob(ws, id); }
 
+  @Get('intelligence/jobs/:id/progress')
+  @RequirePermissions(PERMISSIONS.WORKSPACE_READ)
+  jobProgress(@WorkspaceId() ws: string, @Param('id') id: string) { return this.intelligence.getJobProgress(ws, id); }
+
   @Post('intelligence/jobs/:id/retry')
   @RequirePermissions(PERMISSIONS.OPPORTUNITIES_MANAGE)
   retry(@WorkspaceId() ws: string, @CurrentUser() user: AuthUser, @Param('id') id: string) { return this.intelligence.retryJob(ws, id, user.userId); }

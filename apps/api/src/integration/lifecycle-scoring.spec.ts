@@ -500,6 +500,40 @@ async function main() {
     const claimSecond = await withWorkspaceContext(ds, { workspaceId: wsA }, async (m) => claimBusinessIdempotencyKey(m, wsA, claimKey));
     assert.equal(claimSecond, false);
 
+    // Job progress and cross-workspace provider isolation
+    const jobCreate = await req(base, '/api/v1/signals/collect', {
+      method: 'POST', headers: ownerA.authz, body: JSON.stringify({ provider: 'google-trends', query: 'ai tools' }),
+    });
+    assert.equal(jobCreate.status, 201);
+    const jobId = (jobCreate.body as { jobId: string }).jobId;
+    const progress = await req(base, `/api/v1/intelligence/jobs/${jobId}/progress`, { headers: ownerA.authz });
+    assert.equal(progress.status, 200);
+    const progressBody = progress.body as Record<string, unknown>;
+    assert.equal(progressBody.jobId, jobId);
+    assert.equal(progressBody.status, 'queued');
+    assert.equal(progressBody.percent, 0);
+    assert.equal(progressBody.isTerminal, false);
+    assert.equal(progressBody.canCancel, true);
+    assert.equal(progressBody.canRetry, false);
+    assert.ok(Array.isArray(progressBody.events));
+    assert.equal((await req(base, `/api/v1/intelligence/jobs/${jobId}/progress`, { headers: analyst.authz })).status, 403);
+    assert.equal((await req(base, `/api/v1/intelligence/jobs/${jobId}/progress`, { headers: authzB })).status, 404);
+    assert.equal((await req(base, `/api/v1/provider-quota-configs/${quotaRowId}/activate`, { method: 'POST', headers: authzB })).status, 404);
+    const srcA = await req(base, '/api/v1/signal-sources', {
+      method: 'POST', headers: ownerA.authz, body: JSON.stringify({ key: `oi-src-${suffix}`, name: 'OI Source', type: 'google-trends', config: {} }),
+    });
+    assert.equal(srcA.status, 201);
+    const crossCollect = await req(base, '/api/v1/signals/collect', {
+      method: 'POST', headers: authzB, body: JSON.stringify({ sourceId: (srcA.body as { id: string }).id }),
+    });
+    assert.equal(crossCollect.status, 404);
+    const wsBQuotaCreate = await req(base, '/api/v1/provider-quota-configs', {
+      method: 'POST', headers: authzB, body: JSON.stringify({ providerId: 'google-trends', maxRequests: 5 }),
+    });
+    assert.equal(wsBQuotaCreate.status, 201);
+    const wsBQuotaListAfter = await req(base, '/api/v1/provider-quota-configs', { headers: authzB });
+    assert.equal((wsBQuotaListAfter.body as unknown[]).length, 1);
+
     console.log('opportunity lifecycle and scoring integration suite: OK');
   } finally {
     await close();
